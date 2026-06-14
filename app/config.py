@@ -29,6 +29,8 @@ class Settings(BaseSettings):
 
     LOG_LEVEL: str = "INFO"
 
+    FREE_ACCESS: bool = False  # если True — подписка не требуется
+
     @property
     def admin_ids_list(self) -> List[int]:
         if not self.ADMIN_IDS:

@@ -2,23 +2,44 @@ from aiogram import Router
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery
 from sqlalchemy.ext.asyncio import AsyncSession
+from app.config import settings
 from app.db.models import User
 from app.db.repositories.books import BookRepository, FavoriteRepository, HistoryRepository
 from app.db.repositories.subscriptions import SubscriptionRepository
 from app.bot.keyboards.main import (
-    catalog_kb, book_detail_kb, chapters_kb, back_kb
+    catalog_lang_kb, catalog_kb, book_detail_kb, chapters_kb, back_kb
 )
 from app.services.formatting import format_book_card, format_duration, paginate_info
 
 router = Router()
 PER_PAGE = 10
 
+# Коды языков для фильтрации
+LANG_MAP = {
+    "ru": "Russian",
+    "uk": "Ukrainian",
+    "all": "",
+}
+LANG_LABELS = {
+    "ru": "🇷🇺 Русский",
+    "uk": "🇺🇦 Украинский",
+    "all": "🌐 Все языки",
+}
 
-async def _send_book_list(target, books, page, total, prefix="book", edit=False):
-    text = f"📚 <b>Каталог аудиокниг</b>\n{paginate_info(total, page)}\n\n"
+
+async def _has_access(db_user: User, session: AsyncSession) -> bool:
+    if settings.FREE_ACCESS:
+        return True
+    sub_repo = SubscriptionRepository(session)
+    return await sub_repo.has_active_subscription(db_user.id)
+
+
+async def _send_book_list(target, books, page, total, lang_code="all", edit=False):
+    label = LANG_LABELS.get(lang_code, "")
+    text = f"📚 <b>Каталог аудиокниг</b>  {label}\n{paginate_info(total, page)}\n\n"
     if not books:
         text += "Книг не найдено."
-    kb = catalog_kb(books, page, total, PER_PAGE, prefix)
+    kb = catalog_kb(books, page, total, PER_PAGE, lang_code=lang_code)
     if edit and hasattr(target, "message"):
         await target.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
     else:
@@ -26,26 +47,26 @@ async def _send_book_list(target, books, page, total, prefix="book", edit=False)
 
 
 @router.message(Command("catalog"))
-async def cmd_catalog(message: Message, session: AsyncSession):
-    repo = BookRepository(session)
-    books, total = await repo.search(page=1)
-    await _send_book_list(message, books, 1, total)
+async def cmd_catalog(message: Message):
+    await message.answer("📚 <b>Каталог аудиокниг</b>\nВыберите язык:", reply_markup=catalog_lang_kb(), parse_mode="HTML")
 
 
 @router.callback_query(lambda c: c.data == "catalog")
-async def cb_catalog(callback: CallbackQuery, session: AsyncSession):
-    repo = BookRepository(session)
-    books, total = await repo.search(page=1)
-    await _send_book_list(callback, books, 1, total, edit=True)
+async def cb_catalog(callback: CallbackQuery):
+    await callback.message.edit_text("📚 <b>Каталог аудиокниг</b>\nВыберите язык:", reply_markup=catalog_lang_kb(), parse_mode="HTML")
     await callback.answer()
 
 
-@router.callback_query(lambda c: c.data.startswith("catalog_page:"))
-async def cb_catalog_page(callback: CallbackQuery, session: AsyncSession):
-    page = int(callback.data.split(":")[1])
+@router.callback_query(lambda c: c.data.startswith("catalog_lang:"))
+async def cb_catalog_lang(callback: CallbackQuery, session: AsyncSession):
+    parts = callback.data.split(":")
+    lang_code = parts[1] if len(parts) > 1 else "all"
+    page = int(parts[2]) if len(parts) > 2 else 1
+    lang = LANG_MAP.get(lang_code, "")
+
     repo = BookRepository(session)
-    books, total = await repo.search(page=page)
-    await _send_book_list(callback, books, page, total, edit=True)
+    books, total = await repo.search(language=lang, page=page)
+    await _send_book_list(callback, books, page, total, lang_code=lang_code, edit=True)
     await callback.answer()
 
 
@@ -74,7 +95,6 @@ async def cb_book_detail(callback: CallbackQuery, session: AsyncSession, db_user
     book_id = int(callback.data.split(":")[1])
     book_repo = BookRepository(session)
     fav_repo = FavoriteRepository(session)
-    sub_repo = SubscriptionRepository(session)
 
     book = await book_repo.get_by_id(book_id)
     if not book:
@@ -82,10 +102,9 @@ async def cb_book_detail(callback: CallbackQuery, session: AsyncSession, db_user
         return
 
     is_fav = await fav_repo.is_favorite(db_user.id, book_id)
-    has_access = await sub_repo.has_active_subscription(db_user.id)
+    has_access = await _has_access(db_user, session)
     chapters = await book_repo.get_chapters(book_id)
 
-    # Resume chapter: last listened chapter
     resume_chapter_id = None
     resume_chapter_title = None
     if has_access:
@@ -128,15 +147,12 @@ async def cb_chapters(callback: CallbackQuery, session: AsyncSession, db_user: U
     book_id = int(parts[1])
     page = int(parts[2]) if len(parts) > 2 else 1
 
-    sub_repo = SubscriptionRepository(session)
-    has_access = await sub_repo.has_active_subscription(db_user.id)
-    if not has_access:
+    if not await _has_access(db_user, session):
         await callback.answer("🔒 Нужна подписка для прослушивания.", show_alert=True)
         return
 
     book_repo = BookRepository(session)
     chapters = await book_repo.get_chapters(book_id)
-
     if not chapters:
         await callback.answer("Нет доступных глав.", show_alert=True)
         return
@@ -161,9 +177,7 @@ async def cb_chapters(callback: CallbackQuery, session: AsyncSession, db_user: U
 async def cb_play_chapter(callback: CallbackQuery, session: AsyncSession, db_user: User):
     chapter_id = int(callback.data.split(":")[1])
 
-    sub_repo = SubscriptionRepository(session)
-    has_access = await sub_repo.has_active_subscription(db_user.id)
-    if not has_access:
+    if not await _has_access(db_user, session):
         await callback.answer("🔒 Нужна подписка для прослушивания.", show_alert=True)
         return
 
@@ -178,7 +192,6 @@ async def cb_play_chapter(callback: CallbackQuery, session: AsyncSession, db_use
     hist_repo = HistoryRepository(session)
     await hist_repo.upsert(db_user.id, chapter.book_id, chapter_id, 0)
 
-    # Build next/prev navigation
     all_chapters = await book_repo.get_chapters(chapter.book_id)
     ids = [c.id for c in all_chapters]
     idx = ids.index(chapter_id) if chapter_id in ids else -1
@@ -208,7 +221,6 @@ async def cb_play_chapter(callback: CallbackQuery, session: AsyncSession, db_use
 
     await callback.message.answer(text, parse_mode="HTML", reply_markup=player_kb,
                                    disable_web_page_preview=False)
-
     try:
         await callback.message.answer_audio(
             audio=chapter.audio_url,

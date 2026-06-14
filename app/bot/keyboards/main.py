@@ -9,8 +9,7 @@ def main_menu_kb() -> InlineKeyboardMarkup:
          InlineKeyboardButton(text="🕐 История", callback_data="history")],
         [InlineKeyboardButton(text="🔥 Популярное", callback_data="popular"),
          InlineKeyboardButton(text="🆕 Новинки", callback_data="recent")],
-        [InlineKeyboardButton(text="💎 Подписка", callback_data="subscribe"),
-         InlineKeyboardButton(text="👤 Профиль", callback_data="profile")],
+        [InlineKeyboardButton(text="👤 Профиль", callback_data="profile")],
     ])
 
 
@@ -34,28 +33,38 @@ def subscribe_plans_kb(plans: list) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
+def catalog_lang_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="🇷🇺 Русский", callback_data="catalog_lang:ru:1"),
+            InlineKeyboardButton(text="🇺🇦 Украинский", callback_data="catalog_lang:uk:1"),
+        ],
+        [InlineKeyboardButton(text="🌐 Все языки", callback_data="catalog_lang:all:1")],
+        [InlineKeyboardButton(text="◀️ Меню", callback_data="start")],
+    ])
+
+
 def catalog_kb(books: list, page: int, total: int, page_size: int = 10,
-               prefix: str = "book") -> InlineKeyboardMarkup:
+               lang_code: str = "all") -> InlineKeyboardMarkup:
     buttons = []
     for book in books:
-        authors = ", ".join(ba.author.name for ba in (book.book_authors or []))[:30]
-        title = book.title[:35]
+        title = book.title[:38]
         buttons.append([
-            InlineKeyboardButton(
-                text=f"📖 {title}",
-                callback_data=f"{prefix}:{book.id}"
-            )
+            InlineKeyboardButton(text=f"📖 {title}", callback_data=f"book:{book.id}")
         ])
     nav = []
     total_pages = max(1, (total + page_size - 1) // page_size)
     if page > 1:
-        nav.append(InlineKeyboardButton(text="◀️", callback_data=f"catalog_page:{page-1}"))
+        nav.append(InlineKeyboardButton(text="◀️", callback_data=f"catalog_lang:{lang_code}:{page-1}"))
     nav.append(InlineKeyboardButton(text=f"{page}/{total_pages}", callback_data="noop"))
     if page < total_pages:
-        nav.append(InlineKeyboardButton(text="▶️", callback_data=f"catalog_page:{page+1}"))
+        nav.append(InlineKeyboardButton(text="▶️", callback_data=f"catalog_lang:{lang_code}:{page+1}"))
     if nav:
         buttons.append(nav)
-    buttons.append([InlineKeyboardButton(text="◀️ Меню", callback_data="start")])
+    buttons.append([
+        InlineKeyboardButton(text="🗂 Сменить язык", callback_data="catalog"),
+        InlineKeyboardButton(text="◀️ Меню", callback_data="start"),
+    ])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
