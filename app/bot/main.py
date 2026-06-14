@@ -1,7 +1,11 @@
 import asyncio
 import logging
+import ssl
+import certifi
+import aiohttp
 import structlog
 from aiogram import Bot, Dispatcher
+from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.fsm.storage.redis import RedisStorage
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
@@ -33,8 +37,8 @@ async def _seed_plans():
     from app.db.models import SubscriptionPlan
     from sqlalchemy import select
     async with AsyncSessionLocal() as session:
-        result = await session.execute(select(SubscriptionPlan))
-        if result.scalar_one_or_none():
+        result = await session.execute(select(SubscriptionPlan).limit(1))
+        if result.first():
             return
         plans = [
             SubscriptionPlan(
@@ -73,10 +77,24 @@ async def on_shutdown(bot: Bot):
 
 async def main():
     storage = RedisStorage.from_url(settings.REDIS_URL)
-    bot = Bot(
-        token=settings.BOT_TOKEN,
-        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
-    )
+    # Create bot — try with certifi CA bundle first, fall back to ssl=False for proxy envs
+    def _make_bot(ssl_ctx):
+        session = AiohttpSession()
+        session._connector_type = aiohttp.TCPConnector
+        session._connector_init = {"ssl": ssl_ctx}
+        return Bot(
+            token=settings.BOT_TOKEN,
+            session=session,
+            default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+        )
+
+    ssl_context = ssl.create_default_context(cafile=certifi.where())
+    bot = _make_bot(ssl_context)
+    try:
+        await bot.get_me()
+    except Exception:
+        await bot.session.close()
+        bot = _make_bot(False)  # disable SSL verification for self-signed proxy
     dp = Dispatcher(storage=storage)
 
     # Register middlewares
