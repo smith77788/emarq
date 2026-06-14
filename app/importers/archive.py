@@ -66,6 +66,7 @@ class InternetArchiveImporter(BaseImporter):
             self.source_name, self.source_display_name,
             self.source_base_url, self.source_license
         )
+        source_id = source.id  # cache as plain int — rollbacks expire ORM objects
 
         cursor = await self.import_repo.get_cursor(self.source_name) if resume else None
         page = cursor.get("page", 1) if cursor else 1
@@ -89,7 +90,7 @@ class InternetArchiveImporter(BaseImporter):
                 break
 
             for doc in docs:
-                await self._process_item(doc, source.id)
+                await self._process_item(doc, source_id)
                 self.processed += 1
 
             await self.import_repo.save_cursor(self.source_name, {
@@ -150,6 +151,7 @@ class InternetArchiveImporter(BaseImporter):
 
         except Exception as e:
             logger.error(f"[Archive] Error processing {identifier}: {e}")
+            await self.session.rollback()  # reset session so next item can proceed
             self.errors += 1
 
     async def _create_book(self, source_id: int, identifier: str, title: str,
@@ -172,10 +174,11 @@ class InternetArchiveImporter(BaseImporter):
         )
         self.session.add(book)
         await self.session.flush()
+        book_id = book.id  # cache before nested rollbacks can expire the ORM object
 
-        await self._link_creators(book.id, doc.get("creator", []) or meta.get("metadata", {}).get("creator", []))
-        await self._link_subjects(book.id, doc.get("subject", []) or meta.get("metadata", {}).get("subject", []))
-        await self._create_chapters(book.id, audio_files)
+        await self._link_creators(book_id, doc.get("creator", []) or meta.get("metadata", {}).get("creator", []))
+        await self._link_subjects(book_id, doc.get("subject", []) or meta.get("metadata", {}).get("subject", []))
+        await self._create_chapters(book_id, audio_files)
         await self.session.commit()
 
     def _extract_audio_files(self, meta: dict, identifier: str) -> List[dict]:
@@ -203,7 +206,11 @@ class InternetArchiveImporter(BaseImporter):
         return files
 
     async def _create_chapters(self, book_id: int, audio_files: List[dict]):
+        seen_nums: set = set()
         for i, f in enumerate(audio_files, start=1):
+            if i in seen_nums:
+                continue
+            seen_nums.add(i)
             dur = self._parse_length(f.get("length", ""))
             ch = Chapter(
                 book_id=book_id,
@@ -214,7 +221,11 @@ class InternetArchiveImporter(BaseImporter):
                 file_size=f.get("size", 0),
                 is_available=True,
             )
-            self.session.add(ch)
+            try:
+                async with self.session.begin_nested():
+                    self.session.add(ch)
+            except Exception:
+                pass  # chapter conflict — skip
 
     async def _link_creators(self, book_id: int, creators):
         if isinstance(creators, str):
@@ -225,12 +236,12 @@ class InternetArchiveImporter(BaseImporter):
             name = creator.strip()
             slug = slugify(name) or "unknown"
             author = await self.book_repo.get_or_create_author(name, slug)
-            ba = BookAuthor(book_id=book_id, author_id=author.id)
-            self.session.add(ba)
+            author_id = author.id  # cache before savepoint rollback can expire it
             try:
-                await self.session.flush()
+                async with self.session.begin_nested():
+                    self.session.add(BookAuthor(book_id=book_id, author_id=author_id))
             except Exception:
-                await self.session.rollback()
+                pass  # duplicate link — skip
 
     async def _link_subjects(self, book_id: int, subjects):
         if isinstance(subjects, str):
@@ -247,12 +258,12 @@ class InternetArchiveImporter(BaseImporter):
             if not slug:
                 continue
             genre = await self.book_repo.get_or_create_genre(name, slug)
-            bg = BookGenre(book_id=book_id, genre_id=genre.id)
-            self.session.add(bg)
+            genre_id = genre.id  # cache before savepoint rollback can expire it
             try:
-                await self.session.flush()
+                async with self.session.begin_nested():
+                    self.session.add(BookGenre(book_id=book_id, genre_id=genre_id))
             except Exception:
-                await self.session.rollback()
+                pass  # duplicate link — skip
 
     def _extract_description(self, doc: dict, meta: dict) -> str:
         desc = doc.get("description", "")
