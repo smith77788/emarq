@@ -26,7 +26,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-WAVE_KEYS = ["archive_ru_lang", "archive_uk_lang", "archive_ruuk_tag"]
+WAVE_KEYS = ["archive_ruuk_tag"]
 
 
 async def run_wave(source_key: str, resume: bool = True, full_reset: bool = False):

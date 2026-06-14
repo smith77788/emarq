@@ -42,28 +42,14 @@ JUNK_TITLE_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Only the tag-based query is reliable — broad language queries bring in too much music
 QUERIES = {
-    # Wave 1: by language, excluding music and religion subjects
-    "archive_ru_lang": (
-        "mediatype:audio AND language:Russian "
-        "AND NOT subject:music AND NOT subject:jazz AND NOT subject:rock "
-        "AND NOT subject:Музыка AND NOT subject:Песни "
-        "AND NOT subject:religion AND NOT subject:Bible AND NOT subject:sermon "
-        "AND NOT subject:church AND NOT subject:Библия AND NOT subject:проповедь"
-    ),
-    # Wave 2: Ukrainian language, same exclusions
-    "archive_uk_lang": (
-        "mediatype:audio AND "
-        "(language:Ukrainian OR language:Ukr OR language:Ukranian OR language:Українська) "
-        "AND NOT subject:music AND NOT subject:jazz AND NOT subject:rock "
-        "AND NOT subject:religion AND NOT subject:Bible AND NOT subject:sermon"
-    ),
-    # Wave 3: audiobook subject tags — most reliable signal
+    # Tags "аудиокнига / аудіокнига" are the only trustworthy signal on Archive.org
     "archive_ruuk_tag": (
         "mediatype:audio AND "
         "(subject:аудиокнига OR subject:аудиокниги OR subject:audiokniga OR "
         "subject:аудіокнига OR subject:аудіокниги OR subject:audiobook_russian OR "
-        "subject:audiobook_ukraine)"
+        "subject:audiobook_ukraine OR subject:аудио OR subject:аудіо)"
     ),
 }
 
