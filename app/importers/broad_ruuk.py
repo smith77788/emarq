@@ -2,33 +2,63 @@
 Максимально широкий імпорт російських та українських аудіокниг.
 Три хвилі пошуку для максимального покриття.
 """
-import asyncio
+import re
 import logging
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.importers.archive import InternetArchiveImporter, ARCHIVE_SEARCH, RESULTS_PER_PAGE
 
 logger = logging.getLogger(__name__)
 
-# Теги предметів, що вказують на музику — такі пропускаємо
+# Subjects that indicate music — skip
 MUSIC_SUBJECTS = {
     "music", "jazz", "rock", "pop", "classical", "folk music",
     "музыка", "музика", "песни", "пісні", "концерт", "альбом",
     "electronic", "hip-hop", "rap", "punk", "metal", "blues",
+    "chanson", "шансон",
 }
 
+# Subjects that indicate religious/sermon content — skip
+RELIGION_SUBJECTS = {
+    "religion", "bible", "christian", "christianity", "sermon", "church",
+    "religious", "theology", "духовное", "библия", "проповедь", "религия",
+    "евангелие", "христианство", "церковь", "молитва",
+}
+
+# Title patterns that indicate non-book content — skip
+JUNK_TITLE_RE = re.compile(
+    r'^\d{2,3}\s'               # "001 Введение", "072 Воскресная"
+    r'|библи[яи]'               # Библия, Библии
+    r'|послани[ея]'             # Послание Иоанна
+    r'|апологетик'
+    r'|проповед'                # Проповедь, проповеди
+    r'|евангели[ея]'
+    r'|шансон'
+    r'|христолог'
+    r'|богослов'
+    r'|podcast'
+    r'|talk\s+podcast'
+    r'|ветхого\s+завета'
+    r'|св\.\s*писани',
+    re.IGNORECASE,
+)
+
 QUERIES = {
-    # Хвиля 1: за мовою, без явної музики
+    # Wave 1: by language, excluding music and religion subjects
     "archive_ru_lang": (
-        "mediatype:audio AND language:Russian AND NOT subject:music "
-        "AND NOT subject:jazz AND NOT subject:rock AND NOT subject:Музыка AND NOT subject:Песни"
+        "mediatype:audio AND language:Russian "
+        "AND NOT subject:music AND NOT subject:jazz AND NOT subject:rock "
+        "AND NOT subject:Музыка AND NOT subject:Песни "
+        "AND NOT subject:religion AND NOT subject:Bible AND NOT subject:sermon "
+        "AND NOT subject:church AND NOT subject:Библия AND NOT subject:проповедь"
     ),
-    # Хвиля 2: українською мовою
+    # Wave 2: Ukrainian language, same exclusions
     "archive_uk_lang": (
         "mediatype:audio AND "
         "(language:Ukrainian OR language:Ukr OR language:Ukranian OR language:Українська) "
-        "AND NOT subject:music AND NOT subject:jazz AND NOT subject:rock"
+        "AND NOT subject:music AND NOT subject:jazz AND NOT subject:rock "
+        "AND NOT subject:religion AND NOT subject:Bible AND NOT subject:sermon"
     ),
-    # Хвиля 3: тег «аудиокнига» — незалежно від мови (переважно рос/укр)
+    # Wave 3: audiobook subject tags — most reliable signal
     "archive_ruuk_tag": (
         "mediatype:audio AND "
         "(subject:аудиокнига OR subject:аудиокниги OR subject:audiokniga OR "
@@ -66,14 +96,20 @@ class BroadRuUkImporter(InternetArchiveImporter):
         return resp.json()
 
     async def _process_item(self, doc: dict, source_id: int):
-        """Пропускаємо очевидну музику перед завантаженням метаданих."""
+        """Skip music, religious content, and non-book items before fetching metadata."""
+        title = doc.get("title", "")
+        if JUNK_TITLE_RE.search(title):
+            self.skipped += 1
+            return
+
         subjects = doc.get("subject", [])
         if isinstance(subjects, str):
             subjects = [subjects]
         subjects_lower = {s.lower() for s in (subjects or [])}
-        if subjects_lower & MUSIC_SUBJECTS:
+        if subjects_lower & MUSIC_SUBJECTS or subjects_lower & RELIGION_SUBJECTS:
             self.skipped += 1
             return
+
         await super()._process_item(doc, source_id)
 
     def _extract_audio_files(self, meta: dict, identifier: str):
