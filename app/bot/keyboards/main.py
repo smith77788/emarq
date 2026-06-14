@@ -59,15 +59,29 @@ def catalog_kb(books: list, page: int, total: int, page_size: int = 10,
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
-def book_detail_kb(book_id: int, is_favorite: bool, has_access: bool,
-                    chapter_count: int) -> InlineKeyboardMarkup:
+def book_detail_kb(
+    book_id: int,
+    is_favorite: bool,
+    has_access: bool,
+    chapter_count: int,
+    resume_chapter_id: int | None = None,
+    source_url: str | None = None,
+) -> InlineKeyboardMarkup:
     buttons = []
     if has_access and chapter_count > 0:
-        buttons.append([InlineKeyboardButton(text="▶️ Слушать", callback_data=f"chapters:{book_id}:1")])
+        if resume_chapter_id:
+            buttons.append([
+                InlineKeyboardButton(text="⏩ Продолжить", callback_data=f"play:{resume_chapter_id}"),
+                InlineKeyboardButton(text="📋 Все главы", callback_data=f"chapters:{book_id}:1"),
+            ])
+        else:
+            buttons.append([InlineKeyboardButton(text="▶️ Слушать", callback_data=f"chapters:{book_id}:1")])
     elif not has_access:
         buttons.append([InlineKeyboardButton(text="🔒 Оформить подписку", callback_data="subscribe")])
     fav_text = "★ Убрать из избранного" if is_favorite else "☆ В избранное"
     buttons.append([InlineKeyboardButton(text=fav_text, callback_data=f"fav_toggle:{book_id}")])
+    if source_url:
+        buttons.append([InlineKeyboardButton(text="🔗 Открыть источник", url=source_url)])
     buttons.append([InlineKeyboardButton(text="◀️ Назад", callback_data="catalog")])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
