@@ -6,7 +6,7 @@ import aiohttp
 import structlog
 from aiogram import Bot, Dispatcher
 from aiogram.client.session.aiohttp import AiohttpSession
-from aiogram.fsm.storage.redis import RedisStorage
+from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from app.config import settings
@@ -76,7 +76,7 @@ async def on_shutdown(bot: Bot):
 
 
 async def main():
-    storage = RedisStorage.from_url(settings.REDIS_URL)
+    storage = MemoryStorage()
     # Create bot — try with certifi CA bundle first, fall back to ssl=False for proxy envs
     def _make_bot(ssl_ctx):
         session = AiohttpSession()
