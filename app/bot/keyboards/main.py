@@ -1,0 +1,115 @@
+from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, ReplyKeyboardMarkup, KeyboardButton
+
+
+def main_menu_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="📚 Каталог", callback_data="catalog"),
+         InlineKeyboardButton(text="🔍 Поиск", callback_data="search")],
+        [InlineKeyboardButton(text="⭐ Избранное", callback_data="favorites"),
+         InlineKeyboardButton(text="🕐 История", callback_data="history")],
+        [InlineKeyboardButton(text="🔥 Популярное", callback_data="popular"),
+         InlineKeyboardButton(text="🆕 Новинки", callback_data="recent")],
+        [InlineKeyboardButton(text="💎 Подписка", callback_data="subscribe"),
+         InlineKeyboardButton(text="👤 Профиль", callback_data="profile")],
+    ])
+
+
+def back_kb(callback: str = "start") -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="◀️ Назад", callback_data=callback)]
+    ])
+
+
+def subscribe_plans_kb(plans: list) -> InlineKeyboardMarkup:
+    buttons = []
+    for plan in plans:
+        price_str = f"{plan.price // 100} {plan.currency}"
+        buttons.append([
+            InlineKeyboardButton(
+                text=f"💳 {plan.name} — {price_str}",
+                callback_data=f"buy_plan:{plan.id}"
+            )
+        ])
+    buttons.append([InlineKeyboardButton(text="◀️ Назад", callback_data="start")])
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def catalog_kb(books: list, page: int, total: int, page_size: int = 10,
+               prefix: str = "book") -> InlineKeyboardMarkup:
+    buttons = []
+    for book in books:
+        authors = ", ".join(ba.author.name for ba in (book.book_authors or []))[:30]
+        title = book.title[:35]
+        buttons.append([
+            InlineKeyboardButton(
+                text=f"📖 {title}",
+                callback_data=f"{prefix}:{book.id}"
+            )
+        ])
+    nav = []
+    total_pages = max(1, (total + page_size - 1) // page_size)
+    if page > 1:
+        nav.append(InlineKeyboardButton(text="◀️", callback_data=f"catalog_page:{page-1}"))
+    nav.append(InlineKeyboardButton(text=f"{page}/{total_pages}", callback_data="noop"))
+    if page < total_pages:
+        nav.append(InlineKeyboardButton(text="▶️", callback_data=f"catalog_page:{page+1}"))
+    if nav:
+        buttons.append(nav)
+    buttons.append([InlineKeyboardButton(text="◀️ Меню", callback_data="start")])
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def book_detail_kb(book_id: int, is_favorite: bool, has_access: bool,
+                    chapter_count: int) -> InlineKeyboardMarkup:
+    buttons = []
+    if has_access and chapter_count > 0:
+        buttons.append([InlineKeyboardButton(text="▶️ Слушать", callback_data=f"chapters:{book_id}:1")])
+    elif not has_access:
+        buttons.append([InlineKeyboardButton(text="🔒 Оформить подписку", callback_data="subscribe")])
+    fav_text = "★ Убрать из избранного" if is_favorite else "☆ В избранное"
+    buttons.append([InlineKeyboardButton(text=fav_text, callback_data=f"fav_toggle:{book_id}")])
+    buttons.append([InlineKeyboardButton(text="◀️ Назад", callback_data="catalog")])
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def chapters_kb(chapters: list, book_id: int, current_page: int,
+                 total: int, per_page: int = 10) -> InlineKeyboardMarkup:
+    buttons = []
+    for ch in chapters:
+        title = (ch.title or f"Глава {ch.chapter_number}")[:40]
+        buttons.append([
+            InlineKeyboardButton(text=f"▶ {title}", callback_data=f"play:{ch.id}")
+        ])
+    nav = []
+    total_pages = max(1, (total + per_page - 1) // per_page)
+    if current_page > 1:
+        nav.append(InlineKeyboardButton(text="◀️", callback_data=f"chapters:{book_id}:{current_page-1}"))
+    nav.append(InlineKeyboardButton(text=f"{current_page}/{total_pages}", callback_data="noop"))
+    if current_page < total_pages:
+        nav.append(InlineKeyboardButton(text="▶️", callback_data=f"chapters:{book_id}:{current_page+1}"))
+    if nav:
+        buttons.append(nav)
+    buttons.append([InlineKeyboardButton(text="◀️ К книге", callback_data=f"book:{book_id}")])
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def search_filter_kb(current_lang: str = "", current_genre: str = "") -> InlineKeyboardMarkup:
+    lang_text = f"🌍 Язык: {current_lang}" if current_lang else "🌍 Все языки"
+    genre_text = f"🎭 Жанр: {current_genre}" if current_genre else "🎭 Все жанры"
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=lang_text, callback_data="filter_lang"),
+         InlineKeyboardButton(text=genre_text, callback_data="filter_genre")],
+        [InlineKeyboardButton(text="🔄 Сбросить фильтры", callback_data="search_reset")],
+        [InlineKeyboardButton(text="◀️ Назад", callback_data="start")],
+    ])
+
+
+def admin_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="📊 Статистика", callback_data="admin_stats")],
+        [InlineKeyboardButton(text="📥 LibriVox импорт", callback_data="admin_import_lv"),
+         InlineKeyboardButton(text="📥 Archive импорт", callback_data="admin_import_ar")],
+        [InlineKeyboardButton(text="🔄 Переиндексация", callback_data="admin_reindex")],
+        [InlineKeyboardButton(text="📋 Последние джобы", callback_data="admin_jobs")],
+        [InlineKeyboardButton(text="◀️ Меню", callback_data="start")],
+    ])
