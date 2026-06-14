@@ -17,3 +17,6 @@ htmlcov/
 .mypy_cache/
 logs/
 *.log
+*.db
+*.sqlite
+*.sqlite3

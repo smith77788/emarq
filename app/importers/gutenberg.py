@@ -66,10 +66,12 @@ class GutenbergMetadataImporter(BaseImporter):
         lv_source = await self.book_repo.get_or_create_source(
             "librivox", "LibriVox", "https://librivox.org", "Public Domain"
         )
+        lv_source_id = lv_source.id  # cache as plain int — rollbacks expire ORM objects
         gut_source = await self.book_repo.get_or_create_source(
             self.source_name, self.source_display_name,
             self.source_base_url, self.source_license
         )
+        gut_source_id = gut_source.id  # cache as plain int
 
         cursor = await self.import_repo.get_cursor(self.source_name) if resume else None
         next_url = cursor.get("next_url", GUTENDEX_API) if cursor else GUTENDEX_API
@@ -88,7 +90,7 @@ class GutenbergMetadataImporter(BaseImporter):
 
             results = data.get("results", [])
             for book_data in results:
-                await self._process_book(book_data, lv_source.id, gut_source.id)
+                await self._process_book(book_data, lv_source_id, gut_source_id)
                 self.processed += 1
 
             next_url = data.get("next")
@@ -172,11 +174,12 @@ class GutenbergMetadataImporter(BaseImporter):
             )
             self.session.add(book)
             await self.session.flush()
+            book_id = book.id  # cache before nested rollbacks can expire the ORM object
 
-            await self._link_authors(book.id, authors_data)
-            await self._link_subjects(book.id, data.get("subjects", []))
-            await self._link_bookshelves(book.id, data.get("bookshelves", []))
-            await self._create_chapters(book.id, valid_sections)
+            await self._link_authors(book_id, authors_data)
+            await self._link_subjects(book_id, data.get("subjects", []))
+            await self._link_bookshelves(book_id, data.get("bookshelves", []))
+            await self._create_chapters(book_id, valid_sections)
             await self.session.commit()
             self.created += 1
 
@@ -186,6 +189,7 @@ class GutenbergMetadataImporter(BaseImporter):
             self.errors += 1
 
     async def _link_authors(self, book_id: int, authors: list):
+        from app.db.models import BookAuthor
         for a in authors:
             name = a.get("name", "").strip()
             if not name:
@@ -196,15 +200,15 @@ class GutenbergMetadataImporter(BaseImporter):
                 name = f"{parts[1].strip()} {parts[0].strip()}"
             slug = slugify(name) or "unknown"
             author = await self.book_repo.get_or_create_author(name, slug)
-            from app.db.models import BookAuthor
-            ba = BookAuthor(book_id=book_id, author_id=author.id)
-            self.session.add(ba)
+            author_id = author.id  # cache before savepoint rollback can expire it
             try:
-                await self.session.flush()
+                async with self.session.begin_nested():
+                    self.session.add(BookAuthor(book_id=book_id, author_id=author_id))
             except Exception:
-                await self.session.rollback()
+                pass  # duplicate link — skip
 
     async def _link_subjects(self, book_id: int, subjects: list):
+        from app.db.models import BookGenre
         seen = set()
         for subj in subjects:
             name = subj.strip()[:200]
@@ -215,24 +219,27 @@ class GutenbergMetadataImporter(BaseImporter):
             if not slug:
                 continue
             genre = await self.book_repo.get_or_create_genre(name, slug)
-            from app.db.models import BookGenre
-            bg = BookGenre(book_id=book_id, genre_id=genre.id)
-            self.session.add(bg)
+            genre_id = genre.id  # cache before savepoint rollback can expire it
             try:
-                await self.session.flush()
+                async with self.session.begin_nested():
+                    self.session.add(BookGenre(book_id=book_id, genre_id=genre_id))
             except Exception:
-                await self.session.rollback()
+                pass  # duplicate link — skip
 
     async def _link_bookshelves(self, book_id: int, shelves: list):
         await self._link_subjects(book_id, shelves)
 
     async def _create_chapters(self, book_id: int, sections: list):
+        from app.db.models import Chapter
+        seen_nums: set = set()
         for section in sections:
             audio_url = section.get("listen_url", "")
             if not audio_url:
                 continue
             num = int(section.get("section_number", 0))
-            from app.db.models import Chapter
+            if num in seen_nums:
+                continue
+            seen_nums.add(num)
             ch = Chapter(
                 book_id=book_id,
                 external_id=str(section.get("id", "")),

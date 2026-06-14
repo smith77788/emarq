@@ -55,10 +55,20 @@ async def cb_fav_toggle(callback: CallbackQuery, session: AsyncSession, db_user:
         has_access = await sub_repo.has_active_subscription(db_user.id)
         chapters = await book_repo.get_chapters(book_id)
         new_is_fav = not is_fav
+        resume_chapter_id = None
+        if has_access:
+            hist_repo = HistoryRepository(session)
+            last = await hist_repo.get_last(db_user.id, book_id)
+            if last and last.chapter_id:
+                resume_chapter_id = last.chapter_id
         from app.services.formatting import format_book_card
         from app.bot.keyboards.main import book_detail_kb
         text = format_book_card(book, new_is_fav, has_access)
-        kb = book_detail_kb(book_id, new_is_fav, has_access, len(chapters))
+        kb = book_detail_kb(
+            book_id, new_is_fav, has_access, len(chapters),
+            resume_chapter_id=resume_chapter_id,
+            source_url=book.source_url,
+        )
         try:
             await callback.message.edit_caption(caption=text, reply_markup=kb, parse_mode="HTML")
         except Exception:

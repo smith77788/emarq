@@ -14,7 +14,13 @@ def format_duration(seconds: float) -> str:
     return f"{m}м {s}с"
 
 
-def format_book_card(book: Book, is_favorite: bool = False, has_access: bool = False) -> str:
+def format_book_card(
+    book: Book,
+    is_favorite: bool = False,
+    has_access: bool = False,
+    chapter_count: int = 0,
+    resume_chapter_title: str | None = None,
+) -> str:
     authors = ", ".join(
         ba.author.name for ba in (book.book_authors or [])
     ) or "Неизвестный автор"
@@ -25,6 +31,7 @@ def format_book_card(book: Book, is_favorite: bool = False, has_access: bool = F
     source = book.source.display_name if book.source else "—"
     fav_mark = "⭐ " if is_favorite else ""
     lock = "" if has_access else " 🔒"
+    chapters_info = f"{chapter_count} гл." if chapter_count else "—"
 
     text = (
         f"{fav_mark}📖 <b>{book.title}</b>{lock}\n\n"
@@ -32,12 +39,16 @@ def format_book_card(book: Book, is_favorite: bool = False, has_access: bool = F
         f"🌍 <b>Язык:</b> {book.language or '—'}\n"
         f"🎭 <b>Жанры:</b> {genres}\n"
         f"⏱ <b>Длительность:</b> {duration}\n"
+        f"🎵 <b>Глав:</b> {chapters_info}\n"
+        f"🔥 <b>Прослушиваний:</b> {book.listen_count or 0}\n"
         f"📚 <b>Источник:</b> {source}\n"
         f"⚖️ <b>Лицензия:</b> {book.license or 'Public Domain'}\n"
     )
+    if resume_chapter_title:
+        text += f"\n⏩ <i>Последнее: {resume_chapter_title}</i>\n"
     if book.description:
-        desc = book.description[:600]
-        if len(book.description) > 600:
+        desc = book.description[:500]
+        if len(book.description) > 500:
             desc += "..."
         text += f"\n📝 {desc}"
     return text

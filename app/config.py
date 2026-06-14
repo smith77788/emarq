@@ -1,9 +1,11 @@
 from pydantic_settings import BaseSettings
-from pydantic import field_validator
+from pydantic import ConfigDict
 from typing import List
 
 
 class Settings(BaseSettings):
+    model_config = ConfigDict(env_file=".env", extra="ignore")
+
     BOT_TOKEN: str
     PAYMENT_PROVIDER_TOKEN: str = ""
     ADMIN_IDS: str = ""
@@ -32,10 +34,6 @@ class Settings(BaseSettings):
         if not self.ADMIN_IDS:
             return []
         return [int(x.strip()) for x in self.ADMIN_IDS.split(",") if x.strip()]
-
-    class Config:
-        env_file = ".env"
-        extra = "ignore"
 
 
 settings = Settings()

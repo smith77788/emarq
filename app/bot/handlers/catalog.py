@@ -1,6 +1,6 @@
 from aiogram import Router
 from aiogram.filters import Command
-from aiogram.types import Message, CallbackQuery, FSInputFile, URLInputFile
+from aiogram.types import Message, CallbackQuery
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import User
 from app.db.repositories.books import BookRepository, FavoriteRepository, HistoryRepository
@@ -85,8 +85,26 @@ async def cb_book_detail(callback: CallbackQuery, session: AsyncSession, db_user
     has_access = await sub_repo.has_active_subscription(db_user.id)
     chapters = await book_repo.get_chapters(book_id)
 
-    text = format_book_card(book, is_fav, has_access)
-    kb = book_detail_kb(book_id, is_fav, has_access, len(chapters))
+    # Resume chapter: last listened chapter
+    resume_chapter_id = None
+    resume_chapter_title = None
+    if has_access:
+        hist_repo = HistoryRepository(session)
+        last = await hist_repo.get_last(db_user.id, book_id)
+        if last and last.chapter_id and last.chapter:
+            resume_chapter_id = last.chapter_id
+            resume_chapter_title = last.chapter.title or f"Глава {last.chapter.chapter_number}"
+
+    text = format_book_card(
+        book, is_fav, has_access,
+        chapter_count=len(chapters),
+        resume_chapter_title=resume_chapter_title,
+    )
+    kb = book_detail_kb(
+        book_id, is_fav, has_access, len(chapters),
+        resume_chapter_id=resume_chapter_id,
+        source_url=book.source_url,
+    )
 
     if book.cover_url:
         try:
@@ -160,22 +178,42 @@ async def cb_play_chapter(callback: CallbackQuery, session: AsyncSession, db_use
     hist_repo = HistoryRepository(session)
     await hist_repo.upsert(db_user.id, chapter.book_id, chapter_id, 0)
 
+    # Build next/prev navigation
+    all_chapters = await book_repo.get_chapters(chapter.book_id)
+    ids = [c.id for c in all_chapters]
+    idx = ids.index(chapter_id) if chapter_id in ids else -1
+    prev_id = ids[idx - 1] if idx > 0 else None
+    next_id = ids[idx + 1] if idx >= 0 and idx < len(ids) - 1 else None
+
+    from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+    nav_buttons = []
+    if prev_id:
+        nav_buttons.append(InlineKeyboardButton(text="⏮ Пред.", callback_data=f"play:{prev_id}"))
+    nav_buttons.append(InlineKeyboardButton(text="📋 Главы", callback_data=f"chapters:{chapter.book_id}:1"))
+    if next_id:
+        nav_buttons.append(InlineKeyboardButton(text="След. ⏭", callback_data=f"play:{next_id}"))
+    player_kb = InlineKeyboardMarkup(inline_keyboard=[
+        nav_buttons,
+        [InlineKeyboardButton(text="📖 К книге", callback_data=f"book:{chapter.book_id}")],
+    ])
+
     dur = format_duration(chapter.duration or 0)
     title = chapter.title or f"Глава {chapter.chapter_number}"
-    text = f"▶️ <b>{title}</b>\n⏱ {dur}\n\n🔗 <a href=\"{chapter.audio_url}\">Открыть аудио</a>"
-
-    await callback.message.answer(
-        text,
-        parse_mode="HTML",
-        reply_markup=back_kb(f"chapters:{chapter.book_id}:1"),
-        disable_web_page_preview=False,
+    num_info = f"Глава {chapter.chapter_number}/{len(all_chapters)}"
+    text = (
+        f"▶️ <b>{title}</b>\n"
+        f"📖 {num_info} • ⏱ {dur}\n\n"
+        f"🔗 <a href=\"{chapter.audio_url}\">Открыть аудио напрямую</a>"
     )
+
+    await callback.message.answer(text, parse_mode="HTML", reply_markup=player_kb,
+                                   disable_web_page_preview=False)
 
     try:
         await callback.message.answer_audio(
             audio=chapter.audio_url,
             title=title,
-            caption=f"📖 Глава {chapter.chapter_number}",
+            caption=f"📖 {num_info}",
         )
     except Exception:
         pass
