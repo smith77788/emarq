@@ -2,27 +2,38 @@
 Импортёр аудиокниг на русском и украинском языке из Internet Archive.
 Использует целевые запросы по языку + ключевым словам для аудиокниг.
 """
-import asyncio
+import re
 import logging
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.importers.archive import InternetArchiveImporter
 
 logger = logging.getLogger(__name__)
 
-# Запросы для каждого языка
 QUERIES = {
     "Russian": (
         "mediatype:audio AND language:Russian AND "
         "(subject:audiobook OR subject:аудиокнига OR subject:librivox OR "
-        "collection:librivoxaudio OR collection:audio_bookspoetry)"
+        "collection:librivoxaudio OR collection:audio_bookspoetry) AND "
+        "NOT subject:Bible AND NOT subject:bible AND NOT subject:religion AND "
+        "NOT subject:sermon AND NOT subject:Библия AND NOT subject:Testament"
     ),
     "Ukrainian": (
         "mediatype:audio AND "
         "(language:Ukrainian OR language:Ukr OR language:Ukranian OR language:Українська) AND "
         "(subject:audiobook OR subject:аудіокнига OR subject:librivox OR "
-        "collection:librivoxaudio OR collection:audio_bookspoetry)"
+        "collection:librivoxaudio OR collection:audio_bookspoetry) AND "
+        "NOT subject:Bible AND NOT subject:bible AND NOT subject:religion AND "
+        "NOT subject:sermon AND NOT subject:Testament"
     ),
 }
+
+JUNK_TITLE_RE = re.compile(
+    r'Bible|Testament|Biblia|Bibliia|Psalm|Psalt'
+    r'|Библия|Библии|Псалт|Завет|Evangelie|Евангели'
+    r'|проповед|sermon|Prayer|revival|mennonit'
+    r'|\.com-|\.org-\d|^http|^www\.',
+    re.IGNORECASE,
+)
 
 
 class RuUkArchiveImporter(InternetArchiveImporter):
@@ -52,3 +63,10 @@ class RuUkArchiveImporter(InternetArchiveImporter):
         resp = await self.client.get(ARCHIVE_SEARCH, params=params)
         resp.raise_for_status()
         return resp.json()
+
+    async def _process_item(self, doc: dict, source_id: int):
+        title = doc.get("title", "")
+        if JUNK_TITLE_RE.search(title):
+            self.skipped += 1
+            return
+        await super()._process_item(doc, source_id)
