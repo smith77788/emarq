@@ -1,0 +1,183 @@
+from aiogram import Router
+from aiogram.filters import Command
+from aiogram.types import Message, CallbackQuery, FSInputFile, URLInputFile
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.db.models import User
+from app.db.repositories.books import BookRepository, FavoriteRepository, HistoryRepository
+from app.db.repositories.subscriptions import SubscriptionRepository
+from app.bot.keyboards.main import (
+    catalog_kb, book_detail_kb, chapters_kb, back_kb
+)
+from app.services.formatting import format_book_card, format_duration, paginate_info
+
+router = Router()
+PER_PAGE = 10
+
+
+async def _send_book_list(target, books, page, total, prefix="book", edit=False):
+    text = f"📚 <b>Каталог аудиокниг</b>\n{paginate_info(total, page)}\n\n"
+    if not books:
+        text += "Книг не найдено."
+    kb = catalog_kb(books, page, total, PER_PAGE, prefix)
+    if edit and hasattr(target, "message"):
+        await target.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+    else:
+        await target.answer(text, reply_markup=kb, parse_mode="HTML")
+
+
+@router.message(Command("catalog"))
+async def cmd_catalog(message: Message, session: AsyncSession):
+    repo = BookRepository(session)
+    books, total = await repo.search(page=1)
+    await _send_book_list(message, books, 1, total)
+
+
+@router.callback_query(lambda c: c.data == "catalog")
+async def cb_catalog(callback: CallbackQuery, session: AsyncSession):
+    repo = BookRepository(session)
+    books, total = await repo.search(page=1)
+    await _send_book_list(callback, books, 1, total, edit=True)
+    await callback.answer()
+
+
+@router.callback_query(lambda c: c.data.startswith("catalog_page:"))
+async def cb_catalog_page(callback: CallbackQuery, session: AsyncSession):
+    page = int(callback.data.split(":")[1])
+    repo = BookRepository(session)
+    books, total = await repo.search(page=page)
+    await _send_book_list(callback, books, page, total, edit=True)
+    await callback.answer()
+
+
+@router.callback_query(lambda c: c.data == "popular")
+async def cb_popular(callback: CallbackQuery, session: AsyncSession):
+    repo = BookRepository(session)
+    books = await repo.get_popular(limit=20)
+    text = "🔥 <b>Популярные книги</b>\n\n"
+    kb = catalog_kb(books, 1, len(books), len(books))
+    await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+    await callback.answer()
+
+
+@router.callback_query(lambda c: c.data == "recent")
+async def cb_recent(callback: CallbackQuery, session: AsyncSession):
+    repo = BookRepository(session)
+    books = await repo.get_recent(limit=20)
+    text = "🆕 <b>Новые поступления</b>\n\n"
+    kb = catalog_kb(books, 1, len(books), len(books))
+    await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+    await callback.answer()
+
+
+@router.callback_query(lambda c: c.data.startswith("book:"))
+async def cb_book_detail(callback: CallbackQuery, session: AsyncSession, db_user: User):
+    book_id = int(callback.data.split(":")[1])
+    book_repo = BookRepository(session)
+    fav_repo = FavoriteRepository(session)
+    sub_repo = SubscriptionRepository(session)
+
+    book = await book_repo.get_by_id(book_id)
+    if not book:
+        await callback.answer("Книга не найдена.", show_alert=True)
+        return
+
+    is_fav = await fav_repo.is_favorite(db_user.id, book_id)
+    has_access = await sub_repo.has_active_subscription(db_user.id)
+    chapters = await book_repo.get_chapters(book_id)
+
+    text = format_book_card(book, is_fav, has_access)
+    kb = book_detail_kb(book_id, is_fav, has_access, len(chapters))
+
+    if book.cover_url:
+        try:
+            await callback.message.answer_photo(
+                photo=book.cover_url,
+                caption=text,
+                reply_markup=kb,
+                parse_mode="HTML",
+            )
+            await callback.message.delete()
+        except Exception:
+            await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+    else:
+        await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+    await callback.answer()
+
+
+@router.callback_query(lambda c: c.data.startswith("chapters:"))
+async def cb_chapters(callback: CallbackQuery, session: AsyncSession, db_user: User):
+    parts = callback.data.split(":")
+    book_id = int(parts[1])
+    page = int(parts[2]) if len(parts) > 2 else 1
+
+    sub_repo = SubscriptionRepository(session)
+    has_access = await sub_repo.has_active_subscription(db_user.id)
+    if not has_access:
+        await callback.answer("🔒 Нужна подписка для прослушивания.", show_alert=True)
+        return
+
+    book_repo = BookRepository(session)
+    chapters = await book_repo.get_chapters(book_id)
+
+    if not chapters:
+        await callback.answer("Нет доступных глав.", show_alert=True)
+        return
+
+    per_page = 10
+    start = (page - 1) * per_page
+    page_chapters = chapters[start:start + per_page]
+    total = len(chapters)
+
+    book = await book_repo.get_by_id(book_id)
+    text = f"📋 <b>{book.title if book else 'Книга'}</b>\nГлавы ({total}):"
+    kb = chapters_kb(page_chapters, book_id, page, total, per_page)
+
+    try:
+        await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+    except Exception:
+        await callback.message.answer(text, reply_markup=kb, parse_mode="HTML")
+    await callback.answer()
+
+
+@router.callback_query(lambda c: c.data.startswith("play:"))
+async def cb_play_chapter(callback: CallbackQuery, session: AsyncSession, db_user: User):
+    chapter_id = int(callback.data.split(":")[1])
+
+    sub_repo = SubscriptionRepository(session)
+    has_access = await sub_repo.has_active_subscription(db_user.id)
+    if not has_access:
+        await callback.answer("🔒 Нужна подписка для прослушивания.", show_alert=True)
+        return
+
+    book_repo = BookRepository(session)
+    chapter = await book_repo.get_chapter(chapter_id)
+    if not chapter or not chapter.is_available:
+        await callback.answer("Глава недоступна.", show_alert=True)
+        return
+
+    await book_repo.increment_listen_count(chapter.book_id)
+
+    hist_repo = HistoryRepository(session)
+    await hist_repo.upsert(db_user.id, chapter.book_id, chapter_id, 0)
+
+    dur = format_duration(chapter.duration or 0)
+    title = chapter.title or f"Глава {chapter.chapter_number}"
+    text = f"▶️ <b>{title}</b>\n⏱ {dur}\n\n🔗 <a href=\"{chapter.audio_url}\">Открыть аудио</a>"
+
+    await callback.message.answer(
+        text,
+        parse_mode="HTML",
+        reply_markup=back_kb(f"chapters:{chapter.book_id}:1"),
+        disable_web_page_preview=False,
+    )
+
+    try:
+        await callback.message.answer_audio(
+            audio=chapter.audio_url,
+            title=title,
+            caption=f"📖 Глава {chapter.chapter_number}",
+        )
+    except Exception:
+        pass
+
+    await callback.answer()
