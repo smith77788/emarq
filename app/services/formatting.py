@@ -1,6 +1,13 @@
 import math
+import re
 from typing import List
 from app.db.models import Book, Chapter
+
+
+def _clean_html(text: str) -> str:
+    text = re.sub(r'<br\s*/?>', '\n', text, flags=re.IGNORECASE)
+    text = re.sub(r'<[^>]+>', '', text)
+    return text.strip()
 
 
 def format_duration(seconds: float) -> str:
@@ -47,8 +54,8 @@ def format_book_card(
     if resume_chapter_title:
         text += f"\n⏩ <i>Последнее: {resume_chapter_title}</i>\n"
     if book.description:
-        desc = book.description[:500]
-        if len(book.description) > 500:
+        desc = _clean_html(book.description)[:500]
+        if len(_clean_html(book.description)) > 500:
             desc += "..."
         text += f"\n📝 {desc}"
     return text
