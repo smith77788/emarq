@@ -37,15 +37,22 @@ KNOWN_ITEMS = [
     ("0018_20260505",           "Пелевин — Бэтман Аполло", "Russian"),
 ]
 
-# Narrator search queries
+# Narrator search queries — description/subject fields capture the most recordings
+# because uploaders put narrator names in description, not always in creator field
 NARRATOR_QUERIES = [
+    # Чонишвили: title/creator/subject AND description fields
     '(creator:"Чонишвили" OR title:"Чонишвили" OR subject:"Чонишвили") AND mediatype:audio',
-    '(creator:"Игорь Князев" OR title:"Игорь Князев") AND mediatype:audio',
+    '(description:"Чонишвили") AND mediatype:audio',
+    # Игорь Князев
+    '(creator:"Игорь Князев" OR title:"Игорь Князев" OR description:"Игорь Князев") AND mediatype:audio',
+    '(description:"Князев Игорь" OR subject:"Князев Игорь") AND mediatype:audio',
+    # Александр Клюквин — 46 recordings in description field!
     '(creator:"Клюквин" OR title:"Клюквин" OR subject:"Клюквин") AND mediatype:audio',
-    # Broader searches to catch more recordings
+    '(description:"Клюквин") AND mediatype:audio',
+    # Additional pattern: "читает ФИО"
     'title:"читает Чонишвили" AND mediatype:audio',
-    'title:"читает Князев" AND mediatype:audio',
     'title:"читает Клюквин" AND mediatype:audio',
+    'title:"читает Князев" AND mediatype:audio',
 ]
 
 
@@ -89,20 +96,25 @@ async def run():
             except Exception as e:
                 logger.error(f"  ✗ {identifier}: {e}")
 
-        # Also run search queries to find any additional recordings
+        # Run search queries — paginate up to 5 pages (250 results) per query
         logger.info("Running narrator search queries...")
         for q in NARRATOR_QUERIES:
             importer._current_query = q
-            try:
-                data = await importer._search_page(1)
-                docs = data.get("response", {}).get("docs", [])
-                logger.info(f"Query '{q[:60]}': {len(docs)} results")
-                for d in docs:
-                    d["language"] = "Russian"
-                    await importer._process_item(d, source_id)
-                    await asyncio.sleep(0.5)
-            except Exception as e:
-                logger.error(f"Query failed: {e}")
+            for page in range(1, 6):
+                try:
+                    data = await importer._search_page(page)
+                    docs = data.get("response", {}).get("docs", [])
+                    if not docs:
+                        break
+                    logger.info(f"Query '{q[:55]}' page {page}: {len(docs)} results")
+                    for d in docs:
+                        d["language"] = "Russian"
+                        await importer._process_item(d, source_id)
+                        await asyncio.sleep(0.3)
+                except Exception as e:
+                    logger.error(f"Query failed: {e}")
+                    break
+                await asyncio.sleep(1.5)
             await asyncio.sleep(2)
 
         await importer.client.aclose()
