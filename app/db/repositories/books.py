@@ -37,6 +37,7 @@ class BookRepository:
         query: str = "",
         language: str = "",
         genre: str = "",
+        genre_slugs: List[str] = None,
         source_name: str = "",
         min_duration: float = 0,
         max_duration: float = 0,
@@ -59,11 +60,13 @@ class BookRepository:
                 filters.append(Book.language.in_(["Russian", "russian", "rus", "ru"]))
             else:
                 filters.append(Book.language.ilike(language))
-        if genre:
+        # Support both genre_slugs (list) and legacy genre (single string)
+        effective_slugs = genre_slugs if genre_slugs is not None else ([genre] if genre else None)
+        if effective_slugs:
             genre_sub = (
                 select(BookGenre.book_id)
                 .join(Genre)
-                .where(Genre.slug.ilike(genre))
+                .where(Genre.slug.in_(effective_slugs))
             )
             filters.append(Book.id.in_(genre_sub))
         if source_name:
@@ -176,6 +179,19 @@ class BookRepository:
             .group_by(Source.id, Source.display_name)
         )
         return [{"source": row[0], "count": row[1]} for row in result.all()]
+
+    async def get_popular_genres(self, min_books: int = 2) -> List[dict]:
+        """Get genres that have at least min_books books."""
+        result = await self.session.execute(
+            select(Genre.name, Genre.slug, func.count(BookGenre.book_id).label("cnt"))
+            .join(BookGenre, BookGenre.genre_id == Genre.id)
+            .join(Book, Book.id == BookGenre.book_id)
+            .where(Book.is_visible == True)
+            .group_by(Genre.id, Genre.name, Genre.slug)
+            .having(func.count(BookGenre.book_id) >= min_books)
+            .order_by(func.count(BookGenre.book_id).desc())
+        )
+        return [{"name": r[0], "slug": r[1], "count": r[2]} for r in result.all()]
 
 
 class FavoriteRepository:

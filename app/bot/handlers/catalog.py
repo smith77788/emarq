@@ -7,7 +7,8 @@ from app.db.models import User
 from app.db.repositories.books import BookRepository, FavoriteRepository, HistoryRepository
 from app.db.repositories.subscriptions import SubscriptionRepository
 from app.bot.keyboards.main import (
-    catalog_lang_kb, catalog_kb, book_detail_kb, chapters_kb, back_kb
+    catalog_lang_kb, catalog_kb, book_detail_kb, chapters_kb, back_kb,
+    genre_select_kb, genre_catalog_kb, GENRE_GROUPS,
 )
 from app.services.formatting import format_book_card, format_duration, paginate_info
 
@@ -67,6 +68,41 @@ async def cb_catalog_lang(callback: CallbackQuery, session: AsyncSession):
     repo = BookRepository(session)
     books, total = await repo.search(language=lang, page=page)
     await _send_book_list(callback, books, page, total, lang_code=lang_code, edit=True)
+    await callback.answer()
+
+
+@router.callback_query(lambda c: c.data == "catalog_genres")
+async def cb_catalog_genres(callback: CallbackQuery):
+    await callback.message.edit_text(
+        "🎭 <b>Каталог по жанрам</b>\n\nВыберите жанр:",
+        reply_markup=genre_select_kb(),
+        parse_mode="HTML",
+    )
+    await callback.answer()
+
+
+@router.callback_query(lambda c: c.data.startswith("catalog_genre:"))
+async def cb_catalog_genre(callback: CallbackQuery, session: AsyncSession):
+    parts = callback.data.split(":")
+    slugs_str = parts[1]
+    page = int(parts[2]) if len(parts) > 2 else 1
+    genre_slugs = slugs_str.split(",")
+
+    repo = BookRepository(session)
+    books, total = await repo.search(genre_slugs=genre_slugs, page=page)
+
+    # Find the display label for this slug combination
+    label = next(
+        (g[0] for g in GENRE_GROUPS if ",".join(g[2]) == slugs_str),
+        "Жанр",
+    )
+
+    text = f"{label}\n{paginate_info(total, page)}\n\n"
+    if not books:
+        text += "Книг в этом жанре не найдено."
+
+    kb = genre_catalog_kb(books, page, total, PER_PAGE, slugs_str)
+    await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
     await callback.answer()
 
 

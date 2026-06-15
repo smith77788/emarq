@@ -36,21 +36,74 @@ def subscribe_plans_kb(plans: list) -> InlineKeyboardMarkup:
 def catalog_lang_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [
-            InlineKeyboardButton(text="🇷🇺 Русский", callback_data="catalog_lang:ru:1"),
-            InlineKeyboardButton(text="🇺🇦 Украинский", callback_data="catalog_lang:uk:1"),
+            InlineKeyboardButton(text="🇷🇺 Русские", callback_data="catalog_lang:ru:1"),
+            InlineKeyboardButton(text="🇺🇦 Українські", callback_data="catalog_lang:uk:1"),
         ],
-        [InlineKeyboardButton(text="🌐 Все языки", callback_data="catalog_lang:all:1")],
+        [InlineKeyboardButton(text="🎭 По жанрам", callback_data="catalog_genres")],
+        [InlineKeyboardButton(text="🌐 Все книги", callback_data="catalog_lang:all:1")],
         [InlineKeyboardButton(text="◀️ Меню", callback_data="start")],
     ])
 
 
+# Genre groups: (display label, internal key, list of slugs to match)
+GENRE_GROUPS = [
+    ("📜 Поэзия", "poetry", ["poetry"]),
+    ("🏛 Мифы и легенды", "myths", ["myths-legends-fairy-tales"]),
+    ("📖 Проза", "fiction", ["general-fiction", "literary-fiction", "literary-criticism"]),
+    ("💝 Романтика", "romance", ["romance"]),
+    ("😄 Юмор и сатира", "humor", ["humorous-fiction", "satire"]),
+    ("📚 Классическая", "classic", ["published-1800-1900", "published-1900-onward", "single-author-collections"]),
+    ("🎭 Рассказы", "stories", ["short-stories", "short-works", "anthologies", "dramatic-readings"]),
+    ("⚔️ Война и история", "war", ["war-military", "biography-autobiography"]),
+]
+
+
+def genre_select_kb() -> InlineKeyboardMarkup:
+    buttons = []
+    row = []
+    for label, key, slugs in GENRE_GROUPS:
+        slugs_str = ",".join(slugs)
+        row.append(InlineKeyboardButton(text=label, callback_data=f"catalog_genre:{slugs_str}:1"))
+        if len(row) == 2:
+            buttons.append(row)
+            row = []
+    if row:
+        buttons.append(row)
+    buttons.append([InlineKeyboardButton(text="◀️ Назад", callback_data="catalog")])
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+# Words that indicate a channel/publisher name rather than a real author
+_CHANNEL_WORDS = {
+    "audiobook", "аудіокниг", "аудіо", "exo", "шарков", "корисн",
+    "krapka", "audiobooks", "aurally", "books", "детектив",
+}
+
+
+def _book_btn_text(book) -> str:
+    """Build button label: 'LastName — Title' when a real author is found."""
+    title = book.title
+    real_author = None
+    for ba in (book.book_authors or []):
+        name = (ba.author.name or "") if ba.author else ""
+        lower = name.lower()
+        if name and not any(w in lower for w in _CHANNEL_WORDS):
+            real_author = name
+            break
+
+    if real_author:
+        parts = real_author.split()
+        last = parts[-1][:14] if parts else ""
+        return f"📖 {last} — {title[:34]}"
+    return f"📖 {title[:44]}"
+
+
 def catalog_kb(books: list, page: int, total: int, page_size: int = 10,
-               lang_code: str = "all") -> InlineKeyboardMarkup:
+               lang_code: str = "all", back_callback: str = "catalog") -> InlineKeyboardMarkup:
     buttons = []
     for book in books:
-        title = book.title[:38]
         buttons.append([
-            InlineKeyboardButton(text=f"📖 {title}", callback_data=f"book:{book.id}")
+            InlineKeyboardButton(text=_book_btn_text(book), callback_data=f"book:{book.id}")
         ])
     nav = []
     total_pages = max(1, (total + page_size - 1) // page_size)
@@ -62,9 +115,36 @@ def catalog_kb(books: list, page: int, total: int, page_size: int = 10,
     if nav:
         buttons.append(nav)
     buttons.append([
-        InlineKeyboardButton(text="🗂 Сменить язык", callback_data="catalog"),
+        InlineKeyboardButton(text="🎭 По жанрам", callback_data="catalog_genres"),
         InlineKeyboardButton(text="◀️ Меню", callback_data="start"),
     ])
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def genre_catalog_kb(books: list, page: int, total: int, page_size: int = 10,
+                     genre_slugs_str: str = "") -> InlineKeyboardMarkup:
+    """Like catalog_kb but pagination and back button are genre-aware."""
+    buttons = []
+    for book in books:
+        buttons.append([
+            InlineKeyboardButton(text=_book_btn_text(book), callback_data=f"book:{book.id}")
+        ])
+    nav = []
+    total_pages = max(1, (total + page_size - 1) // page_size)
+    if page > 1:
+        nav.append(InlineKeyboardButton(
+            text="◀️",
+            callback_data=f"catalog_genre:{genre_slugs_str}:{page-1}"
+        ))
+    nav.append(InlineKeyboardButton(text=f"{page}/{total_pages}", callback_data="noop"))
+    if page < total_pages:
+        nav.append(InlineKeyboardButton(
+            text="▶️",
+            callback_data=f"catalog_genre:{genre_slugs_str}:{page+1}"
+        ))
+    if nav:
+        buttons.append(nav)
+    buttons.append([InlineKeyboardButton(text="◀️ Назад", callback_data="catalog_genres")])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
