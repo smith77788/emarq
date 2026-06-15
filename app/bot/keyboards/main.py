@@ -39,6 +39,8 @@ def catalog_lang_kb() -> InlineKeyboardMarkup:
             InlineKeyboardButton(text="🇷🇺 Русские", callback_data="catalog_lang:ru:1"),
             InlineKeyboardButton(text="🇺🇦 Українські", callback_data="catalog_lang:uk:1"),
         ],
+        [InlineKeyboardButton(text="⭐ Бестселлеры", callback_data="catalog_bestsellers:1")],
+        [InlineKeyboardButton(text="🎙 По чтецам", callback_data="catalog_narrators")],
         [InlineKeyboardButton(text="🎭 По жанрам", callback_data="catalog_genres")],
         [InlineKeyboardButton(text="🌐 Все книги", callback_data="catalog_lang:all:1")],
         [InlineKeyboardButton(text="◀️ Меню", callback_data="start")],
@@ -76,6 +78,16 @@ def genre_select_kb() -> InlineKeyboardMarkup:
 # Build lookup maps for handler use
 GENRE_KEY_TO_SLUGS = {key: slugs for _, key, slugs in GENRE_GROUPS}
 GENRE_KEY_TO_LABEL = {key: label for label, key, _ in GENRE_GROUPS}
+
+# Famous narrators: (display label, short key, genre slug for filtering)
+NARRATOR_GROUPS = [
+    ("🎤 Сергей Чонишвили",  "cn",  "narrator-cn"),
+    ("🎤 Игорь Князев",      "kn",  "narrator-kn"),
+    ("🎤 Александр Клюквин", "kl",  "narrator-kl"),
+    ("🎙 Все записи чтецов", "all", ""),
+]
+NARRATOR_KEY_TO_SLUG = {key: slug for _, key, slug in NARRATOR_GROUPS}
+NARRATOR_KEY_TO_LABEL = {key: label for label, key, _ in NARRATOR_GROUPS}
 
 
 # Words that indicate a channel/publisher name rather than a real author
@@ -144,6 +156,53 @@ def genre_catalog_kb(books: list, page: int, total: int, page_size: int = 10,
     if nav:
         buttons.append(nav)
     buttons.append([InlineKeyboardButton(text="◀️ Назад", callback_data="catalog_genres")])
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def narrator_select_kb() -> InlineKeyboardMarkup:
+    buttons = []
+    for label, key, _ in NARRATOR_GROUPS:
+        buttons.append([InlineKeyboardButton(text=label, callback_data=f"catalog_narrator:{key}:1")])
+    buttons.append([InlineKeyboardButton(text="◀️ Назад", callback_data="catalog")])
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def narrator_catalog_kb(books: list, page: int, total: int, page_size: int = 10,
+                        narrator_key: str = "") -> InlineKeyboardMarkup:
+    buttons = []
+    for book in books:
+        buttons.append([
+            InlineKeyboardButton(text=_book_btn_text(book), callback_data=f"book:{book.id}")
+        ])
+    nav = []
+    total_pages = max(1, (total + page_size - 1) // page_size)
+    if page > 1:
+        nav.append(InlineKeyboardButton(text="◀️", callback_data=f"catalog_narrator:{narrator_key}:{page-1}"))
+    nav.append(InlineKeyboardButton(text=f"{page}/{total_pages}", callback_data="noop"))
+    if page < total_pages:
+        nav.append(InlineKeyboardButton(text="▶️", callback_data=f"catalog_narrator:{narrator_key}:{page+1}"))
+    if nav:
+        buttons.append(nav)
+    buttons.append([InlineKeyboardButton(text="◀️ Назад", callback_data="catalog_narrators")])
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def bestsellers_catalog_kb(books: list, page: int, total: int, page_size: int = 10) -> InlineKeyboardMarkup:
+    buttons = []
+    for book in books:
+        buttons.append([
+            InlineKeyboardButton(text=_book_btn_text(book), callback_data=f"book:{book.id}")
+        ])
+    nav = []
+    total_pages = max(1, (total + page_size - 1) // page_size)
+    if page > 1:
+        nav.append(InlineKeyboardButton(text="◀️", callback_data=f"catalog_bestsellers:{page-1}"))
+    nav.append(InlineKeyboardButton(text=f"{page}/{total_pages}", callback_data="noop"))
+    if page < total_pages:
+        nav.append(InlineKeyboardButton(text="▶️", callback_data=f"catalog_bestsellers:{page+1}"))
+    if nav:
+        buttons.append(nav)
+    buttons.append([InlineKeyboardButton(text="◀️ Назад", callback_data="catalog")])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 

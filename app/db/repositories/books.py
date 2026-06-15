@@ -88,6 +88,55 @@ class BookRepository:
         books = list(result.unique().scalars().all())
         return books, total
 
+    async def search_narrator(
+        self,
+        narrator_query: str = "",
+        source_name: str = "",
+        page: int = 1,
+    ) -> Tuple[List[Book], int]:
+        """Books by narrator — searches title+author for narrator name, or all narrator-source books."""
+        q = self._book_query()
+        filters = []
+        if narrator_query:
+            q = q.join(BookAuthor, isouter=True).join(Author, isouter=True)
+            filters.append(
+                or_(
+                    Book.title.ilike(f"%{narrator_query}%"),
+                    Author.name.ilike(f"%{narrator_query}%"),
+                )
+            )
+        if source_name:
+            source_sub = select(Source.id).where(Source.name == source_name)
+            filters.append(Book.source_id.in_(source_sub))
+        if filters:
+            q = q.where(and_(*filters))
+
+        count_q = select(func.count()).select_from(q.subquery())
+        total_result = await self.session.execute(count_q)
+        total = total_result.scalar() or 0
+
+        q = q.order_by(Book.title).offset((page - 1) * PAGE_SIZE).limit(PAGE_SIZE)
+        result = await self.session.execute(q)
+        return list(result.unique().scalars().all()), total
+
+    async def search_source(
+        self,
+        source_name: str,
+        page: int = 1,
+    ) -> Tuple[List[Book], int]:
+        """All books from a specific source, alphabetically."""
+        q = self._book_query()
+        source_sub = select(Source.id).where(Source.name == source_name)
+        q = q.where(Book.source_id.in_(source_sub))
+
+        count_q = select(func.count()).select_from(q.subquery())
+        total_result = await self.session.execute(count_q)
+        total = total_result.scalar() or 0
+
+        q = q.order_by(Book.title).offset((page - 1) * PAGE_SIZE).limit(PAGE_SIZE)
+        result = await self.session.execute(q)
+        return list(result.unique().scalars().all()), total
+
     async def get_popular(self, limit: int = 10) -> List[Book]:
         result = await self.session.execute(
             self._book_query().order_by(Book.listen_count.desc()).limit(limit)

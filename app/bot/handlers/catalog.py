@@ -10,6 +10,8 @@ from app.bot.keyboards.main import (
     catalog_lang_kb, catalog_kb, book_detail_kb, chapters_kb, back_kb,
     genre_select_kb, genre_catalog_kb, GENRE_GROUPS,
     GENRE_KEY_TO_SLUGS, GENRE_KEY_TO_LABEL,
+    narrator_select_kb, narrator_catalog_kb, bestsellers_catalog_kb,
+    NARRATOR_KEY_TO_SLUG, NARRATOR_KEY_TO_LABEL,
 )
 from app.services.formatting import format_book_card, format_duration, paginate_info
 
@@ -43,7 +45,7 @@ async def _send_book_list(target, books, page, total, lang_code="all", edit=Fals
         text += "Книг не найдено."
     kb = catalog_kb(books, page, total, PER_PAGE, lang_code=lang_code)
     if edit and hasattr(target, "message"):
-        await target.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        await _safe_edit(target, text, kb)
     else:
         await target.answer(text, reply_markup=kb, parse_mode="HTML")
 
@@ -53,9 +55,21 @@ async def cmd_catalog(message: Message):
     await message.answer("📚 <b>Каталог аудиокниг</b>\nВыберите язык:", reply_markup=catalog_lang_kb(), parse_mode="HTML")
 
 
+async def _safe_edit(callback: CallbackQuery, text: str, reply_markup, parse_mode="HTML"):
+    """Edit message text, handling photo messages by sending a new message instead."""
+    try:
+        await callback.message.edit_text(text, reply_markup=reply_markup, parse_mode=parse_mode)
+    except Exception:
+        try:
+            await callback.message.delete()
+        except Exception:
+            pass
+        await callback.message.answer(text, reply_markup=reply_markup, parse_mode=parse_mode)
+
+
 @router.callback_query(lambda c: c.data == "catalog")
 async def cb_catalog(callback: CallbackQuery):
-    await callback.message.edit_text("📚 <b>Каталог аудиокниг</b>\nВыберите язык:", reply_markup=catalog_lang_kb(), parse_mode="HTML")
+    await _safe_edit(callback, "📚 <b>Каталог аудиокниг</b>\nВыберите язык:", catalog_lang_kb())
     await callback.answer()
 
 
@@ -74,11 +88,7 @@ async def cb_catalog_lang(callback: CallbackQuery, session: AsyncSession):
 
 @router.callback_query(lambda c: c.data == "catalog_genres")
 async def cb_catalog_genres(callback: CallbackQuery):
-    await callback.message.edit_text(
-        "🎭 <b>Каталог по жанрам</b>\n\nВыберите жанр:",
-        reply_markup=genre_select_kb(),
-        parse_mode="HTML",
-    )
+    await _safe_edit(callback, "🎭 <b>Каталог по жанрам</b>\n\nВыберите жанр:", genre_select_kb())
     await callback.answer()
 
 
@@ -99,7 +109,54 @@ async def cb_catalog_genre(callback: CallbackQuery, session: AsyncSession):
         text += "Книг в этом жанре не найдено."
 
     kb = genre_catalog_kb(books, page, total, PER_PAGE, genre_key)
-    await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+    await _safe_edit(callback, text, kb)
+    await callback.answer()
+
+
+@router.callback_query(lambda c: c.data == "catalog_narrators")
+async def cb_catalog_narrators(callback: CallbackQuery):
+    await _safe_edit(callback, "🎙 <b>Аудиокниги по чтецам</b>\n\nВыберите чтеца:", narrator_select_kb())
+    await callback.answer()
+
+
+@router.callback_query(lambda c: c.data.startswith("catalog_narrator:"))
+async def cb_catalog_narrator(callback: CallbackQuery, session: AsyncSession):
+    parts = callback.data.split(":")
+    narrator_key = parts[1]
+    page = int(parts[2]) if len(parts) > 2 else 1
+
+    narrator_slug = NARRATOR_KEY_TO_SLUG.get(narrator_key, "")
+    label = NARRATOR_KEY_TO_LABEL.get(narrator_key, "🎙 Чтецы")
+
+    repo = BookRepository(session)
+    if narrator_key == "all":
+        books, total = await repo.search_source("ru_narrators", page=page)
+    else:
+        books, total = await repo.search(genre_slugs=[narrator_slug], page=page)
+
+    text = f"{label}\n{paginate_info(total, page)}\n\n"
+    if not books:
+        text += "Книги не найдены."
+
+    kb = narrator_catalog_kb(books, page, total, PER_PAGE, narrator_key)
+    await _safe_edit(callback, text, kb)
+    await callback.answer()
+
+
+@router.callback_query(lambda c: c.data.startswith("catalog_bestsellers:"))
+async def cb_catalog_bestsellers(callback: CallbackQuery, session: AsyncSession):
+    parts = callback.data.split(":")
+    page = int(parts[1]) if len(parts) > 1 else 1
+
+    repo = BookRepository(session)
+    books, total = await repo.search_source("ru_bestsellers", page=page)
+
+    text = f"⭐ <b>Бестселлеры</b>\n{paginate_info(total, page)}\n\n"
+    if not books:
+        text += "Книги не найдены."
+
+    kb = bestsellers_catalog_kb(books, page, total, PER_PAGE)
+    await _safe_edit(callback, text, kb)
     await callback.answer()
 
 
