@@ -53,7 +53,12 @@ class BookRepository:
                 )
             )
         if language:
-            filters.append(Book.language.ilike(language))
+            if language.lower() == "ukrainian":
+                filters.append(Book.language.in_(["Ukrainian", "ukr", "Ukranian", "uk", "Українська"]))
+            elif language.lower() == "russian":
+                filters.append(Book.language.in_(["Russian", "russian", "rus", "ru"]))
+            else:
+                filters.append(Book.language.ilike(language))
         if genre:
             genre_sub = (
                 select(BookGenre.book_id)
