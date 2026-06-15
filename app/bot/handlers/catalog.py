@@ -9,6 +9,7 @@ from app.db.repositories.subscriptions import SubscriptionRepository
 from app.bot.keyboards.main import (
     catalog_lang_kb, catalog_kb, book_detail_kb, chapters_kb, back_kb,
     genre_select_kb, genre_catalog_kb, GENRE_GROUPS,
+    GENRE_KEY_TO_SLUGS, GENRE_KEY_TO_LABEL,
 )
 from app.services.formatting import format_book_card, format_duration, paginate_info
 
@@ -84,24 +85,20 @@ async def cb_catalog_genres(callback: CallbackQuery):
 @router.callback_query(lambda c: c.data.startswith("catalog_genre:"))
 async def cb_catalog_genre(callback: CallbackQuery, session: AsyncSession):
     parts = callback.data.split(":")
-    slugs_str = parts[1]
+    genre_key = parts[1]
     page = int(parts[2]) if len(parts) > 2 else 1
-    genre_slugs = slugs_str.split(",")
+
+    genre_slugs = GENRE_KEY_TO_SLUGS.get(genre_key, [genre_key])
+    label = GENRE_KEY_TO_LABEL.get(genre_key, "📚 Жанр")
 
     repo = BookRepository(session)
     books, total = await repo.search(genre_slugs=genre_slugs, page=page)
-
-    # Find the display label for this slug combination
-    label = next(
-        (g[0] for g in GENRE_GROUPS if ",".join(g[2]) == slugs_str),
-        "Жанр",
-    )
 
     text = f"{label}\n{paginate_info(total, page)}\n\n"
     if not books:
         text += "Книг в этом жанре не найдено."
 
-    kb = genre_catalog_kb(books, page, total, PER_PAGE, slugs_str)
+    kb = genre_catalog_kb(books, page, total, PER_PAGE, genre_key)
     await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
     await callback.answer()
 

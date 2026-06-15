@@ -62,8 +62,8 @@ def genre_select_kb() -> InlineKeyboardMarkup:
     buttons = []
     row = []
     for label, key, slugs in GENRE_GROUPS:
-        slugs_str = ",".join(slugs)
-        row.append(InlineKeyboardButton(text=label, callback_data=f"catalog_genre:{slugs_str}:1"))
+        # Use short key in callback data to stay under Telegram's 64-byte limit
+        row.append(InlineKeyboardButton(text=label, callback_data=f"catalog_genre:{key}:1"))
         if len(row) == 2:
             buttons.append(row)
             row = []
@@ -71,6 +71,11 @@ def genre_select_kb() -> InlineKeyboardMarkup:
         buttons.append(row)
     buttons.append([InlineKeyboardButton(text="◀️ Назад", callback_data="catalog")])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+# Build lookup maps for handler use
+GENRE_KEY_TO_SLUGS = {key: slugs for _, key, slugs in GENRE_GROUPS}
+GENRE_KEY_TO_LABEL = {key: label for label, key, _ in GENRE_GROUPS}
 
 
 # Words that indicate a channel/publisher name rather than a real author
@@ -122,7 +127,7 @@ def catalog_kb(books: list, page: int, total: int, page_size: int = 10,
 
 
 def genre_catalog_kb(books: list, page: int, total: int, page_size: int = 10,
-                     genre_slugs_str: str = "") -> InlineKeyboardMarkup:
+                     genre_key: str = "") -> InlineKeyboardMarkup:
     """Like catalog_kb but pagination and back button are genre-aware."""
     buttons = []
     for book in books:
@@ -132,16 +137,10 @@ def genre_catalog_kb(books: list, page: int, total: int, page_size: int = 10,
     nav = []
     total_pages = max(1, (total + page_size - 1) // page_size)
     if page > 1:
-        nav.append(InlineKeyboardButton(
-            text="◀️",
-            callback_data=f"catalog_genre:{genre_slugs_str}:{page-1}"
-        ))
+        nav.append(InlineKeyboardButton(text="◀️", callback_data=f"catalog_genre:{genre_key}:{page-1}"))
     nav.append(InlineKeyboardButton(text=f"{page}/{total_pages}", callback_data="noop"))
     if page < total_pages:
-        nav.append(InlineKeyboardButton(
-            text="▶️",
-            callback_data=f"catalog_genre:{genre_slugs_str}:{page+1}"
-        ))
+        nav.append(InlineKeyboardButton(text="▶️", callback_data=f"catalog_genre:{genre_key}:{page+1}"))
     if nav:
         buttons.append(nav)
     buttons.append([InlineKeyboardButton(text="◀️ Назад", callback_data="catalog_genres")])
