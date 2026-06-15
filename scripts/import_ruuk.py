@@ -48,7 +48,8 @@ async def run_one(language: str, resume: bool = True, full_reset: bool = False):
 
 
 async def run_all(resume: bool = True, full_reset: bool = False):
-    for lang in ["Russian", "Ukrainian"]:
+    # Russian Archive.org source is too noisy — only Ukrainian is reliable
+    for lang in ["Ukrainian"]:
         logger.info(f"=== Starting {lang} import ===")
         await run_one(lang, resume=resume, full_reset=full_reset)
         await asyncio.sleep(5)
