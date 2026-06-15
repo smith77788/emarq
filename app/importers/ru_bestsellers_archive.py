@@ -18,30 +18,44 @@ JUNK_ID_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Popular series/authors to search for (Russian titles of world bestsellers)
-# Each tuple: (search_query, genre_hint)
+# Fan-fiction / non-book title patterns to skip
+FANFIC_TITLE_RE = re.compile(
+    r'(Мужская|Женская|Детская|Взрослая)\s+Версия'
+    r'|Гарри\s+Поттер\s+И\s+(Тренировочн|Вежливые|Червяк|Вуду|Берсерк|Сказани|Лучший Друг|Песец|Современн|Возвращени|Якорь|Грезы|Вуду)'
+    r'|Лиса\s+В\s+Курятнике'
+    r'|Исход\s+Неясен',
+    re.IGNORECASE,
+)
+
+# Queries for world bestsellers / popular fiction with Russian narration.
+# Focus on public domain authors (died 70+ years ago) where Russian narrations
+# are fully legal, plus legitimately uploaded Russian fiction.
 BESTSELLER_QUERIES = [
-    # Fantasy & Sci-Fi classics
-    'title:"Гарри Поттер" AND mediatype:audio',
-    'title:"Властелин Колец" AND mediatype:audio',
-    'title:"Гарри Поттер" AND mediatype:audio',
-    'title:"Дюна" AND mediatype:audio',
-    'title:"Ведьмак" AND mediatype:audio',
-    'title:"Игра Престолов" AND mediatype:audio',
-    'title:"Темная Башня" AND mediatype:audio',
-    'title:"Метро 2033" AND mediatype:audio',
-    # Popular Russian fantasy series already on Archive.org
-    '(title:"Кодекс Охотника" OR title:"Боярская сотня") AND mediatype:audio',
-    '(title:"Идеальный Мир" OR title:"Темный Лекарь") AND mediatype:audio',
-    # Thrillers & detective
+    # Sherlock Holmes — Arthur Conan Doyle (died 1930, fully public domain)
     'title:"Шерлок Холмс" AND mediatype:audio',
-    '(title:"Агата Кристи" OR title:"Эркюль Пуаро") AND mediatype:audio',
-    # Classic Russian literature (narrated versions)
-    '(title:"Мастер и Маргарита" OR title:"Булгаков") AND mediatype:audio',
-    '(title:"Собачье Сердце" OR title:"Дни Турбиных") AND mediatype:audio',
-    # Modern popular fiction
-    '(title:"Пелевин" OR title:"Акунин") AND mediatype:audio',
-    '(title:"Аудиокнига" OR title:"аудио книга") AND (subject:fantasy OR subject:фантастика) AND mediatype:audio AND (language:Russian OR language:russian OR language:rus)',
+    # Jules Verne — died 1905, public domain
+    '(title:"Жюль Верн" OR title:"Таинственный Остров" OR title:"Вокруг Света") AND mediatype:audio',
+    # H.G. Wells — died 1946, public domain in most countries
+    '(title:"Война Миров" OR title:"Уэллс" OR title:"Машина Времени") AND mediatype:audio',
+    # Jack London — died 1916, public domain
+    '(title:"Джек Лондон" OR title:"Зов Предков" OR title:"Мартин Иден") AND mediatype:audio',
+    # Bulgakov — died 1940, public domain in Russia/Ukraine since 2010
+    '(title:"Мастер и Маргарита" OR title:"Булгаков" OR title:"Собачье Сердце") AND mediatype:audio',
+    # Dumas (died 1870) — popular classics
+    '(title:"Дюма" OR title:"Три Мушкетера" OR title:"Граф Монте-Кристо") AND mediatype:audio',
+    # Ilf & Petrov — died 1937/1942, public domain
+    '(title:"Двенадцать Стульев" OR title:"Золотой Теленок" OR title:"Ильф") AND mediatype:audio',
+    # Popular modern Russian fiction (legitimately uploaded by creators)
+    '(title:"Метро 2033" OR title:"Метро 2034" OR title:"Метро 2035") AND mediatype:audio',
+    '(title:"Пелевин" OR title:"Акунин" OR title:"Лукьяненко") AND mediatype:audio',
+    # Russian science fiction classics
+    '(title:"Стругацкие" OR title:"Пикник На Обочине" OR title:"Трудно Быть Богом") AND mediatype:audio',
+    # Dune by Herbert — popular enough that fan narrations exist in Russian
+    'title:"Дюна" AND mediatype:audio AND (language:Russian OR language:russian)',
+    # Tolkien in Russian — many fan and professional narrations
+    '(title:"Властелин Колец" OR title:"Хоббит" OR title:"Толкин") AND mediatype:audio',
+    # Witcher / Sapkowski — popular Polish-Russian crossover
+    'title:"Ведьмак" AND mediatype:audio',
 ]
 
 
@@ -73,6 +87,9 @@ class RuBestsellerImporter(InternetArchiveImporter):
         title = doc.get("title", "")
 
         if JUNK_ID_RE.search(identifier):
+            self.skipped += 1
+            return
+        if FANFIC_TITLE_RE.search(title):
             self.skipped += 1
             return
 
