@@ -300,13 +300,15 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
 
     if created:
         lv = config.LEVELS[0]
-        banner = charts.level_banner(lv, 0, user["expiration"], mode_label(user))
-        await message.answer_photo(
-            BufferedInputFile(banner, "level1.png"),
-            caption=WELCOME.format(units=config.units(user["mints"]), ref=config.REFERRAL_JOIN_BONUS,
-                                   balance=money(user["demo_balance"]), level=1),
-            reply_markup=kb.main_menu(user["mode"]),
-        )
+        welcome = WELCOME.format(units=config.units(user["mints"]), ref=config.REFERRAL_JOIN_BONUS,
+                                 balance=money(user["demo_balance"]), level=1)
+        try:
+            banner = await asyncio.to_thread(charts.level_banner, lv, 0, user["expiration"], mode_label(user))
+            await message.answer_photo(BufferedInputFile(banner, "level1.png"), caption=welcome,
+                                       reply_markup=kb.main_menu(user["mode"]))
+        except Exception:  # noqa: BLE001 — the welcome must arrive even if the banner can't be drawn
+            log.exception("welcome banner failed")
+            await message.answer(welcome, reply_markup=kb.main_menu(user["mode"]))
     else:
         await message.answer(
             f"<b>С возвращением, {e(u.first_name or 'трейдер')}.</b>\n\n"
@@ -729,7 +731,11 @@ async def cb_deposit_net(cb: CallbackQuery) -> None:
         if cb.message:
             await cb.message.answer(f"⚠️ {e(str(exc))}")
         return
-    qr = charts.qr_png(addr["address"])
+    try:
+        qr = await asyncio.to_thread(charts.qr_png, addr["address"])
+    except Exception:  # noqa: BLE001 — still give the address even if the QR cannot be drawn
+        log.exception("deposit QR render failed")
+        qr = None
     caption = (f"🏦 <b>Депозит {e(addr['label'])}</b> · {config.MODE_LABELS[mode]}\n\n"
                f"Адрес твоего счёта Bybit:\n<code>{e(addr['address'])}</code>\n"
                + (f"Memo/Tag: <code>{e(addr['tag'])}</code>\n" if addr.get("tag") else "")
@@ -737,8 +743,11 @@ async def cb_deposit_net(cb: CallbackQuery) -> None:
                  "💡 Депозит приходит в кошелёк <b>Funding</b> на Bybit. После зачисления нажми "
                  "«💸 Зачислить на торговый счёт» — средства перейдут в Unified Trading, откуда торгует бот.")
     if cb.message:
-        await cb.message.answer_photo(BufferedInputFile(qr, "deposit.png"), caption=caption,
-                                      reply_markup=kb.deposit_sync_kb())
+        if qr:
+            await cb.message.answer_photo(BufferedInputFile(qr, "deposit.png"), caption=caption,
+                                          reply_markup=kb.deposit_sync_kb())
+        else:
+            await cb.message.answer(caption, reply_markup=kb.deposit_sync_kb())
 
 
 @router.callback_query(F.data == "deposit:sync")
@@ -956,18 +965,23 @@ async def _launch_autotrade(bot: Bot, chat_id: int, user_id: int) -> None:
         await bot.send_message(chat_id, f"⚠️ {e(str(exc))}", reply_markup=markup)
         return
     stake_hint = (await at.get_balance(user)) * level.risk_pct / 100  # money at risk, not margin
-    banner = await asyncio.to_thread(charts.level_banner, level, stake_hint, user["expiration"], mode_label(user))
-    await bot.send_photo(
-        chat_id, BufferedInputFile(banner, f"level{level.id}.png"),
-        caption=(f"🎯 <b>Уровень {level.id} из {len(config.LEVELS)}: {level.title}</b>\n\n{level.tagline}\n\n"
-                 f"<pre>💰 Риск на сделку: {level.risk_pct:g}% (~{money(stake_hint)})\n"
-                 f"🛡 Стоп / цель:    1,5 ATR / от 2R\n"
-                 f"📈 Плечо:          до {level.leverage}x\n"
-                 f"⏳ Экспирация:     {user['expiration']}\n"
-                 f"🔄 Циклов:         {level.cycles} (1 Orbis за цикл)</pre>\n"
-                 + ("💡 <i>Демо-счёт: реальные котировки Bybit, виртуальные деньги.</i>"
-                    if user["mode"] == config.MODE_DEMO else
-                    f"⚠️ <i>Реальные ордера на Bybit {mode_label(user)} с биржевыми TP/SL.</i>")))
+    caption = (f"🎯 <b>Уровень {level.id} из {len(config.LEVELS)}: {level.title}</b>\n\n{level.tagline}\n\n"
+               f"<pre>💰 Риск на сделку: {level.risk_pct:g}% (~{money(stake_hint)})\n"
+               f"🛡 Стоп / цель:    1,5 ATR / от 2R\n"
+               f"📈 Плечо:          до {level.leverage}x\n"
+               f"⏳ Экспирация:     {user['expiration']}\n"
+               f"🔄 Циклов:         {level.cycles} (1 Orbis за цикл)</pre>\n"
+               + ("💡 <i>Демо-счёт: реальные котировки Bybit, виртуальные деньги.</i>"
+                  if user["mode"] == config.MODE_DEMO else
+                  f"⚠️ <i>Реальные ордера на Bybit {mode_label(user)} с биржевыми TP/SL.</i>"))
+    # The banner is decoration: a render or upload failure must never block the session itself.
+    try:
+        banner = await asyncio.to_thread(charts.level_banner, level, stake_hint, user["expiration"],
+                                         mode_label(user))
+        await bot.send_photo(chat_id, BufferedInputFile(banner, f"level{level.id}.png"), caption=caption)
+    except Exception:  # noqa: BLE001
+        log.exception("level banner failed for user %s", user_id)
+        await bot.send_message(chat_id, caption)
     ui = TelegramSessionUI(bot, chat_id, user)
     try:
         await at.start_session(user_id, ui)
