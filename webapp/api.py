@@ -293,7 +293,12 @@ def _task_alive(worker) -> bool:
 @app.get("/api/health")
 async def health():
     """Liveness for Railway + an operator view. 503 when trading can't be supervised."""
-    checks: dict[str, Any] = {"feed": market.source}
+    feed = market.status()
+    # "live" | "degraded" (some configured pairs missing on Bybit) | "offline" (synthetic prices,
+    # real trading refused). Not a 503: a Bybit outage must not fail the deploy health check.
+    checks: dict[str, Any] = {"feed": market.source, "feed_state": feed["state"],
+                              "feed_missing_pairs": feed["missing_pairs"], "feed_last_live_at": feed["last_live_at"],
+                              "feed_last_error": feed["last_error"]}
     try:
         await db.fetchone("SELECT 1 AS ok")
         checks["db"] = True
