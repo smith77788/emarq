@@ -312,82 +312,85 @@ async def open_trade(user_id: int, *, pair: str, side: str, level_id: int, expir
     if not user:
         raise TradeError("Пользователь не найден")
     mode = mode or user["mode"]
-    if pair not in config.PAIRS:
-        raise TradeError("Неизвестная пара")
-    level = config.get_level(level_id)
-    if level.id > await unlocked_levels(user, mode):
-        raise TradeError(f"Уровень {level.name} ещё не открыт для этого счёта")
-    opened = await db.open_trades(user_id)
-    if len(opened) >= config.MAX_OPEN_POSITIONS:
-        raise TradeError(f"Максимум {config.MAX_OPEN_POSITIONS} открытых позиций")
-    if mode != config.MODE_DEMO and any(t["pair"] == pair and t["mode"] == mode for t in opened):
-        raise TradeError(f"По {pair} уже есть открытая позиция")
-    exp_s = config.EXPIRATIONS.get(expiration, 900)
-    if atr is None:
-        atr = signal.atr if signal else None
-    if atr is None:
-        try:
-            sig = await market.analyze(pair)
-            atr = sig.atr
-            if sig.vol_blocked:
-                raise TradeError(f"Волатильность {pair} экстремальная (ATR выше "
-                                 f"{config.ATR_PERCENTILE_LIMIT:g} перцентиля) — новые входы запрещены.")
-        except md.ExchangeError:
-            atr = None
-    elif signal and signal.vol_blocked:
-        raise TradeError("Волатильность экстремальная — новые входы запрещены.")
+    async with _user_lock(user_id, mode):
+        if pair not in config.PAIRS:
+            raise TradeError("Неизвестная пара")
+        level = config.get_level(level_id)
+        if level.id > await unlocked_levels(user, mode):
+            raise TradeError(f"Уровень {level.name} ещё не открыт для этого счёта")
+        opened = await db.open_trades(user_id)
+        if len(opened) >= config.MAX_OPEN_POSITIONS:
+            raise TradeError(f"Максимум {config.MAX_OPEN_POSITIONS} открытых позиций")
+        if mode != config.MODE_DEMO and any(t["pair"] == pair and t["mode"] == mode for t in opened):
+            raise TradeError(f"По {pair} уже есть открытая позиция")
+        exp_s = config.EXPIRATIONS.get(expiration, 900)
+        if atr is None:
+            atr = signal.atr if signal else None
+        if atr is None:
+            try:
+                sig = await market.analyze(pair)
+                atr = sig.atr
+                if sig.vol_blocked:
+                    raise TradeError(f"Волатильность {pair} экстремальная (ATR выше "
+                                     f"{config.ATR_PERCENTILE_LIMIT:g} перцентиля) — новые входы запрещены.")
+            except md.ExchangeError:
+                atr = None
+        elif signal and signal.vol_blocked:
+            raise TradeError("Волатильность экстремальная — новые входы запрещены.")
 
-    if mode == config.MODE_DEMO:
-        equity = await get_balance(user, mode)
-        free = equity - await locked_margin(user_id, mode)
-        price = await market.price(pair)
-        slip = price * config.SLIPPAGE_BPS / 10000
-        price = price + slip if side == "buy" else price - slip
-        rs = await risk_state(user, mode, equity)
-        plan = make_plan(pair, side, price, equity, level, stake, atr, rs["risk_mult"])
-        if plan.margin > free:
-            raise TradeError("Недостаточно свободного демо-баланса")
-        await guard(user, mode, plan, equity)
-        plan = await _run_pre_order_hooks(user, mode, plan, equity, source)
-        order_id = None
-    else:
-        keys = await keys_for(user_id, mode)
-        if not keys:
-            raise TradeError("Подключите API-ключи Bybit для этого режима")
-        balance = await get_balance(user, mode, refresh=True)
-        price = await market.price(pair) if mode == config.MODE_MAINNET else 0.0
-        if not price:
-            price = await _testnet_price(keys, pair)
-        rs = await risk_state(user, mode, balance)
-        plan = make_plan(pair, side, price, balance, level, stake, atr, rs["risk_mult"])
-        await guard(user, mode, plan, balance)
-        plan = await _run_pre_order_hooks(user, mode, plan, balance, source)
-        try:
-            res = await md.open_position(mode, keys, pair, side, plan.notional, plan.leverage, plan.tp, plan.sl)
-        except ExchangeError as exc:
-            raise TradeError(str(exc)) from exc
-        plan.entry, plan.qty, order_id = res["entry"], res["qty"], res["order_id"]
-        # re-anchor TP/SL bookkeeping to the actual fill
-        plan = Plan(pair, side, plan.entry, plan.tp, plan.sl, plan.qty * plan.entry,
-                    plan.qty * plan.entry / plan.leverage, plan.qty, plan.leverage,
-                    plan.qty * abs(plan.entry - plan.sl))
+        if mode == config.MODE_DEMO:
+            equity = await get_balance(user, mode)
+            free = equity - await locked_margin(user_id, mode)
+            price = await market.price(pair)
+            slip = price * config.SLIPPAGE_BPS / 10000
+            price = price + slip if side == "buy" else price - slip
+            rs = await risk_state(user, mode, equity)
+            plan = make_plan(pair, side, price, equity, level, stake, atr, rs["risk_mult"])
+            if plan.margin > free:
+                raise TradeError("Недостаточно свободного демо-баланса")
+            await guard(user, mode, plan, equity)
+            plan = await _run_pre_order_hooks(user, mode, plan, equity, source)
+            order_id = None
+        else:
+            if mode == config.MODE_MAINNET and market.source != "bybit":
+                raise TradeError("Нет живых котировок Bybit — реальные сделки приостановлены")
+            keys = await keys_for(user_id, mode)
+            if not keys:
+                raise TradeError("Подключите API-ключи Bybit для этого режима")
+            balance = await get_balance(user, mode, refresh=True)
+            price = await market.price(pair) if mode == config.MODE_MAINNET else 0.0
+            if not price:
+                price = await _testnet_price(keys, pair)
+            rs = await risk_state(user, mode, balance)
+            plan = make_plan(pair, side, price, balance, level, stake, atr, rs["risk_mult"])
+            await guard(user, mode, plan, balance)
+            plan = await _run_pre_order_hooks(user, mode, plan, balance, source)
+            try:
+                res = await md.open_position(mode, keys, pair, side, plan.notional, plan.leverage, plan.tp, plan.sl)
+            except ExchangeError as exc:
+                raise TradeError(str(exc)) from exc
+            plan.entry, plan.qty, order_id = res["entry"], res["qty"], res["order_id"]
+            # re-anchor TP/SL bookkeeping to the actual fill
+            plan = Plan(pair, side, plan.entry, plan.tp, plan.sl, plan.qty * plan.entry,
+                        plan.qty * plan.entry / plan.leverage, plan.qty, plan.leverage,
+                        plan.qty * abs(plan.entry - plan.sl))
 
-    trade_id = await db.create_trade(
-        user_id=user_id, mode=mode, pair=pair, side=side, stake=round(plan.margin, 4), qty=plan.qty,
-        leverage=plan.leverage, entry=plan.entry, tp=plan.tp, sl=plan.sl, source=source,
-        session_id=session_id, cycle=cycle, leader_id=leader_id,
-        signal=signal.code() if signal else None, order_id=order_id, init_sl=plan.sl,
-        risk_usd=round(plan.risk_usd, 4),
-        opened_at=time.time(), expires_at=time.time() + exp_s,
-    )
-    _trade_events[trade_id] = asyncio.Event()
-    trade = await db.get_trade(trade_id)
-    if on_trade_opened and trade:
-        asyncio.create_task(_safe(on_trade_opened(trade)))
-    # copytrading: mirror manual/auto trades of public profiles to their followers
-    if source != "copy" and user["public_profile"]:
-        asyncio.create_task(_safe(mirror_to_followers(user_id, pair, side, level.id, signal)))
-    return trade  # type: ignore[return-value]
+        trade_id = await db.create_trade(
+            user_id=user_id, mode=mode, pair=pair, side=side, stake=round(plan.margin, 4), qty=plan.qty,
+            leverage=plan.leverage, entry=plan.entry, tp=plan.tp, sl=plan.sl, source=source,
+            session_id=session_id, cycle=cycle, leader_id=leader_id,
+            signal=signal.code() if signal else None, order_id=order_id, init_sl=plan.sl,
+            risk_usd=round(plan.risk_usd, 4),
+            opened_at=time.time(), expires_at=time.time() + exp_s,
+        )
+        _trade_events[trade_id] = asyncio.Event()
+        trade = await db.get_trade(trade_id)
+        if on_trade_opened and trade:
+            asyncio.create_task(_safe(on_trade_opened(trade)))
+        # copytrading: mirror manual/auto trades of public profiles to their followers
+        if source != "copy" and user["public_profile"]:
+            asyncio.create_task(_safe(mirror_to_followers(user_id, pair, side, level.id, signal)))
+        return trade  # type: ignore[return-value]
 
 
 async def _testnet_price(keys, pair: str) -> float:
@@ -575,6 +578,8 @@ class PositionMonitor:
             _trade_events[child_id] = asyncio.Event()
 
     async def _check_real(self, t: dict, now: float) -> None:
+        if t["mode"] == config.MODE_MAINNET and market.source != "bybit":
+            return  # never move stops or close a real position on a synthetic price
         if t["id"] not in _trade_events:
             _trade_events[t["id"]] = asyncio.Event()
         keys = await keys_for(t["user_id"], t["mode"])
@@ -626,6 +631,18 @@ class RunningSession:
     cycles: list[dict] = field(default_factory=list)
 
 
+_user_locks: dict[tuple[int, str], asyncio.Lock] = {}
+
+
+def _user_lock(user_id: int, mode: str) -> asyncio.Lock:
+    """One lock per (user, mode) so a double-tap cannot open two positions past risk limits."""
+    key = (user_id, mode)
+    lock = _user_locks.get(key)
+    if lock is None:
+        lock = _user_locks[key] = asyncio.Lock()
+    return lock
+
+
 _sessions: dict[int, RunningSession] = {}
 
 
@@ -671,12 +688,15 @@ async def start_session(user_id: int, ui: SessionUI) -> int:
     user = await db.get_user(user_id)
     if not user:
         raise TradeError("Пользователь не найден")
-    level, balance = await preflight(user)
-    session_id = await db.create_session(user_id, user["mode"], level.id, level.cycles, balance, user["expiration"])
-    rs = RunningSession(session_id, user_id)
-    _sessions[user_id] = rs
-    rs.task = asyncio.create_task(_run_session(rs, user, level, balance, ui), name=f"session-{session_id}")
-    return session_id
+    async with _user_lock(user_id, user["mode"]):
+        if is_running(user_id):
+            raise TradeError("Сессия уже запущена")
+        level, balance = await preflight(user)
+        session_id = await db.create_session(user_id, user["mode"], level.id, level.cycles, balance, user["expiration"])
+        rs = RunningSession(session_id, user_id)
+        _sessions[user_id] = rs
+        rs.task = asyncio.create_task(_run_session(rs, user, level, balance, ui), name=f"session-{session_id}")
+        return session_id
 
 
 async def _scan_with_progress(ui: SessionUI) -> Signal:

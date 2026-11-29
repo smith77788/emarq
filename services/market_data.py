@@ -448,8 +448,11 @@ async def validate_keys(mode: str, keys: tuple[str, str]) -> dict:
             info["read_only"] = str(res.get("readOnly")) == "1"
             info["uid"] = res.get("userID")
             info["permissions"] = {k: v for k, v in perms.items() if v}
-        except Exception as exc:  # noqa: BLE001 - permission query is best effort
+        except Exception as exc:  # noqa: BLE001
+            # Fail closed: if we cannot read the key's permissions we must NOT accept it,
+            # otherwise a key with Withdraw rights could slip in defaulting to withdraw=False.
             log.info("query-api failed: %s", exc)
+            raise ExchangeError("Не удалось проверить права ключа на Bybit. Попробуйте ещё раз.") from exc
         return info
     return await _with_client(mode, keys, run)
 
