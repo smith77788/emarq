@@ -523,13 +523,21 @@ async def count_referrals(user_id: int) -> int:
 
 # ----------------------------------------------------------------------- mints
 async def add_mints(user_id: int, delta: int, reason: str) -> int:
+    """Credit (or debit) Orbis. The ledger records the delta actually applied: a debit larger than
+    the balance is clamped at zero, and the ledger must still sum to the balance."""
     async with _lock:
-        await conn().execute("UPDATE users SET mints = MAX(0, mints + ?) WHERE id = ?", (delta, user_id))
-        await conn().execute("INSERT INTO mint_ledger (user_id, delta, reason, created_at) VALUES (?, ?, ?, ?)",
-                             (user_id, delta, reason, time.time()))
-        await conn().commit()
-    row = await fetchone("SELECT mints FROM users WHERE id = ?", (user_id,))
-    return int(row["mints"]) if row else 0
+        async with conn().execute("SELECT mints FROM users WHERE id = ?", (user_id,)) as cur:
+            row = await cur.fetchone()
+        if row is None:
+            return 0
+        before = int(row[0])
+        after = max(0, before + int(delta))
+        if after != before:
+            await conn().execute("UPDATE users SET mints = ? WHERE id = ?", (after, user_id))
+            await conn().execute("INSERT INTO mint_ledger (user_id, delta, reason, created_at) VALUES (?, ?, ?, ?)",
+                                 (user_id, after - before, reason, time.time()))
+            await conn().commit()
+    return after
 
 
 async def spend_mint(user_id: int, amount: int = 1, reason: str = "cycle") -> bool:
@@ -552,6 +560,25 @@ async def claim_wheel(user_id: int, cooldown_s: float, now: float | None = None)
     async with _lock:
         cur = await conn().execute("UPDATE users SET last_wheel_at = ? WHERE id = ? AND last_wheel_at <= ?",
                                    (now, user_id, now - cooldown_s))
+        await conn().commit()
+        return cur.rowcount == 1
+
+
+async def claim_tier(user_id: int, expected: int, reached: int) -> bool:
+    """Atomically advance tier_claimed from `expected` to `reached`. Balance refreshes run
+    concurrently (monitor, API, bot); only the one that wins this update may pay the tier bonus."""
+    async with _lock:
+        cur = await conn().execute("UPDATE users SET tier_claimed = ? WHERE id = ? AND tier_claimed = ?",
+                                   (reached, user_id, expected))
+        await conn().commit()
+        return cur.rowcount == 1
+
+
+async def claim_referral_funded(user_id: int) -> bool:
+    """Atomically mark the referrer's "friend funded" bonus as paid: True exactly once."""
+    async with _lock:
+        cur = await conn().execute("UPDATE users SET ref_funded_paid = 1 WHERE id = ? AND ref_funded_paid = 0",
+                                   (user_id,))
         await conn().commit()
         return cur.rowcount == 1
 
