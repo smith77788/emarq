@@ -189,9 +189,9 @@ async def progress_line(user: dict) -> str:
     total = len(config.LEVELS)
     passed = int(user["demo_progress"]) if mode == config.MODE_DEMO else await unlocked_levels(user, mode)
     passed = max(0, min(total, passed))
-    track = "●" * passed + "○" * (total - passed)
+    track = "✓" * passed + "○" * (total - passed)
     bal = await get_balance(user, mode)
-    return f"Уровни {track}  {passed}/{total}   ·   ${bal:,.2f} · {config.MODE_LABELS[mode]}"
+    return f"Прогресс: {track} · ${bal:,.2f} · {config.MODE_LABELS[mode]}"
 
 
 # ---------------------------------------------------------------- position sizing
@@ -1049,9 +1049,13 @@ def _cycle_steps(signal: Signal, t: dict, elapsed: float) -> list[str]:
 # ---------------------------------------------------------------- copytrading
 async def mirror_to_followers(leader_id: int, pair: str, side: str, level_id: int,
                               signal: Signal | None) -> None:
+    leader = await db.get_user(leader_id)
+    demo_only = bool(leader and int(leader.get("is_system") or 0) == 2)  # demo trader: copy on DEMO only
     for follower_id in await db.followers_of(leader_id):
         follower = await db.get_user(follower_id)
         if not follower:
+            continue
+        if demo_only and follower["mode"] != config.MODE_DEMO:
             continue
         if not await db.spend_mint(follower_id, config.MINTS_PER_CYCLE, f"copy:{leader_id}"):
             await db.add_notification(follower_id, "⏸ Копитрейдинг на паузе: закончились Orbis", "warning")
@@ -1096,6 +1100,9 @@ class CopyWorker:
             await asyncio.sleep(config.COPY_SCAN_INTERVAL)
 
     async def tick(self) -> None:
+        if config.DEMO_TRADERS:
+            from services import sample_traders
+            await sample_traders.live_tick(config.COPY_SCAN_INTERVAL)
         _, signals = await market.scan()
         if not signals:
             return
