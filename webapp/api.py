@@ -31,7 +31,7 @@ from services.market_data import ExchangeError, market
 log = logging.getLogger(__name__)
 STATIC_DIR = Path(__file__).parent / "static"
 
-app = FastAPI(title="MINT AUTOBOT API", docs_url=None, redoc_url=None)
+app = FastAPI(title="BLACKBOX API", docs_url=None, redoc_url=None)
 app.state.bot = None  # set by run.py
 
 

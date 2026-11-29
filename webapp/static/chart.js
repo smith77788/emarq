@@ -1,4 +1,4 @@
-/* MINT AUTOBOT — TradingView lightweight-charts integration (candles/line, MA50/MA200, RSI, position lines). */
+/* BLACKBOX — TradingView lightweight-charts integration (candles/line, MA50/MA200, RSI, position lines). */
 (function () {
   "use strict";
 
@@ -6,7 +6,7 @@
     return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || undefined;
   }
 
-  class MintChart {
+  class PriceChart {
     constructor(el, rsiEl) {
       this.el = el;
       this.rsiEl = rsiEl;
@@ -33,11 +33,11 @@
       const LW = window.LightweightCharts;
       this.chart = LW.createChart(this.el, Object.assign({ autoSize: false, width: this.el.clientWidth, height: this.el.clientHeight }, this._theme()));
       this.candles = this.chart.addCandlestickSeries({
-        upColor: css("--mint"), downColor: css("--red"), borderVisible: false,
-        wickUpColor: css("--mint"), wickDownColor: css("--red"),
+        upColor: css("--up"), downColor: css("--red"), borderVisible: false,
+        wickUpColor: css("--up"), wickDownColor: css("--red"),
       });
       this.line = this.chart.addAreaSeries({
-        lineColor: css("--mint"), topColor: "rgba(46,229,157,.28)", bottomColor: "rgba(46,229,157,0)", lineWidth: 2, visible: false,
+        lineColor: css("--up"), topColor: "rgba(46,229,157,.28)", bottomColor: "rgba(46,229,157,0)", lineWidth: 2, visible: false,
       });
       this.ma50 = this.chart.addLineSeries({ color: "#f5c451", lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
       this.ma200 = this.chart.addLineSeries({ color: "#4c8dff", lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
@@ -46,7 +46,7 @@
         { timeScale: { visible: false, borderColor: css("--line") } }));
       this.rsi = this.rsiChart.addLineSeries({ color: "#a46bff", lineWidth: 1.5, priceLineVisible: false });
       this.rsi.createPriceLine({ price: 70, color: css("--red"), lineStyle: 2, lineWidth: 1, axisLabelVisible: false });
-      this.rsi.createPriceLine({ price: 30, color: css("--mint"), lineStyle: 2, lineWidth: 1, axisLabelVisible: false });
+      this.rsi.createPriceLine({ price: 30, color: css("--up"), lineStyle: 2, lineWidth: 1, axisLabelVisible: false });
       // keep RSI pane in sync with the main chart
       this.chart.timeScale().subscribeVisibleLogicalRangeChange((r) => { if (r && this.indicators.rsi) this.rsiChart.timeScale().setVisibleLogicalRange(r); });
     }
@@ -54,8 +54,8 @@
     applyTheme() {
       this.chart.applyOptions(this._theme());
       this.rsiChart.applyOptions(this._theme());
-      this.candles.applyOptions({ upColor: css("--mint"), downColor: css("--red"), wickUpColor: css("--mint"), wickDownColor: css("--red") });
-      this.line.applyOptions({ lineColor: css("--mint") });
+      this.candles.applyOptions({ upColor: css("--up"), downColor: css("--red"), wickUpColor: css("--up"), wickDownColor: css("--red") });
+      this.line.applyOptions({ lineColor: css("--up") });
     }
 
     _resize() {
@@ -134,9 +134,9 @@
       this.priceLines.forEach((l) => this.candles.removePriceLine(l));
       this.priceLines = [];
       trades.forEach((t) => {
-        const color = t.side === "buy" ? css("--mint") : css("--red");
+        const color = t.side === "buy" ? css("--up") : css("--red");
         this.priceLines.push(this.candles.createPriceLine({ price: t.entry, color, lineWidth: 2, lineStyle: 0, axisLabelVisible: true, title: (t.side === "buy" ? "▲ " : "▼ ") + "$" + t.stake.toFixed(2) }));
-        if (t.tp) this.priceLines.push(this.candles.createPriceLine({ price: t.tp, color: css("--mint"), lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "TP" }));
+        if (t.tp) this.priceLines.push(this.candles.createPriceLine({ price: t.tp, color: css("--up"), lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "TP" }));
         if (t.sl) this.priceLines.push(this.candles.createPriceLine({ price: t.sl, color: css("--red"), lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "SL" }));
       });
     }
@@ -148,5 +148,5 @@
     }
   }
 
-  window.MintChart = MintChart;
+  window.PriceChart = PriceChart;
 })();

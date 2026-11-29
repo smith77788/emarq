@@ -115,29 +115,29 @@ async def schedule_pin_update(user_id: int) -> None:
 
 # ----------------------------------------------------------------- texts
 WELCOME = (
-    "💎 <b>MINT AUTOBOT</b> 💎\n\n"
+    "◼ <b>BLACKBOX</b>\n<i>Записывает всё. Не врёт никогда.</i>\n\n"
     "🤖 Бот, который сам сканирует рынок Bybit и торгует по сигналам "
     "<b>RSI · MACD · MA50 · MA200</b> со строгим риск-менеджментом: 0,5–1% риска на сделку, "
     "биржевые стоп-лоссы, дневной стоп и kill switch. Без мартингейла.\n\n"
-    "<b>5 уровней · 5 стратегий.</b> Начни на демо-счёте, посмотри, как работает бот, "
-    "и копи Минты.\n\n"
-    "<blockquote>🟢 <b>{mints} Минтов</b> — топливо бота: 1 Минт = 1 цикл автотрейда\n"
-    "🎰 Колесо Фортуны — бонусные Минты каждый день\n"
-    "🎁 +{ref} Минтов за каждого друга</blockquote>\n\n"
+    "<b>5 уровней · 5 стратегий.</b> Начни на демо-счёте и посмотри, как работает бот. "
+    "Каждая сделка, прибыльная или убыточная, записывается в журнал.\n\n"
+    "<blockquote>🟠 <b>{units}</b> — 1 Orbis = 1 цикл автотрейда\n"
+    "🎰 Колесо Фортуны — бонусные Orbis раз в сутки\n"
+    "🎁 +{ref} за каждого друга</blockquote>\n\n"
     "💰 Демо-баланс: <b>{balance}</b>\n"
     "🔐 Реальная торговля — только на <b>вашем</b> счёте Bybit по API-ключу без права вывода.\n"
-    "⚠️ Торговля с плечом рискованна, прибыль не гарантируется.\n\n"
+    "⚠️ Торговля с плечом рискованна: возможны убытки, прибыль не гарантируется.\n\n"
     "Готов? Запускаем Уровень {level} 👇"
 )
 
 FAQ: list[tuple[str, str]] = [
-    ("🟢 Что такое Минты?",
-     "Минт — внутренняя единица MINT AUTOBOT. <b>1 Минт = 1 цикл автотрейда</b> (скан рынка + одна сделка "
-     "с TP/SL). Копирование одной сделки трейдера тоже стоит 1 Минт.\n\n"
+    ("🟠 Что такое Orbis?",
+     "Orbis — внутренняя единица BLACKBOX. <b>1 Orbis = 1 цикл автотрейда</b> (скан рынка + одна сделка "
+     "с TP/SL). Нет сетапа — Orbis возвращается. Копирование одной сделки трейдера тоже стоит 1 Orbis.\n\n"
      f"Где взять: регистрация — {config.MINTS_ON_REGISTER}, Колесо Фортуны — раз в сутки, "
      f"друг по ссылке — +{config.REFERRAL_JOIN_BONUS}, друг подключил реальный счёт — "
      f"+{config.REFERRAL_FUNDED_BONUS}, {config.STREAK_SESSIONS} прибыльные сессии подряд — "
-     f"+{config.STREAK_BONUS}, пакеты за Telegram Stars.\n\nМинты не являются деньгами и не выводятся."),
+     f"+{config.STREAK_BONUS}, пакеты за Telegram Stars.\n\nOrbis — не деньги и не криптовалюта: их нельзя вывести, продать или обменять."),
     ("🎮 Чем отличаются DEMO, TESTNET и MAINNET?",
      "<b>DEMO</b> — виртуальные $10,000, реальные котировки Bybit, сделки симулируются (с учётом комиссии).\n"
      "<b>BYBIT TESTNET</b> — ваш тестовый счёт testnet.bybit.com, настоящие ордера с тестовыми деньгами.\n"
@@ -177,7 +177,7 @@ FAQ: list[tuple[str, str]] = [
     ("👥 Как работает копитрейдинг?",
      "Во вкладке «Копитрейдинг» — рейтинг стратегий и трейдеров с публичным профилем. Статистика "
      "считается по реальным закрытым сделкам. Нажмите «Копировать» — новые сделки трейдера будут "
-     "повторяться на вашем активном счёте с вашим риск-профилем (1 Минт за сделку)."),
+     "повторяться на вашем активном счёте с вашим риск-профилем (1 Orbis за сделку)."),
     ("⚠️ Риски",
      "Торговля криптовалютой с плечом связана с высоким риском. Прошлые результаты, в том числе на "
      "демо-счёте, не гарантируют прибыль. Торгуйте только средствами, потерю которых готовы принять."),
@@ -219,7 +219,7 @@ async def send_main_menu(target: Message, user: dict) -> None:
     text = (f"🏠 <b>Главное меню</b>\n\n"
             f"🎮 Счёт: <b>{mode_label(user)}</b> · 💰 {money(bal)}\n"
             f"🎯 Стратегия: <b>{lv.title}</b> · ⏳ {user['expiration']}\n"
-            f"🟢 Минты: <b>{user['mints']}</b>\n\n"
+            f"{config.UNIT_EMOJI} {config.UNIT_TITLE}: <b>{user['mints']}</b>\n\n"
             "Нужна помощь? Раздел <b>Поддержка</b> в Mini App или FAQ.\n"
             f"👀 Нажми «🚀 Запустить АВТОТРЕЙД {mode_label(user)}».")
     await target.answer(text, reply_markup=kb.main_menu(user["mode"]))
@@ -244,14 +244,14 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
         banner = charts.level_banner(lv, 0, user["expiration"], mode_label(user))
         await message.answer_photo(
             BufferedInputFile(banner, "level1.png"),
-            caption=WELCOME.format(mints=user["mints"], ref=config.REFERRAL_JOIN_BONUS,
+            caption=WELCOME.format(units=config.units(user["mints"]), ref=config.REFERRAL_JOIN_BONUS,
                                    balance=money(user["demo_balance"]), level=1),
             reply_markup=kb.main_menu(user["mode"]),
         )
     else:
         await message.answer(
             f"👋 <b>С возвращением, {e(u.first_name or 'трейдер')}!</b>\n\n"
-            f"У тебя <b>{user['mints']}</b> Минтов 🟢 и {money(await at.get_balance(user))} "
+            f"У тебя <b>{config.units(user['mints'])}</b> {config.UNIT_EMOJI} и {money(await at.get_balance(user))} "
             f"на счёте {mode_label(user)}.",
             reply_markup=kb.main_menu(user["mode"]),
         )
@@ -298,7 +298,7 @@ async def account_text(user: dict, refresh: bool = False) -> str:
             lines.append(f"🏦 Bybit {config.MODE_LABELS[mode]}: не подключён")
     stats = await db.user_stats(user["id"])
     lines += [
-        f"\n🟢 Доступно Минтов: <b>{user['mints']}</b>",
+        f"\n{config.UNIT_EMOJI} Доступно: <b>{config.units(user['mints'])}</b>",
         f"📈 Сделок: {stats['trades']} · винрейт {stats['winrate']}% · PnL {money(stats['pnl'], True)}",
         f"🎯 Стратегия: {config.get_level(user['level']).title} · ⏳ экспирация {user['expiration']}",
         f"👥 Приглашено друзей: {await db.count_referrals(user['id'])}",
@@ -412,13 +412,13 @@ async def cb_set_lang(cb: CallbackQuery) -> None:
 # ------------------------------------------------------------------- levels
 async def levels_text(user: dict) -> str:
     unlocked = await at.unlocked_levels(user)
-    lines = ["🏆 <b>УРОВНИ MINT</b>", "<i>5 риск-профилей автотрейдинга</i>\n"]
+    lines = ["🏆 <b>УРОВНИ BLACKBOX</b>", "<i>5 риск-профилей автотрейдинга</i>\n"]
     for lv in config.LEVELS:
         state = "✅" if lv.id <= unlocked else "🔒"
         lines.append(
             f"<blockquote>{state} <b>{lv.id}. {lv.name}</b> {lv.emoji}\n"
             f"📊 Риск {lv.risk_pct:g}% депозита · цель от +{lv.tp_pct:g}% · плечо до {lv.leverage}x\n"
-            f"{lv.tier_emoji} MAINNET: {lv.tier} — от ${lv.min_deposit:,.0f} · бонус +{lv.tier_bonus} Минтов</blockquote>"
+            f"{lv.tier_emoji} MAINNET: {lv.tier} — от ${lv.min_deposit:,.0f} · бонус +{config.units(lv.tier_bonus)}</blockquote>"
         )
     if user["mode"] == config.MODE_DEMO:
         lines.append("На DEMO следующий уровень открывается после завершения сессии на текущем.")
@@ -460,23 +460,23 @@ async def cb_mints(cb: CallbackQuery) -> None:
     user = await ensure_user(cb)
     await cb.answer()
     text = (
-        "🟢 <b>МИНТЫ — топливо бота</b>\n\n"
-        "Минт — внутренняя единица MINT AUTOBOT. На ней работает весь AI-автотрейд.\n"
-        "<b>1 Минт = 1 цикл автотрейда</b> (скан 15 пар + одна сделка с TP/SL).\n\n"
+        "🟠 <b>ORBIS — оплата циклов</b>\n\n"
+        "Orbis — внутренняя единица BLACKBOX. Каждый потраченный Orbis — запись в журнале сделок.\n"
+        "<b>1 Orbis = 1 цикл автотрейда</b> (скан 15 пар + одна сделка с TP/SL).\n\n"
         "💸 <b>Куда уходят</b>\n"
-        "• 1 Минт — один цикл автотрейда\n"
-        "• 1 Минт — одна скопированная сделка\n"
-        "• простой ничего не стоит\n"
-        "🔴 Нет Минтов — сделки на паузе.\n\n"
-        "🟢 <b>Как пополнить</b>\n"
-        f"🎁 Регистрация — {config.MINTS_ON_REGISTER} Минтов новичку\n"
+        "• 1 Orbis — один цикл автотрейда\n"
+        "• 1 Orbis — одна скопированная сделка\n"
+        "• нет сетапа — Orbis возвращается\n"
+        f"🔴 {config.NO_UNITS_TEXT}\n\n"
+        "🟠 <b>Как пополнить</b>\n"
+        f"🎁 Регистрация — {config.units(config.MINTS_ON_REGISTER)} новичку\n"
         "🎰 Колесо Фортуны — бонус раз в 24 часа\n"
         f"👥 Друг по ссылке — +{config.REFERRAL_JOIN_BONUS}, подключил реальный счёт — +{config.REFERRAL_FUNDED_BONUS}\n"
         f"🏆 Новый уровень MAINNET — бонус от +20 до +2,500\n"
-        f"🔥 Серия — {config.STREAK_SESSIONS} прибыльные сессии подряд = +{config.STREAK_BONUS} Минтов\n"
+        f"🔥 Серия — {config.STREAK_SESSIONS} прибыльные сессии подряд = +{config.units(config.STREAK_BONUS)}\n"
         "⭐ Пакеты за Telegram Stars\n\n"
         "— — — — — — — — —\n"
-        f"💼 Баланс: <b>{user['mints']}</b> 🟢\n"
+        f"💼 Баланс: <b>{config.units(user['mints'])}</b>\n"
         f"⚡ Запас хода: <b>{user['mints']}</b> циклов"
     )
     await safe_edit(cb, text, kb.mints_kb())
@@ -485,8 +485,8 @@ async def cb_mints(cb: CallbackQuery) -> None:
 @router.callback_query(F.data == "mints:buy")
 async def cb_mints_buy(cb: CallbackQuery) -> None:
     await cb.answer()
-    await safe_edit(cb, "⭐ <b>Пакеты Минтов</b>\n\nОплата через Telegram Stars. Минты начисляются сразу после "
-                        "оплаты и тратятся только на циклы автотрейда.", kb.packages_kb())
+    await safe_edit(cb, "⭐ <b>Пакеты Orbis</b>\n\nОплата через Telegram Stars. Orbis начисляются сразу после "
+                        "оплаты и тратятся только на циклы автотрейда. Это не инвестиция и не гарантия прибыли.", kb.packages_kb())
 
 
 @router.callback_query(F.data.startswith("buy:"))
@@ -498,11 +498,11 @@ async def cb_buy(cb: CallbackQuery, bot: Bot) -> None:
     total = pkg["mints"] + pkg["bonus"]
     await bot.send_invoice(
         chat_id=cb.from_user.id,
-        title=f"{total} Минтов",
-        description=f"Пакет Минтов для MINT AUTOBOT: {total} циклов автотрейда.",
+        title=config.units(total),
+        description=f"Пакет для {config.BRAND}: {config.units(total)} = {total} циклов автотрейда. Прибыль не гарантируется.",
         payload=f"mints:{pkg['id']}",
         currency="XTR",
-        prices=[LabeledPrice(label=f"{total} Минтов", amount=pkg["stars"])],
+        prices=[LabeledPrice(label=config.units(total), amount=pkg["stars"])],
         provider_token="",
     )
 
@@ -524,7 +524,7 @@ async def on_paid(message: Message) -> None:
     if await db.record_payment(message.from_user.id, pkg["id"], sp.total_amount, total,
                                sp.telegram_payment_charge_id):
         mints = await db.add_mints(message.from_user.id, total, f"purchase:{pkg['id']}")
-        await message.answer(f"✅ Оплата получена! +{total} Минтов 🟢\nТеперь у тебя <b>{mints}</b> Минтов.",
+        await message.answer(f"✅ Оплата получена! +{config.units(total)} {config.UNIT_EMOJI}\nТеперь у тебя <b>{config.units(mints)}</b>.",
                              reply_markup=kb.main_menu((await db.get_user(message.from_user.id))["mode"]))
 
 
@@ -541,7 +541,7 @@ async def cb_wheel(cb: CallbackQuery) -> None:
     await cb.answer()
     sectors = " · ".join(f"{s}" for s in sorted(set(config.WHEEL_SECTORS)))
     text = ("🎰 <b>Колесо Фортуны</b>\n\n"
-            f"Раз в {config.WHEEL_COOLDOWN_HOURS} часа крути колесо и получай бонусные Минты: {sectors} 🟢\n\n")
+            f"Раз в {config.WHEEL_COOLDOWN_HOURS} часа крути колесо и получай бонусные Orbis: {sectors} 🟠\n\n")
     text += "Колесо готово — жми «Крутить!»" if wait <= 0 else f"⏳ Следующая попытка через {_fmt_wait(wait)}"
     if cb.message:
         await cb.message.answer(text, reply_markup=kb.wheel_kb(wait <= 0))
@@ -564,12 +564,12 @@ async def cb_wheel_spin(cb: CallbackQuery) -> None:
             row = " ".join(("[" + str(sectors[(idx + k) % len(sectors)]) + "]") if k == 0 else
                            str(sectors[(idx + k) % len(sectors)]) for k in range(-2, 3))
             try:
-                await msg.edit_text(f"🎰 <b>Колесо крутится…</b>\n\n<code>{row}</code>\n\n{'🟢' * (i % 4 + 1)}")
+                await msg.edit_text(f"🎰 <b>Колесо крутится…</b>\n\n<code>{row}</code>\n\n{'🟠' * (i % 4 + 1)}")
             except TelegramBadRequest:
                 pass
             await asyncio.sleep(0.25 + i * 0.03)
-        await msg.edit_text(f"🎉 <b>Выигрыш: +{res['prize']} Минтов!</b> 🟢\n\n"
-                            f"Теперь у тебя <b>{res['mints']}</b> Минтов — это {res['mints']} циклов автотрейда.\n"
+        await msg.edit_text(f"🎉 <b>Выигрыш: +{config.units(res['prize'])}!</b> {config.UNIT_EMOJI}\n\n"
+                            f"Теперь у тебя <b>{config.units(res['mints'])}</b> — это {res['mints']} циклов автотрейда.\n"
                             f"Возвращайся через {config.WHEEL_COOLDOWN_HOURS} часа!",
                             reply_markup=kb.wheel_kb(False))
 
@@ -584,8 +584,8 @@ async def cb_invite(cb: CallbackQuery) -> None:
     if cb.message:
         await cb.message.answer(
             "🎁 <b>Пригласить друзей</b>\n\n"
-            f"• +{config.REFERRAL_JOIN_BONUS} Минтов за каждого друга, который запустит бота\n"
-            f"• +{config.REFERRAL_FUNDED_BONUS} Минтов, когда друг подключит реальный счёт Bybit от $20\n\n"
+            f"• +{config.units(config.REFERRAL_JOIN_BONUS)} за каждого друга, который запустит бота\n"
+            f"• +{config.units(config.REFERRAL_FUNDED_BONUS)}, когда друг подключит реальный счёт Bybit от $20\n\n"
             f"Твоя ссылка:\n<code>{link}</code>\n\n👥 Приглашено: <b>{n}</b>",
             reply_markup=kb.invite_kb(link))
 
@@ -750,7 +750,7 @@ class TelegramSessionUI:
         why = "волатильность экстремальная" if best.vol_blocked else "ни один сетап не прошёл фильтры"
         await self._send(f"⏸ <b>Цикл {cycle}: сделки нет</b> — {why}.\n"
                          f"Лучший кандидат: {best.pair} ({best.score:.0f}/100, режим {best.regime}).\n"
-                         "🟢 Минт возвращён. Бот не входит в рынок без подтверждённого сетапа.")
+                         "🟠 Orbis возвращён. Бот не входит в рынок без подтверждённого сетапа.")
 
     async def session_started(self, signal: Signal, info: dict) -> None:
         lv: config.Level = info["level"]
@@ -802,10 +802,10 @@ class TelegramSessionUI:
                  f"🎯 Точность      {s['accuracy']}% ({s['wins']}/{n})\n"
                  f"💰 Профит        {money(s['pnl'], True)}\n"
                  f"💼 Баланс        {money(s['start_balance'])} → {money(s['end_balance'])}\n"
-                 f"🟢 Минтов        {s['mints_left']}</pre>")
+                 f"🟠 Orbis         {s['mints_left']}</pre>")
         extra = ""
         if s["streak_bonus"]:
-            extra += f"\n🔥 Серия из {config.STREAK_SESSIONS} прибыльных сессий: +{s['streak_bonus']} Минтов!"
+            extra += f"\n🔥 Серия из {config.STREAK_SESSIONS} прибыльных сессий: +{config.units(s['streak_bonus'])}!"
         if s["level_passed"] and lv.id < len(config.LEVELS):
             nxt = config.get_level(lv.id + 1)
             extra += f"\n🔓 Открыт уровень {nxt.id}: <b>{nxt.title}</b>"
@@ -830,7 +830,7 @@ class TelegramSessionUI:
                 await self.stop_msg.edit_reply_markup(reply_markup=None)
             except TelegramBadRequest:
                 pass
-        markup = kb.no_mints() if "Минт" in message else kb.back_main()
+        markup = kb.no_mints() if config.NO_UNITS_TEXT in message else kb.back_main()
         await self._send(f"⚠️ {e(message)}", reply_markup=markup)
 
 
@@ -841,7 +841,7 @@ async def launch_autotrade(bot: Bot, chat_id: int, user_id: int) -> None:
     try:
         level, _bal = await at.preflight(user)
     except at.TradeError as exc:
-        markup = kb.no_mints() if "Минт" in str(exc) else kb.back_main()
+        markup = kb.no_mints() if config.NO_UNITS_TEXT in str(exc) else kb.back_main()
         await bot.send_message(chat_id, f"⚠️ {e(str(exc))}", reply_markup=markup)
         return
     stake_hint = (await at.get_balance(user)) * level.risk_pct / 100  # money at risk, not margin
@@ -853,7 +853,7 @@ async def launch_autotrade(bot: Bot, chat_id: int, user_id: int) -> None:
                  f"🛡 Стоп / цель:    1,5 ATR / от 2R\n"
                  f"📈 Плечо:          до {level.leverage}x\n"
                  f"⏳ Экспирация:     {user['expiration']}\n"
-                 f"🔄 Циклов:         {level.cycles} (1 Минт за цикл)</pre>\n"
+                 f"🔄 Циклов:         {level.cycles} (1 Orbis за цикл)</pre>\n"
                  + ("💡 <i>Демо-счёт: реальные котировки Bybit, виртуальные деньги.</i>"
                     if user["mode"] == config.MODE_DEMO else
                     f"⚠️ <i>Реальные ордера на Bybit {mode_label(user)} с биржевыми TP/SL.</i>")))
