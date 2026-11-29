@@ -193,11 +193,14 @@ MINT_PACKAGES = [
 ]
 
 # ------------------------------------------------------------------- deposits
+# "chain" is the chainType Bybit expects in get-deposit-address / query-coin-info. It must match
+# exactly what the exchange accepts (see the error list Bybit returns: TRC20, BEP20, TON,
+# ARBITRUM, ...). The earlier values ("TRX", "BSC", "ARBONE") were rejected by Bybit.
 DEPOSIT_NETWORKS = {
-    "TRC20": {"label": "USDT TRC20 (Tron)", "ccxt": "TRX"},
-    "BEP20": {"label": "USDT BEP20 (BSC)", "ccxt": "BSC"},
+    "TRC20": {"label": "USDT TRC20 (Tron)", "ccxt": "TRC20"},
+    "BEP20": {"label": "USDT BEP20 (BSC)", "ccxt": "BEP20"},
     "TON": {"label": "USDT TON", "ccxt": "TON"},
-    "ARBITRUM": {"label": "USDT Arbitrum One", "ccxt": "ARBONE"},
+    "ARBITRUM": {"label": "USDT Arbitrum One", "ccxt": "ARBITRUM"},
 }
 
 # ---------------------------------------------------------------- copytrading
