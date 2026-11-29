@@ -59,9 +59,13 @@ ALLOWED_DEPS = {
     "features": set(),            # pure domain: stdlib + features only (see features/README.md)
     "run": LAYERS - {"run"},      # composition root
 }
+# Adapter files: their own allowed set instead of their layer's (still no reverse import into webapp).
+FILE_DEPS = {
+    "features/integration.py": {"config", "database", "services", "features"},
+}
 # Known, reviewed exceptions. Shrink this list; never grow it without an ADR in docs/ARCHITECTURE.md.
 DEP_EXCEPTIONS = {
-    ("features/integration.py", "*"),     # adapter that wires features into the platform
+    ("features/integration.py", "bot"),   # adapter: notifier/signal-card hooks live in bot.handlers
     ("webapp/api.py", "bot"),             # lazy imports of bot.handlers helpers (ADR-002)
 }
 
@@ -157,8 +161,9 @@ def imports_of(tree: ast.AST) -> list[tuple[int, str]]:
     return found
 
 
-def check_layers(files: list[str]) -> list[str]:
+def check_layers(files: list[str], full_scan: bool = False) -> list[str]:
     errors = []
+    used: set[tuple[str, str]] = set()
     for f in files:
         layer = layer_of(f)
         if not f.endswith(".py") or layer is None or is_test(f):
@@ -169,11 +174,16 @@ def check_layers(files: list[str]) -> list[str]:
             errors.append(f"{f}:{e.lineno}: syntax error: {e.msg}")
             continue
         for lineno, mod in imports_of(tree):
-            if mod not in LAYERS or mod == layer or mod in ALLOWED_DEPS[layer]:
+            allowed = FILE_DEPS.get(f, ALLOWED_DEPS[layer])
+            if mod not in LAYERS or mod == layer or mod in allowed:
                 continue
-            if (f, "*") in DEP_EXCEPTIONS or (f, mod) in DEP_EXCEPTIONS:
+            if (f, mod) in DEP_EXCEPTIONS:
+                used.add((f, mod))
                 continue
             errors.append(f"{f}:{lineno}: layer '{layer}' must not import '{mod}' (docs/ARCHITECTURE.md)")
+    if full_scan:  # ratchet: an exception that is no longer needed must be removed from DEP_EXCEPTIONS
+        for f, mod in sorted(DEP_EXCEPTIONS - used):
+            errors.append(f"tools/guard.py: stale DEP_EXCEPTIONS entry ({f!r}, {mod!r}); delete it")
     return errors
 
 
@@ -251,7 +261,7 @@ def main() -> int:
         scope = None
     files = all_files() if scope is None else [f for f in scope if (ROOT / f).is_file()]
 
-    errors = check_secrets(files) + check_danger(files) + check_layers(files)
+    errors = check_secrets(files) + check_danger(files) + check_layers(files, full_scan=scope is None)
     money_errors, notes = check_money_floats(scope)
     errors += money_errors
     for n in notes:

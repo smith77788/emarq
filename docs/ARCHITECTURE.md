@@ -18,10 +18,10 @@ Deploy: Railway, branch `railway`, **one replica** (long polling + SQLite on vol
 | bot | `bot/` (aiogram handlers, keyboards) | config, database, services, features |
 | webapp | `webapp/` (FastAPI API, initData auth, rate limit, static SPA) | config, database, services, features |
 | features | `features/*` (pure domain: risk-of-ruin, track record, quiet mode, ...) | stdlib + features |
-| adapter | `features/integration.py` | anything (wires features into hooks) |
+| adapter | `features/integration.py` | config, database, services, features (+ `bot` exception) |
 | root | `run.py` | anything |
 
-Reviewed exceptions are listed in `DEP_EXCEPTIONS` in `tools/guard.py`. Add one only with an ADR below.
+Reviewed exceptions are point entries `(file, layer)` in `DEP_EXCEPTIONS` (`tools/guard.py`); `features/integration.py` may import config, database, services, features, plus `bot` as an exception. An entry no longer used in code fails the guard (ratchet). Add one only with an ADR below.
 
 ## Extension points
 
