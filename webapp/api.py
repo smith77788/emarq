@@ -147,6 +147,10 @@ class ShadowAnswerIn(BaseModel):
     answer: str = Field(max_length=32)
 
 
+class EnrollIn(BaseModel):
+    enabled: bool
+
+
 # ------------------------------------------------------------------- helpers
 def level_dict(lv: config.Level) -> dict:
     return {"id": lv.id, "code": lv.code, "name": lv.name, "emoji": lv.emoji, "risk_pct": lv.risk_pct,
@@ -684,6 +688,36 @@ async def shadow_answer(trade_id: int, body: ShadowAnswerIn, user: dict = Depend
     if not res["ok"]:
         raise HTTPException(404, "Сделка не найдена")
     return res
+
+
+@app.get("/api/shadow/enroll")
+async def shadow_enroll_get(user: dict = Depends(current_user)):
+    from features.demo_shadow import service as shadow
+    conn = integration._feature_conn()
+    try:
+        return shadow.api_enroll_get(conn, user["id"])
+    finally:
+        conn.close()
+
+
+@app.post("/api/shadow/enroll")
+async def shadow_enroll_set(body: EnrollIn, user: dict = Depends(current_user)):
+    from features.demo_shadow import service as shadow
+    conn = integration._feature_conn()
+    try:
+        return shadow.api_enroll(conn, user["id"], body.enabled)
+    finally:
+        conn.close()
+
+
+@app.get("/api/shadow/lesson/next")
+async def shadow_lesson_next(user: dict = Depends(current_user)):
+    from features.demo_shadow import service as shadow
+    conn = integration._feature_conn()
+    try:
+        return shadow.api_lesson_next(conn, user["id"])
+    finally:
+        conn.close()
 
 
 @app.get("/api/leagues/current")

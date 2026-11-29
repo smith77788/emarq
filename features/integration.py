@@ -35,11 +35,12 @@ def init_feature_schemas(conn: sqlite3.Connection | None = None) -> None:
     conn = conn or _feature_conn()
     try:
         from features.battle_leagues import store as league_store
+        from features.demo_shadow import resolver as shadow_resolver
         from features.demo_shadow import store as shadow_store
         from features.quiet_mode import store as quiet_store
         from features.risk_profile import store as rp_store
 
-        for store in (quiet_store, rp_store, shadow_store, league_store):
+        for store in (quiet_store, rp_store, shadow_store, shadow_resolver, league_store):
             store.init_schema(conn)
         log.info("features: schemas initialised")
     finally:
@@ -152,6 +153,93 @@ async def tick_digests(build_input, send, now=None) -> int:
     finally:
         conn.close()
     return sent
+
+
+def _shadow_plan(pair: str, signal, level) -> dict | None:
+    """TP/SL/размер для виртуального сигнала по тем же правилам, что реальный ордер (make_plan — чистая функция)."""
+    import services.autotrader as at
+
+    try:
+        plan = at.make_plan(pair, signal.direction, float(signal.price), 10_000.0, level,
+                            atr=(float(signal.atr) or None) if getattr(signal, "atr", 0) else None)
+    except Exception:  # noqa: BLE001 — TradeError и пр.: сигнал просто не попадёт в очередь
+        return None
+    return {"entry": plan.entry, "sl": plan.sl, "tp": plan.tp, "size_usd": plan.notional}
+
+
+async def tick_shadow_scanner(analyze, frame, now=None) -> int:
+    """Один проход фоновой демо-тени (#9): доигрывает созревшие сигналы и ловит новые.
+
+    `analyze(pair)` и `frame(pair, tf, limit)` — функции базы (market.analyze / market.frame).
+    Работает только при наличии записанных на «Обучение» пользователей (иначе лишь чистит
+    истёкшую очередь). Возвращает число новых пойманных сигналов.
+    """
+    import config
+
+    from features.demo_shadow import resolver
+    from features.demo_shadow.engine import Candle
+
+    now = now or datetime.now(timezone.utc)
+    conn = _feature_conn()
+    try:
+        enrolled = resolver.enrolled_users(conn)
+        if not enrolled:
+            resolver.resolve_matured(conn, lambda _p, _s: [], [], now)  # дренируем истёкшие
+            return 0
+
+        pending_pairs = {p["pair"] for p in resolver.all_pending(conn)}
+        frames: dict[str, object] = {}
+        for pair in pending_pairs:
+            try:
+                frames[pair] = await frame(pair, config.SCAN_TIMEFRAME, 200)
+            except Exception:  # noqa: BLE001
+                frames[pair] = None
+
+        def get_candles(pair: str, since_iso: str):
+            df = frames.get(pair)
+            if df is None:
+                return []
+            try:
+                since_dt = datetime.fromisoformat(since_iso)
+            except ValueError:
+                return []
+            out = []
+            for ts, r in df.iterrows():
+                tsd = ts.to_pydatetime() if hasattr(ts, "to_pydatetime") else ts
+                if getattr(tsd, "tzinfo", None) is None:
+                    tsd = tsd.replace(tzinfo=timezone.utc)
+                if tsd <= since_dt:
+                    continue
+                out.append(Candle(high=float(r["high"]), low=float(r["low"]),
+                                  close=float(r["close"]), ts=tsd.isoformat()))
+            return out
+
+        resolver.resolve_matured(conn, get_candles, enrolled, now)
+
+        level = config.LEVELS[0]  # консервативный профиль для виртуального потока
+        captured = 0
+        for pair in config.PAIRS:
+            try:
+                sig = await analyze(pair)
+            except Exception:  # noqa: BLE001
+                continue
+            if not getattr(sig, "qualified", False) or getattr(sig, "vol_blocked", False):
+                continue
+            if resolver.has_open_pending(conn, pair):
+                continue
+            plan = _shadow_plan(pair, sig, level)
+            if plan is None:
+                continue
+            direction = "BUY" if sig.direction == "buy" else "SELL"
+            if resolver.capture(conn, pair, direction, plan["entry"], plan["sl"], plan["tp"],
+                                plan["size_usd"], now=now) is not None:
+                captured += 1
+        return captured
+    except Exception:  # noqa: BLE001 — фоновый сканер не должен падать
+        log.exception("tick_shadow_scanner failed")
+        return 0
+    finally:
+        conn.close()
 
 
 _MACD_BULL = ("bull",)  # "bullish cross" / "bullish turn"
