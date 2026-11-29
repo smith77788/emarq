@@ -92,6 +92,10 @@ python run.py
    (путь берётся из `RAILWAY_VOLUME_MOUNT_PATH` автоматически).
 4. Variables: `BOT_TOKEN`, `ENCRYPTION_KEY` (обязательно задайте постоянный ключ), по желанию `ADMIN_IDS`,
    `SUPPORT_USERNAME`. `PORT` Railway выставляет сам.
+   Оформление бота: `BUTTON_STYLES=0` отключает цветные кнопки; `PREMIUM_EMOJI` — JSON с id
+   премиум-эмодзи по именам иконок из `bot/ui.py` (`{"rocket": "5368…", "wallet": "…"}`). Они
+   показываются в кнопках, нижнем меню и текстах, только если у владельца бота есть Telegram Premium;
+   без переменной везде обычные эмодзи.
 5. Держите **одну реплику**: бот работает через long polling, а SQLite — локальный файл.
 
 ## Подключение Bybit
