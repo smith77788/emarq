@@ -107,6 +107,15 @@ async def keys_for(user_id: int, mode: str) -> tuple[str, str] | None:
     return await db.get_api_keys(user_id, mode)
 
 
+async def ensure_key_safe(user_id: int, mode: str) -> None:
+    """Re-check the stored key's permissions (no Withdraw) before real money moves."""
+    from services import key_guard
+    try:
+        await key_guard.ensure_key_safe(user_id, mode)
+    except key_guard.KeyPolicyError as exc:
+        raise TradeError(str(exc)) from exc
+
+
 async def locked_margin(user_id: int, mode: str) -> float:
     return sum(float(t["stake"]) for t in await db.open_trades(user_id, mode))
 
@@ -439,6 +448,7 @@ async def open_trade(user_id: int, *, pair: str, side: str, level_id: int, expir
             keys = await keys_for(user_id, mode)
             if not keys:
                 raise TradeError("Подключите API-ключи Bybit для этого режима")
+            await ensure_key_safe(user_id, mode)
             balance = await get_balance(user, mode, refresh=True)
             price = await market.price(pair) if mode == config.MODE_MAINNET else 0.0
             if not price:
@@ -893,6 +903,8 @@ async def preflight(user: dict) -> tuple[config.Level, float]:
                          "пополните Orbis.")
     if mode != config.MODE_DEMO and not await keys_for(user["id"], mode):
         raise TradeError("Для режима Bybit подключите API-ключи в Mini App → «Пополнить / API».")
+    if mode != config.MODE_DEMO:
+        await ensure_key_safe(user["id"], mode)
     # Never open a real position on synthetic prices: if the live Bybit feed is unreachable the
     # entry/TP/SL would be computed from the offline fallback. DEMO may use the offline feed.
     if mode != config.MODE_DEMO and not await market.live_feed_ok():

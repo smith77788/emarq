@@ -722,6 +722,41 @@ async def api_key_status(user_id: int) -> dict:
     return out
 
 
+async def get_api_key_info(user_id: int, mode: str) -> dict | None:
+    row = await fetchone("SELECT info FROM api_keys WHERE user_id = ? AND mode = ?", (user_id, mode))
+    if not row:
+        return None
+    try:
+        info = json.loads(row["info"] or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return info if isinstance(info, dict) else {}
+
+
+async def update_api_key_info(user_id: int, mode: str, patch: dict) -> None:
+    """Merge ``patch`` into the key's info JSON (None values remove the field)."""
+    async with _lock:
+        async with conn().execute("SELECT info FROM api_keys WHERE user_id = ? AND mode = ?",
+                                  (user_id, mode)) as cur:
+            row = await cur.fetchone()
+        if row is None:
+            return
+        try:
+            info = json.loads(row[0] or "{}")
+        except (TypeError, ValueError):
+            info = {}
+        if not isinstance(info, dict):
+            info = {}
+        for k, v in patch.items():
+            if v is None:
+                info.pop(k, None)
+            else:
+                info[k] = v
+        await conn().execute("UPDATE api_keys SET info = ? WHERE user_id = ? AND mode = ?",
+                             (json.dumps(info), user_id, mode))
+        await conn().commit()
+
+
 async def delete_api_keys(user_id: int, mode: str) -> None:
     await execute("DELETE FROM api_keys WHERE user_id = ? AND mode = ?", (user_id, mode))
 

@@ -81,6 +81,12 @@ LOG_FORMAT = _env("LOG_FORMAT", "text").lower()  # "json" for structured Railway
 # it short; money/risk actions (keys, MAINNET, kill reset, transfers) need a fresher one.
 INIT_DATA_MAX_AGE = _env_int("INIT_DATA_MAX_AGE", 4 * 3600)
 SENSITIVE_AUTH_MAX_AGE = _env_int("SENSITIVE_AUTH_MAX_AGE", 15 * 60)
+# Stored Bybit keys are re-checked for Withdraw rights before real trades / transfers at most
+# this often; if Bybit is unreachable a past OK check covers the key for KEY_RECHECK_GRACE.
+KEY_RECHECK_INTERVAL = _env_int("KEY_RECHECK_INTERVAL", 3600)
+KEY_RECHECK_GRACE = _env_int("KEY_RECHECK_GRACE", 24 * 3600)
+# Behind Railway's proxy the client IP comes from X-Forwarded-For (rightmost public hop).
+TRUST_FORWARDED_FOR = _env_bool("TRUST_FORWARDED_FOR", ON_RAILWAY)
 
 # ----------------------------------------------------------------------- brand
 BRAND = "BLACKBOX"

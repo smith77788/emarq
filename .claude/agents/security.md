@@ -8,7 +8,7 @@ Read-only by default: report findings; fix only when asked.
 
 Threat model highlights:
 - Account takeover via forged/replayed `initData` (HMAC-SHA256, `compare_digest`, max age, future dates rejected).
-- Bybit keys: Fernet-encrypted at rest, masked in UI, Withdraw permission refused (fail closed), one Bybit UID per account.
+- Bybit keys: Fernet-encrypted at rest, masked in UI, Withdraw (any group) refused fail-closed at save AND re-checked before real trades/transfers (`services/key_guard.py`), one Bybit UID per account. Policy: `docs/SECURITY.md`.
 - `ENCRYPTION_KEY` never next to the DB; `.env`, `*.db`, backups never committed or logged.
 - `DEV_MODE` must be impossible in production.
 - Money/risk actions: fresh auth, owner checks (IDOR), rate limits, audit trail.

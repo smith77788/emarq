@@ -8,3 +8,9 @@ data/
 venv/
 .idea/
 .vscode/
+# secrets: never commit (see tests/test_no_secrets.py)
+.env.*
+!.env.example
+.fernet.key
+*.pem
+*.key
