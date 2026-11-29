@@ -1,0 +1,2 @@
+Onest and JetBrains Mono — SIL Open Font License 1.1 (https://openfontlicense.org).
+Downloaded from Google Fonts. Used by services/render.py for bot PNG cards.
