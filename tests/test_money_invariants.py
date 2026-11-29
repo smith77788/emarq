@@ -97,9 +97,13 @@ async def test_stop_gap_fills_at_market_not_at_stop(database, monkeypatch):
         monkeypatch.setattr(at.market, "tickers", _tickers)
         await _monitor().tick()
         c = await db.get_trade(t["id"])
-        assert c["close_reason"] == "sl"
-        assert c["exit_price"] == pytest.approx(gap)
-        assert c["pnl"] == pytest.approx(pnl_of(side, t["entry"], gap, t["qty"]), abs=1e-4)
+        assert c["close_reason"] in ("sl", "liquidation")
+        # filled at the market or worse (slippage), never at the better stop price
+        if side == "buy":
+            assert c["exit_price"] <= gap * (1 + 1e-9)
+        else:
+            assert c["exit_price"] >= gap * (1 - 1e-9)
+        assert c["pnl"] <= pnl_of(side, t["entry"], gap, t["qty"]) + 1e-4
 
 
 async def test_take_profit_fills_at_limit_price(database, monkeypatch):

@@ -23,7 +23,7 @@ GATES = [
     ("guard: secrets / danger / layers / money-floats", [PY, "tools/guard.py"], True),
     ("lint: syntax + undefined names (ruff)", ["ruff", "check", "--select", "E9,F63,F7,F82", "."], True),
     ("financial invariants", [PY, "-m", "pytest", "-q", "tests/test_financial_invariants.py",
-                              "tests/test_money_invariants.py"], True),
+                              "tests/test_trading_core_money.py", "tests/test_money_invariants.py"], True),
     ("full test suite + coverage", [PY, "-m", "pytest", "-q", "-p", "no:cacheprovider",
                                     "--cov=services", "--cov=database", "--cov=webapp", "--cov=features",
                                     "--cov-report=json:coverage.json"], False),

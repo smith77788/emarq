@@ -1077,7 +1077,7 @@ async def cb_stop(event) -> None:
 # ------------------------------------------------------------ engine hooks
 REASON_TEXT = {"tp": "Take-Profit ✅", "sl": "Stop-Loss ⛔", "expiry": "экспирация ⌛", "manual": "вручную",
                "stop": "остановка", "exchange": "на бирже", "error": "ошибка",
-               "admin": "оператором"}
+               "admin": "оператором", "liquidation": "ликвидация маржи ⚠️"}
 
 
 async def _on_trade_closed(trade: dict) -> None:

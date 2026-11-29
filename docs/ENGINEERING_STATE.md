@@ -29,8 +29,12 @@ replace stale lines instead of appending history).
 
 ## Decisions log (latest first)
 
-- 2026-11-29 (QA): DEMO stop fills at market on a gap (was: at the stop price, understating losses);
-  trade PnL rounded once so balance == start + SUM(pnl) exactly. Coverage floors in `tools/coverage_floor.py`.
+- 2026-11-29 (QA): stateful money invariants `tests/test_money_invariants.py`, API money paths
+  `tests/test_money_paths_api.py`, coverage ratchet `tools/coverage_floor.py` in the release gate and CI.
+- 2026-11-29: trading core money (PR #39, `docs/TRADING_CORE.md`): settlement PnL in Decimal, quantized once to
+  `config.MONEY_QUANT` (1e-8) and applied identically to trade and balance; append-only `demo_ledger` (exact TEXT,
+  migration v3); pre-order invariant barrier `_gate_plan`; live audit `python -m services.invariants`
+  (complements read-only `tools/ledger_audit.py`). Trade columns stay REAL (integer micro-units = backlog).
 
 - 2026-11-29: modular instruction architecture: `CLAUDE.md` constitution, `.claude/agents/*`, `.claude/skills/*`,
   executable guards (`tools/guard.py`, `tools/release_gate.py`, `.githooks/`, `.claude/hooks/`). See ADR-001.
