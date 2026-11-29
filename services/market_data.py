@@ -310,18 +310,31 @@ class MarketData:
             result: dict[str, dict] = {}
             if self._should_try_live():
                 try:
-                    raw = await asyncio.wait_for(
-                        self.public.fetch_tickers([to_swap(p) for p in config.PAIRS]), timeout=8)
+                    # Fetch ALL linear tickers and keep the ones we want. Passing an explicit
+                    # symbol list made a single delisted/renamed pair raise BadSymbol and poison
+                    # the whole feed (every price silently fell back to the synthetic offline feed).
+                    raw = await asyncio.wait_for(self.public.fetch_tickers(), timeout=8)
+                    want = {to_swap(p): p for p in config.PAIRS}
                     for sym, t in raw.items():
-                        result[to_pair(sym)] = {"symbol": to_pair(sym), "last": t.get("last"),
-                                                "percentage": t.get("percentage"), "high": t.get("high"),
-                                                "low": t.get("low"), "quoteVolume": t.get("quoteVolume"),
-                                                "source": "bybit"}
-                    self._live_ok = True
+                        pair = want.get(sym)
+                        if pair and t.get("last") is not None:
+                            result[pair] = {"symbol": pair, "last": t.get("last"),
+                                            "percentage": t.get("percentage"), "high": t.get("high"),
+                                            "low": t.get("low"), "quoteVolume": t.get("quoteVolume"),
+                                            "source": "bybit"}
+                    if result:
+                        self._live_ok = True
+                    else:  # reachable but none of our pairs matched: treat as a feed failure
+                        raise ExchangeError("no matching Bybit tickers")
                 except Exception as exc:  # noqa: BLE001 - any network/exchange failure
                     self._fail(exc)
             if not result:
                 result = {p: self._offline.ticker(p) for p in config.PAIRS}
+            else:
+                # A pair missing from the live response (delisted/renamed) must not blank out —
+                # fill only that pair from the offline feed, keeping the rest live.
+                for p in config.PAIRS:
+                    result.setdefault(p, self._offline.ticker(p))
             self._tickers, self._tickers_ts = result, time.time()
             return result
 
@@ -352,6 +365,11 @@ class MarketData:
                 rows = await asyncio.wait_for(
                     self.public.fetch_ohlcv(to_swap(pair), timeframe, since=since, limit=limit), timeout=8)
                 self._live_ok = True
+            except (ccxt.BadSymbol, ccxt.BadRequest) as exc:
+                # This one pair's symbol is bad: use offline for it only, without marking the
+                # whole feed offline (which would drop every other pair to synthetic prices too).
+                log.warning("Bybit ohlcv for %s rejected (%s); offline for this pair only",
+                            pair, type(exc).__name__)
             except Exception as exc:  # noqa: BLE001
                 self._fail(exc)
         if not rows:
