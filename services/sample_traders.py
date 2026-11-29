@@ -80,7 +80,7 @@ def profile_id(i: int) -> int:
 
 def avatar_for(user_id: int) -> int:
     """Stable avatar index 1..24 for a demo trader."""
-    return int(hashlib.md5(str(user_id).encode()).hexdigest()[:4], 16) % 24 + 1
+    return int(hashlib.md5(str(user_id).encode(), usedforsecurity=False).hexdigest()[:4], 16) % 24 + 1
 
 
 def _rng(*parts) -> random.Random:

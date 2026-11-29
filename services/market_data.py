@@ -243,7 +243,7 @@ class OfflineFeed:
             f = f * f * (3 - 2 * f)  # smoothstep
             a, b = self._rand(pair, k, i), self._rand(pair, k, i + 1)
             x += (a + (b - a) * f) * sigma * math.sqrt(length) * 0.5
-        j = int(hashlib.md5(f"{pair}{int(t)}".encode()).hexdigest()[:6], 16) / 0xFFFFFF - 0.5
+        j = int(hashlib.md5(f"{pair}{int(t)}".encode(), usedforsecurity=False).hexdigest()[:6], 16) / 0xFFFFFF - 0.5
         return base * math.exp(x + j * sigma * 1.5)
 
     def ohlcv(self, pair: str, timeframe: str, limit: int, end_ts: float | None = None) -> list[list[float]]:
