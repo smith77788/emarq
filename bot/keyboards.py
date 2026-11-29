@@ -19,21 +19,14 @@ from aiogram.types import (
 )
 
 import config
+from bot import ui
 
 BYBIT_WITHDRAW_URL = "https://www.bybit.com/user/assets/withdraw"
 BYBIT_API_URL = "https://www.bybit.com/app/user/api-management"
 
 PRIMARY, SUCCESS, DANGER = "primary", "success", "danger"
 
-# Icon keys -> fallback emoji. Premium ids for the same keys come from config.PREMIUM_EMOJI.
-ICONS = {
-    "rocket": "🚀", "home": "🏠", "card": "💳", "user": "👤", "faq": "❓", "wallet": "💼",
-    "coin": config.UNIT_EMOJI, "trophy": "🏆", "wheel": "🎰", "gift": "🎁", "friends": "🤝",
-    "back": "◀️", "stop": "⛔", "next": "⏭", "chart": "📊", "history": "🧾", "settings": "⚙️",
-    "refresh": "🔄", "withdraw": "💸", "bank": "🏦", "key": "🔑", "share": "📣", "copy": "📋",
-    "lock": "🔒", "check": "✅", "clock": "⏳", "lang": "🌐", "star": "⭐", "target": "🎯",
-    "fire": "🔥", "diamond": "💎", "demo": "🎮", "live": "💰", "platform": "📱", "bell": "🔔",
-}
+ICONS = ui.ICONS  # re-exported: icon names are shared with message text (bot/ui.py)
 
 
 def _icon_text(text: str, icon: str | None) -> tuple[str, str | None]:
@@ -83,37 +76,79 @@ def _back(text: str = "Главное меню", data: str = "menu:main") -> Inl
 
 
 # ----------------------------------------------------------- reply keyboard
-# Labels must match the F.text handlers in bot/handlers.py (they compare the visible text).
-REPLY_AUTOTRADE = "🚀 Запустить АВТОТРЕЙД"
-REPLY_MENU = "🏠 Главное меню"
-REPLY_DEPOSIT = "💳 Пополнить"
-REPLY_ACCOUNT = "👤 Мой аккаунт"
-REPLY_FAQ = "❓ FAQ"
+# The bot receives only the visible text of a reply button. With a premium icon the emoji is drawn
+# by Telegram and is not part of the text, so handlers accept both spellings (see reply_texts).
+REPLY_BUTTONS = {
+    "autotrade": ("rocket", "Запустить АВТОТРЕЙД"),
+    "menu": ("home", "Главное меню"),
+    "deposit": ("card", "Пополнить"),
+    "account": ("user", "Мой аккаунт"),
+    "faq": ("faq", "FAQ"),
+}
 
 
-def _rbtn(text: str, style: str | None = None) -> KeyboardButton:
+def _plain(key: str) -> str:
+    icon, label = REPLY_BUTTONS[key]
+    return f"{ICONS[icon]} {label}"
+
+
+REPLY_AUTOTRADE = _plain("autotrade")
+REPLY_MENU = _plain("menu")
+REPLY_DEPOSIT = _plain("deposit")
+REPLY_ACCOUNT = _plain("account")
+REPLY_FAQ = _plain("faq")
+
+
+def reply_texts(key: str) -> set[str]:
+    """Every text a press of this reply button can produce (old keyboards included)."""
+    return {_plain(key), REPLY_BUTTONS[key][1]}
+
+
+def is_autotrade_text(text: str | None) -> bool:
+    """The autotrade button carries the account suffix ("… DEMO"), so match by prefix."""
+    return bool(text) and any(text.startswith(t) for t in reply_texts("autotrade"))
+
+
+def _rbtn(key: str, style: str | None = None, suffix: str = "") -> KeyboardButton:
+    icon, label = REPLY_BUTTONS[key]
+    eid = config.PREMIUM_EMOJI.get(icon)
     kw = {"style": style} if style and config.BUTTON_STYLES else {}
-    return KeyboardButton(text=text, **kw)
+    if eid:
+        kw["icon_custom_emoji_id"] = eid
+        text = label
+    else:
+        text = _plain(key)
+    return KeyboardButton(text=f"{text} {suffix}".strip(), **kw)
 
 
 def reply_menu(mode: str) -> ReplyKeyboardMarkup:
-    """Persistent bottom menu, like the reference: always one tap from the key actions."""
+    """Persistent bottom menu: always one tap from the key actions."""
     return ReplyKeyboardMarkup(
         keyboard=[
-            [_rbtn(f"{REPLY_AUTOTRADE} {mode_suffix(mode)}", SUCCESS)],
-            [_rbtn(REPLY_MENU)],
-            [_rbtn(REPLY_DEPOSIT, PRIMARY), _rbtn(REPLY_ACCOUNT)],
-            [_rbtn(REPLY_FAQ)],
+            [_rbtn("autotrade", SUCCESS, mode_suffix(mode))],
+            [_rbtn("deposit", PRIMARY), _rbtn("account")],
+            [_rbtn("menu"), _rbtn("faq")],
         ],
         resize_keyboard=True, is_persistent=True, input_field_placeholder="Выбери действие 👇",
     )
 
 
 # ----------------------------------------------------------------- main menu
-def main_menu(mode: str) -> InlineKeyboardMarkup:
+def next_step_btn(step: ui.NextStep) -> InlineKeyboardButton:
+    if step.webapp:
+        return _webapp_btn(step.button, step.webapp, step.callback, icon=step.icon, style=SUCCESS)
+    return btn(step.button, step.icon, SUCCESS, callback_data=step.callback)
+
+
+def main_menu(mode: str, step: ui.NextStep | None = None) -> InlineKeyboardMarkup:
+    # The personal next step goes first unless it is the autotrade launch, which is always there.
+    # One coloured button per keyboard (DESIGN-SPEC §6): the lead action only.
+    lead = [next_step_btn(step)] if step and step.callback != "auto:start" else []
     return _rows(
-        [btn(f"Запустить автотрейд · {mode_suffix(mode)}", "rocket", SUCCESS, callback_data="auto:start")],
-        [_webapp_btn("Пополнить", "wallet", "deposit", icon="card", style=PRIMARY),
+        lead,
+        [btn(f"Запустить автотрейд · {mode_suffix(mode)}", "rocket", None if lead else SUCCESS,
+             callback_data="auto:start")],
+        [_webapp_btn("Пополнить", "wallet", "deposit", icon="card"),
          btn("Мой аккаунт", "user", callback_data="account")],
         [btn(config.UNIT_TITLE, "coin", callback_data="mints"),
          btn("Уровни", "trophy", callback_data="levels")],
