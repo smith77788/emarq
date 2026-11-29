@@ -868,11 +868,19 @@ class TelegramSessionUI:
     async def cycle_done(self, cycle: dict) -> None:
         t = cycle["trade"]
         pnl = cycle["pnl"]
+        # Демо-тень (#9): честный фактический исход цикла в журнал обучения (только DEMO —
+        # экран помечен «виртуально»). Не влияет на доставку сообщения.
+        if self.user.get("mode") == config.MODE_DEMO:
+            integration.record_shadow_from_trade(self.user["id"], t)
         mark = "✅" if pnl > 0 else "❌"
         steps = "\n".join(e(s) for s in cycle["steps"])
-        await self._send(f"⚡ <b>Цикл {cycle['cycle']}</b> · {mark} <b>{money(pnl, True)}</b> · Сделок: "
-                         f"{len(cycle['trades'])}\n{t['pair']} · {'BUY' if t['side'] == 'buy' else 'SELL'}\n"
-                         f"<blockquote expandable>📋 Шаги\n{steps}</blockquote>")
+        # Тихий режим (#11): карточка цикла — мелкое событие (в live без звука, в calm/digest в сводку).
+        do_send, silent = integration.decide_delivery(self.user["id"], "cycle_card")
+        if do_send:
+            await self._send(f"⚡ <b>Цикл {cycle['cycle']}</b> · {mark} <b>{money(pnl, True)}</b> · Сделок: "
+                             f"{len(cycle['trades'])}\n{t['pair']} · {'BUY' if t['side'] == 'buy' else 'SELL'}\n"
+                             f"<blockquote expandable>📋 Шаги\n{steps}</blockquote>",
+                             disable_notification=silent)
 
     async def finished(self, s: dict) -> None:
         if self.stop_msg:
@@ -912,14 +920,18 @@ class TelegramSessionUI:
                       "счёт Bybit, когда будешь готов.")
         caption = f"{head}\n\n{table}{extra}"
         markup = kb.after_session(s["mode"], s["level_passed"] and lv.id < len(config.LEVELS))
+        # Тихий режим (#11): итог сессии — важное событие (в calm приходит без звука, в digest — в сводку).
+        do_send, silent = integration.decide_delivery(self.user["id"], "session_summary", "important")
+        if not do_send:
+            return
         if png:
             try:
                 await self.bot.send_photo(self.chat_id, BufferedInputFile(png, "profit.png"), caption=caption,
-                                          reply_markup=markup)
+                                          reply_markup=markup, disable_notification=silent)
                 return
             except TelegramBadRequest:
                 log.exception("send profit card failed")
-        await self._send(caption, reply_markup=markup)
+        await self._send(caption, reply_markup=markup, disable_notification=silent)
 
     async def failed(self, message: str) -> None:
         if self.stop_msg:
