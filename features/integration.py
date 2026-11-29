@@ -88,6 +88,72 @@ async def route_user_notification(user_id: int, kind: str, text: str, send,
         if close:
             conn.close()
 
+def decide_delivery(user_id: int, kind: str, severity: str = "info",
+                    payload: dict | None = None, conn: sqlite3.Connection | None = None) -> tuple[bool, bool]:
+    """Решение тихого режима (#11) для одного уведомления без обёртки send.
+
+    Возвращает (отправлять_сейчас, без_звука). Когда режим велит отложить — кладёт
+    событие в очередь дайджеста и возвращает (False, True). База сама отправляет
+    сообщение (с нужной клавиатурой) при (True, ...). Критичные события (kill switch,
+    авто-стоп, ошибка API) всегда дают (True, False). Fail-open: при любой ошибке — (True, False).
+    """
+    close = conn is None
+    conn = conn or _feature_conn()
+    try:
+        from features.quiet_mode import store
+        from features.quiet_mode.prefs import Severity
+        from features.quiet_mode.router import Action, Event, route
+
+        event = Event(kind, Severity(severity), payload or {})
+        delivery = route(store.get_prefs(conn, user_id), event)
+        if delivery.action is Action.SEND:
+            return True, delivery.silent
+        store.enqueue(conn, user_id, event)
+        return False, delivery.silent
+    except Exception:  # noqa: BLE001 — уведомления никогда не должны ронять сессию
+        log.exception("decide_delivery failed; sending (fail-open)")
+        return True, False
+    finally:
+        if close:
+            conn.close()
+
+
+def digest_due_users(conn: sqlite3.Connection) -> list[int]:
+    """user_id всех, кто выбрал режим «дайджест» — планировщик проверяет только их."""
+    rows = conn.execute("SELECT user_id FROM notification_prefs WHERE mode = 'digest'").fetchall()
+    return [int(r[0]) for r in rows]
+
+
+async def tick_digests(build_input, send, now=None) -> int:
+    """Один проход планировщика дайджеста (#11). База зовёт раз в минуту.
+
+    `build_input(user_id)` — функция базы, собирающая DigestInput из его данных
+    (может быть корутиной); None → пропустить пользователя. `send(user_id, text, silent)`
+    отправляет в Telegram. Возвращает число отправленных дайджестов.
+    """
+    import inspect
+
+    from features.quiet_mode.service import send_digest_if_due
+
+    conn = _feature_conn()
+    sent = 0
+    try:
+        for uid in digest_due_users(conn):
+            try:
+                inp = build_input(uid)
+                if inspect.isawaitable(inp):
+                    inp = await inp
+                if inp is None:
+                    continue
+                if await send_digest_if_due(conn, uid, inp, send, now):
+                    sent += 1
+            except Exception:  # noqa: BLE001 — один пользователь не ломает остальных
+                log.exception("digest tick failed for user %s", uid)
+    finally:
+        conn.close()
+    return sent
+
+
 _MACD_BULL = ("bull",)  # "bullish cross" / "bullish turn"
 
 
