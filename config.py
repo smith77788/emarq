@@ -1,4 +1,4 @@
-"""Central configuration: environment, trading levels, pairs, risk limits, Mint economy."""
+"""Central configuration: environment, trading levels, pairs, risk limits, unit economy (Orbis)."""
 from __future__ import annotations
 
 import os
@@ -46,16 +46,33 @@ ALLOW_OFFLINE_FEED = _env_bool("ALLOW_OFFLINE_FEED", True)
 LOG_LEVEL = _env("LOG_LEVEL", "INFO")
 
 # ----------------------------------------------------------------------- brand
-BRAND = "MINT AUTOBOT"
-COLORS = {
-    "bg": "#0f141d",
-    "card": "#171e2b",
-    "mint": "#2ee59d",
-    "red": "#ff4d4f",
-    "text": "#e8edf5",
-    "muted": "#8a94a6",
+BRAND = "BLACKBOX"
+SLOGAN = "Записывает всё. Не врёт никогда."
+COLORS = {  # see docs/BRAND.md; "accent" is the brand colour, "up"/"red" are PnL colours only
+    "bg": "#0d0e10",
+    "card": "#18191d",
+    "accent": "#ff7a1a",
+    "on_accent": "#0d0e10",
+    "up": "#2ee59d",
+    "red": "#ff4d6d",
+    "text": "#eceef1",
+    "muted": "#8d929b",
     "gold": "#f5c451",
 }
+
+# Internal unit that pays for autotrade cycles: Orbis (1 Orbis = 1 cycle). Code, DB columns and
+# callback data keep the historical identifier "mints"; only the user-facing name lives here
+# (see docs/REBRAND.md). "Orbis" is not declined in Russian: "1 Orbis", "25 Orbis".
+UNIT_NAME = "Orbis"
+UNIT_EMOJI = "🟠"
+UNIT_TITLE = UNIT_NAME
+NO_UNITS_TEXT = f"Нет {UNIT_NAME} — сделки на паузе."
+
+
+def units(n: int) -> str:
+    """'25 Orbis'."""
+    return f"{n} {UNIT_NAME}"
+
 
 # ---------------------------------------------------------------- account modes
 MODE_DEMO = "demo"
@@ -89,7 +106,7 @@ class Level:
     min_deposit: float   # real-account balance (USDT) that unlocks this level
     tier: str            # deposit tier name shown in "Уровни"
     tier_emoji: str
-    tier_bonus: int      # one-time Mint bonus when the tier is first reached
+    tier_bonus: int      # one-time unit bonus when the tier is first reached
     tagline: str
 
     @property
@@ -145,17 +162,17 @@ REGIME_TIMEFRAME = "4h"        # trend regime: MA50 vs MA200
 ENTRY_TIMEFRAME = "1h"         # entries: RSI pullback + MACD histogram turn on closed candles
 SLIPPAGE_BPS = 3               # DEMO / backtest slippage, basis points
 
-# ------------------------------------------------------------------ Mint economy
+# ------------------------------------------------------------------ unit economy (Orbis)
 MINTS_ON_REGISTER = 25
 MINTS_PER_CYCLE = 1
 REFERRAL_JOIN_BONUS = 10        # friend started the bot
 REFERRAL_FUNDED_BONUS = 250     # friend connected a funded real account (>= BEGINNER tier)
 STREAK_SESSIONS = 3             # profitable sessions in a row ...
-STREAK_BONUS = 10               # ... give this many Mints
+STREAK_BONUS = 10               # ... give this many units
 WHEEL_COOLDOWN_HOURS = 24
 WHEEL_SECTORS = [1, 2, 1, 3, 1, 2, 5, 1, 2, 4]  # weighted by repetition
 
-# Mint packages purchasable with Telegram Stars (XTR). 1 Mint ~ $1 reference value.
+# Unit packages purchasable with Telegram Stars (XTR). Units are not money and cannot be withdrawn.
 MINT_PACKAGES = [
     {"id": "m25", "mints": 25, "stars": 50, "bonus": 0},
     {"id": "m100", "mints": 100, "stars": 180, "bonus": 10},

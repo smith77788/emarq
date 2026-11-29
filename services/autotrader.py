@@ -123,12 +123,12 @@ async def _check_tier_bonus(user_id: int, balance: float) -> None:
         await db.update_user(user_id, tier_claimed=reached)
         await db.add_mints(user_id, total, f"tier:{reached}")
         lv = config.get_level(reached)
-        await db.add_notification(user_id, f"🏆 Достигнут уровень {lv.tier_emoji} {lv.tier}: +{total} Минтов", "bonus")
+        await db.add_notification(user_id, f"🏆 Достигнут уровень {lv.tier_emoji} {lv.tier}: +{config.units(total)}", "bonus")
         if user.get("ref_by") and not user["ref_funded_paid"]:
             await db.update_user(user_id, ref_funded_paid=1)
             await db.add_mints(user["ref_by"], config.REFERRAL_FUNDED_BONUS, f"referral_funded:{user_id}")
             await db.add_notification(user["ref_by"], f"🎁 Ваш друг подключил реальный счёт: "
-                                                      f"+{config.REFERRAL_FUNDED_BONUS} Минтов", "bonus")
+                                                      f"+{config.units(config.REFERRAL_FUNDED_BONUS)}", "bonus")
 
 
 async def unlocked_levels(user: dict, mode: str | None = None) -> int:
@@ -648,8 +648,8 @@ async def preflight(user: dict) -> tuple[config.Level, float]:
     if is_running(user["id"]):
         raise TradeError("Сессия уже запущена")
     if user["mints"] < config.MINTS_PER_CYCLE:
-        raise TradeError("Нет Минтов — сделки на паузе. Крутите Колесо Фортуны, приглашайте друзей или "
-                         "пополните Минты.")
+        raise TradeError(f"{config.NO_UNITS_TEXT} Крутите Колесо Фортуны, приглашайте друзей или "
+                         "пополните Orbis.")
     if mode != config.MODE_DEMO and not await keys_for(user["id"], mode):
         raise TradeError("Для режима Bybit подключите API-ключи в Mini App → «Пополнить / API».")
     unlocked = await unlocked_levels(user, mode)
@@ -724,7 +724,7 @@ async def _run_session(rs: RunningSession, user: dict, level: config.Level, star
             t0 = time.time()
             signal = await _scan_with_progress(ui)
             if not signal.qualified:
-                # no valid setup: do not force a trade, give the Mint back
+                # no valid setup: do not force a trade, give the Orbis back
                 await db.add_mints(user_id, config.MINTS_PER_CYCLE, f"refund_nosetup:{rs.session_id}:{cycle}")
                 await ui.no_setup(signal, cycle)
                 rs.skipped += 1
@@ -805,10 +805,10 @@ async def _run_session(rs: RunningSession, user: dict, level: config.Level, star
 
     if not rs.cycles:
         if note == "no_mints":
-            await ui.failed("Нет Минтов — сделки на паузе.")
+            await ui.failed(config.NO_UNITS_TEXT)
         elif status == "finished" and rs.skipped:
             await ui.failed("За сессию не нашлось ни одного сетапа, прошедшего фильтры. Сделки не открывались, "
-                            "Минты возвращены. Это нормально: бот не торгует «через силу».")
+                            "Orbis возвращены. Это нормально: бот не торгует «через силу».")
         return
 
     level_passed = False
@@ -869,7 +869,7 @@ async def mirror_to_followers(leader_id: int, pair: str, side: str, level_id: in
         if not follower:
             continue
         if not await db.spend_mint(follower_id, config.MINTS_PER_CYCLE, f"copy:{leader_id}"):
-            await db.add_notification(follower_id, "⏸ Копитрейдинг на паузе: закончились Минты", "warning")
+            await db.add_notification(follower_id, "⏸ Копитрейдинг на паузе: закончились Orbis", "warning")
             continue
         lvl = min(level_id, await unlocked_levels(follower), int(follower["level"]))
         try:

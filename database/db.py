@@ -300,7 +300,7 @@ async def create_user(user_id: int, username: str | None, first_name: str | None
     if ref_by:
         await add_mints(ref_by, config.REFERRAL_JOIN_BONUS, f"referral_join:{user_id}")
         await add_notification(ref_by, f"🎁 По вашей ссылке присоединился новый пользователь: "
-                                       f"+{config.REFERRAL_JOIN_BONUS} Минтов", "bonus")
+                                       f"+{config.units(config.REFERRAL_JOIN_BONUS)}", "bonus")
     return await get_user(user_id), True  # type: ignore[return-value]
 
 
@@ -369,7 +369,7 @@ async def add_mints(user_id: int, delta: int, reason: str) -> int:
 
 
 async def spend_mint(user_id: int, amount: int = 1, reason: str = "cycle") -> bool:
-    """Atomically take Mints; False when the balance is insufficient."""
+    """Atomically take Orbis units (column `mints`); False when the balance is insufficient."""
     async with _lock:
         cur = await conn().execute("UPDATE users SET mints = mints - ? WHERE id = ? AND mints >= ?",
                                    (amount, user_id, amount))

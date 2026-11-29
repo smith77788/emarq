@@ -1,4 +1,4 @@
-"""Backtester for the MINT AUTOBOT strategy (the same rules as the live engine).
+"""Backtester for the BLACKBOX strategy (the same rules as the live engine).
 
 Execution model (deliberately conservative):
 * signal on a CLOSED 1h candle -> entry at the NEXT candle's open (+ slippage);
@@ -205,7 +205,7 @@ def walk_forward(df: pd.DataFrame, level: config.Level, folds: int) -> list[dict
 
 
 async def main() -> None:
-    ap = argparse.ArgumentParser(description="MINT AUTOBOT backtester")
+    ap = argparse.ArgumentParser(description="BLACKBOX backtester")
     ap.add_argument("--pair", default="BTC/USDT", choices=config.PAIRS)
     ap.add_argument("--days", type=int, default=365)
     ap.add_argument("--level", type=int, default=3, choices=[lv.id for lv in config.LEVELS])

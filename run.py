@@ -17,7 +17,7 @@ from services.market_data import market
 from webapp.api import app
 
 logging.basicConfig(level=config.LOG_LEVEL, format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
-log = logging.getLogger("mint")
+log = logging.getLogger("blackbox")
 
 
 async def main() -> None:
@@ -57,7 +57,7 @@ async def main() -> None:
         tasks.append(asyncio.create_task(
             dp.start_polling(bot, handle_signals=False, allowed_updates=dp.resolve_used_update_types()),
             name="bot"))
-    log.info("MINT AUTOBOT started: http://%s:%s  (Mini App URL: %s)", config.HOST, config.PORT, config.WEBAPP_URL)
+    log.info("BLACKBOX started: http://%s:%s  (Mini App URL: %s)", config.HOST, config.PORT, config.WEBAPP_URL)
 
     waiter = asyncio.create_task(stop.wait())
     done, _ = await asyncio.wait([waiter, *tasks], return_when=asyncio.FIRST_COMPLETED)

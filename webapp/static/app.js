@@ -1,4 +1,4 @@
-/* MINT AUTOBOT — Mini App main logic: API client, routing, tabs, sheets, trading, copytrading, support, onboarding. */
+/* BLACKBOX — Mini App main logic: API client, routing, tabs, sheets, trading, copytrading, support, onboarding. */
 (function () {
   "use strict";
 
@@ -279,7 +279,7 @@
   function renderOpenList() {
     const list = $("#historyList");
     if (!S.open.length) {
-      list.innerHTML = `<div class="empty"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="3"/><path d="M4 10h16"/></svg>У вас нет открытых позиций<button class="btn mint" id="toChart">Открыть график</button></div>`;
+      list.innerHTML = `<div class="empty"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="3"/><path d="M4 10h16"/></svg>У вас нет открытых позиций<button class="btn accent" id="toChart">Открыть график</button></div>`;
       $("#toChart").onclick = () => showTab("trade");
       return;
     }
@@ -357,7 +357,7 @@
     const id = btn.dataset.follow;
     const on = btn.dataset.on === "1";
     if (!on) {
-      const ok = await confirmBox("Новые сделки трейдера будут повторяться на вашем активном счёте с вашим уровнем риска. 1 Минт за сделку. Продолжить?");
+      const ok = await confirmBox("Новые сделки трейдера будут повторяться на вашем активном счёте с вашим уровнем риска. 1 Orbis за сделку. Каждая сделка попадёт в ваш журнал, прибыльная или нет. Продолжить?");
       if (!ok) return;
     }
     try {
@@ -369,7 +369,7 @@
 
   // ------------------------------------------------------------------ support
   const FAQ = [
-    ["Что такое Минты?", "1 Минт = 1 цикл автотрейда (скан рынка + сделка с TP/SL). Копирование одной сделки — тоже 1 Минт. Минты выдаются при регистрации, в Колесе Фортуны, за друзей, за новые уровни и продаются пакетами за Telegram Stars. Минты не являются деньгами и не выводятся."],
+    ["Что такое Orbis?", "Orbis — внутренняя единица BLACKBOX: 1 Orbis = 1 цикл автотрейда (скан рынка + сделка с TP/SL). Нет сетапа — Orbis возвращается. Копирование одной сделки — тоже 1 Orbis. Orbis выдаются при регистрации, в Колесе Фортуны, за друзей, за новые уровни и продаются пакетами за Telegram Stars. Orbis — не деньги и не криптовалюта: их нельзя вывести, продать или обменять."],
     ["Мои деньги в безопасности?", "Платформа некастодиальная: средства всегда на вашем счёте Bybit. API-ключи хранятся зашифрованными (Fernet/AES). Ключ с правом Withdraw платформа не примет."],
     ["Как подключить Bybit?", "Bybit → API → Создать ключ → Единый торговый аккаунт: чтение и запись + группа Wallet, БЕЗ вывода средств (Withdraw). Затем «Кошелёк и API» → вставьте ключ и секрет → «Проверить и сохранить»."],
     ["Как пополнить счёт?", "В «Кошелёк и API» выберите сеть USDT — платформа получит ваш личный адрес депозита на Bybit и покажет QR. Перевод по сети приходит в кошелёк Funding; после зачисления нажмите «Зачислить депозит (Funding → торговый счёт)» — средства перейдут в Unified Trading, откуда торгует бот. Нужна группа прав Wallet (без Withdraw)."],
@@ -391,7 +391,7 @@
   }
   function renderChat(msgs) {
     const chat = $("#supportChat");
-    const greeting = `<div class="msg support">👋 Здравствуйте! Опишите вопрос — оператор ответит здесь и в чате с ботом.<small>MINT AUTOBOT</small></div>`;
+    const greeting = `<div class="msg support">👋 Здравствуйте! Опишите вопрос — оператор ответит здесь и в чате с ботом.<small>BLACKBOX</small></div>`;
     chat.innerHTML = greeting + msgs.map((m) => `<div class="msg ${m.sender}">${m.category ? `<b>${esc(m.category)}</b>\n` : ""}${esc(m.text)}<small>${fmtDate(m.created_at)} ${fmtTime(m.created_at)}</small></div>`).join("");
     chat.scrollTop = chat.scrollHeight;
   }
@@ -469,9 +469,9 @@
           <div class="kv"><span>Стратегия</span><b>${lv.name} ${lv.emoji}</b></div>
           <div class="kv"><span>Риск / стоп / цель</span><b>${lv.risk_pct}% · 1,5 ATR · ≥2R</b></div>
           <div class="kv"><span>Фильтры</span><b>${sig.qualified ? "✅ сетап подтверждён" : sig.vol_blocked ? "⛔ экстремальная волатильность" : "⏸ сетапа нет"}</b></div>
-          <div class="kv"><span>Циклов</span><b>${lv.cycles} (1 Минт за цикл)</b></div>
-          <div class="kv"><span>Минтов</span><b>${u.mints} 🟢</b></div>
-          <button class="btn mint wide" id="startAuto" ${u.running ? "disabled" : ""}>🚀 ${u.running ? "Сессия идёт…" : "Запустить АВТОТРЕЙД " + u.mode.toUpperCase()}</button>
+          <div class="kv"><span>Циклов</span><b>${lv.cycles} (1 Orbis за цикл)</b></div>
+          <div class="kv"><span>Orbis</span><b>${u.mints} 🟠</b></div>
+          <button class="btn accent wide" id="startAuto" ${u.running ? "disabled" : ""}>🚀 ${u.running ? "Сессия идёт…" : "Запустить АВТОТРЕЙД " + u.mode.toUpperCase()}</button>
           <button class="btn ghost wide" data-open="levels">🏆 Сменить стратегию</button></div>`;
       $("#startAuto").onclick = startAutotrade;
     } catch (e) { $("#sheetBody").innerHTML = `<div class="warn">${esc(e.message)}</div>`; }
@@ -495,7 +495,7 @@
           <button class="btn ghost wide" data-delkey="${m}">Отключить ключ ${m.toUpperCase()}</button>` : "";
     };
     const html = `
-      <div class="mascot"><div class="mascot-face">🌿</div><div class="bubble"><b class="t">МИНТИ</b>Это пополнение и подключение биржи. Деньги зачисляются <b>на твой личный счёт Bybit</b> — вывод и контроль только у тебя.</div></div>
+      <div class="mascot"><div class="mascot-face">🧭</div><div class="bubble"><b class="t">ШТУРМАН</b>Это пополнение и подключение биржи. Деньги зачисляются <b>на твой личный счёт Bybit</b> — вывод и контроль только у тебя.</div></div>
       <div class="label">Режим счёта</div>
       <div class="opt-grid">${modeOpt("demo", "Demo", "$10,000")}${modeOpt("testnet", "Bybit Testnet", u.api.testnet ? "подключён" : "нужен ключ")}${modeOpt("mainnet", "Bybit Real", u.api.mainnet ? "подключён" : "нужен ключ")}</div>
       ${u.mode === "demo" ? `<button class="btn ghost wide" id="resetDemo">↺ Сбросить демо-баланс до $10,000</button>` : ""}
@@ -505,13 +505,13 @@
       <input class="input" id="apiKey" placeholder="API Key" autocomplete="off" spellcheck="false">
       <input class="input" id="apiSecret" placeholder="API Secret" type="password" autocomplete="off" spellcheck="false" style="margin-top:8px">
       <div class="warn">⚠️ Права ключа: <b>Единый торговый аккаунт — Чтение и запись</b> + группа <b>Wallet</b> (для адреса депозита и перевода Funding→Unified). Право <b>Withdraw (вывод)</b> отключено — ключ с выводом не принимается.</div>
-      <button class="btn mint wide" id="saveKeys">Проверить и сохранить</button>
+      <button class="btn accent wide" id="saveKeys">Проверить и сохранить</button>
       <div class="label">Пополнить счёт криптовалютой (Bybit)</div>
       <div class="opt-grid" id="nets">${S.cfg.networks.map((n, i) => `<button class="opt ${i === 0 ? "on" : ""}" data-net="${n.id}">${esc(n.label.replace("USDT ", ""))}</button>`).join("")}</div>
       <div id="depositBox"><p class="muted" style="font-size:13px">Подключите ключ Mainnet (или Testnet), затем нажмите «Получить адрес».</p></div>
       <button class="btn ghost wide" id="getAddr">🏦 Получить адрес депозита</button>
       <div id="fundingBox"></div>
-      <button class="btn mint wide" id="syncDeposit">💸 Зачислить депозит (Funding → торговый счёт)</button>
+      <button class="btn accent wide" id="syncDeposit">💸 Зачислить депозит (Funding → торговый счёт)</button>
       <button class="btn ghost wide" id="refreshBal">🔄 Обновить баланс с биржи</button>
       <p class="muted" style="font-size:12px;margin-top:8px">Пополнение по сети приходит в кошелёк <b>Funding</b> на Bybit. Кнопка выше переводит его в <b>Unified Trading</b>, откуда бот торгует.</p>`;
     openSheet("Кошелёк и API", "Demo · Bybit Testnet · Bybit Mainnet", html, (b) => {
@@ -617,7 +617,7 @@
     const u = S.user;
     const row = (m, title, sub) => `<div class="row-item" data-mode="${m}"><span class="ri-icon">${m === "demo" ? "🎮" : m === "testnet" ? "🧪" : "🏦"}</span><div><b>${title}</b><br><small class="muted">${sub}</small></div><span class="ri-val">${u.mode === m ? "●" : ""}</span></div>`;
     const rb = u.real_balance || {};
-    openSheet("Выбор счёта", "Переключатель Demo / Testnet / Mainnet", row("demo", "DEMO", money(u.demo_balance)) + row("testnet", "BYBIT TESTNET", u.api.testnet ? (rb.testnet || 0).toFixed(2) + " USDT" : "ключ не подключён") + row("mainnet", "BYBIT MAINNET", u.api.mainnet ? (rb.mainnet || 0).toFixed(2) + " USDT" : "ключ не подключён") + `<button class="btn mint wide" data-open="wallet">💰 Пополнить / API</button>`, (b) => {
+    openSheet("Выбор счёта", "Переключатель Demo / Testnet / Mainnet", row("demo", "DEMO", money(u.demo_balance)) + row("testnet", "BYBIT TESTNET", u.api.testnet ? (rb.testnet || 0).toFixed(2) + " USDT" : "ключ не подключён") + row("mainnet", "BYBIT MAINNET", u.api.mainnet ? (rb.mainnet || 0).toFixed(2) + " USDT" : "ключ не подключён") + `<button class="btn accent wide" data-open="wallet">💰 Пополнить / API</button>`, (b) => {
       b.querySelectorAll("[data-mode]").forEach((el) => (el.onclick = () => setMode(el.dataset.mode)));
     });
   }
@@ -711,7 +711,7 @@
       <div class="kv"><span>Демо баланс</span><b>${money(u.demo_balance)}</b></div>
       <div class="kv"><span>Bybit Testnet</span><b>${u.api.testnet ? (u.real_balance.testnet || 0).toFixed(2) + " USDT" : "—"}</b></div>
       <div class="kv"><span>Bybit Mainnet</span><b>${u.api.mainnet ? (u.real_balance.mainnet || 0).toFixed(2) + " USDT" : "—"}</b></div>
-      <div class="kv"><span>Доступно Минтов</span><b>${u.mints} 🟢</b></div>
+      <div class="kv"><span>Доступно Orbis</span><b>${u.mints} 🟠</b></div>
       <div class="kv"><span>Сделок · винрейт</span><b>${u.stats.trades} · ${u.stats.winrate}%</b></div>
       <div class="kv"><span>PnL (${u.mode})</span><b class="${u.stats.pnl >= 0 ? "up" : "down"}">${money(u.stats.pnl, true)}</b></div>
       <div class="kv"><span>Друзей приглашено</span><b>${u.referrals}</b></div>
@@ -719,10 +719,10 @@
       <input class="input" id="nick" maxlength="24" value="${esc(u.nickname || "")}" placeholder="${esc(u.first_name || "trader")}">
       <button class="btn ghost wide" id="saveNick">Сохранить ник</button>
       <div class="label">🎰 Колесо Фортуны</div>
-      <button class="btn mint wide" id="spin" ${wheelReady ? "" : "disabled"}>${wheelReady ? "Крутить колесо" : `Через ${h} ч ${m} мин`}</button>
+      <button class="btn accent wide" id="spin" ${wheelReady ? "" : "disabled"}>${wheelReady ? "Крутить колесо" : `Через ${h} ч ${m} мин`}</button>
       ${u.ref_link ? `<div class="label">🎁 Реферальная ссылка</div><div class="addr">${esc(u.ref_link)}</div><button class="btn ghost wide" id="copyRef">📋 Скопировать</button>` : ""}
       <button class="btn ghost wide" data-open="levels">🏆 Уровни и стратегии</button>`;
-    openSheet("Профиль", "Аккаунт, Минты и бонусы", html, () => {
+    openSheet("Профиль", "Аккаунт, Orbis и бонусы", html, () => {
       $("#saveNick").onclick = () => saveSettings({ nickname: $("#nick").value }).then(() => toast("Сохранено", "good"));
       $("#spin").onclick = wheelSheet;
       const cr = $("#copyRef");
@@ -732,10 +732,10 @@
   function wheelSheet() {
     const sectors = S.cfg.wheel;
     const n = sectors.length;
-    const colors = ["#1f6b4f", "#16533e"];
+    const colors = ["#5a2c0b", "#2a1a0e"];
     const grad = sectors.map((_, i) => `${colors[i % 2]} ${i * 360 / n}deg ${(i + 1) * 360 / n}deg`).join(",");
     const labels = sectors.map((s, i) => { const a = (i + .5) * 360 / n - 90; return `<span style="transform:rotate(${a}deg) translate(88px,-10px) rotate(90deg)">${s}</span>`; }).join("");
-    openSheet("Колесо Фортуны", "Бонусные Минты раз в 24 часа", `<div class="wheel-wrap"><div class="wheel-pin"></div><div class="wheel" id="wheel" style="background:conic-gradient(${grad})">${labels}</div></div><button class="btn mint wide" id="doSpin">🎰 Крутить!</button><p class="muted" id="wheelRes" style="text-align:center"></p>`, () => {
+    openSheet("Колесо Фортуны", "Бонусные Orbis раз в 24 часа", `<div class="wheel-wrap"><div class="wheel-pin"></div><div class="wheel" id="wheel" style="background:conic-gradient(${grad})">${labels}</div></div><button class="btn accent wide" id="doSpin">🎰 Крутить!</button><p class="muted" id="wheelRes" style="text-align:center"></p>`, () => {
       $("#doSpin").onclick = async (ev) => {
         ev.currentTarget.disabled = true;
         try {
@@ -743,7 +743,7 @@
           const target = 360 * 6 + (360 - (r.sector + .5) * 360 / n);
           $("#wheel").style.transform = `rotate(${target}deg)`;
           haptic("heavy");
-          setTimeout(() => { $("#wheelRes").innerHTML = `<b class="up" style="font-size:22px">+${r.prize} Минтов!</b><br>Теперь у вас ${r.mints} 🟢`; toast(`+${r.prize} Минтов`, "good"); refreshUser(); }, 4100);
+          setTimeout(() => { $("#wheelRes").innerHTML = `<b class="up" style="font-size:22px">+${r.prize} Orbis!</b><br>Теперь у вас ${r.mints} 🟠`; toast(`+${r.prize} Orbis`, "good"); refreshUser(); }, 4100);
         } catch (e) { toast(e.message, "err"); }
       };
     });
@@ -755,9 +755,9 @@
       return `<div class="level-card ${locked ? "locked" : ""} ${u.level === l.id ? "on" : ""}" data-level="${l.id}">
         <h4>${locked ? "🔒" : l.tier_emoji} ${l.id}. ${l.name} ${l.emoji}</h4>
         <p>Риск ${l.risk_pct}% депозита · цель от +${l.tp_pct}% (≥2R) · плечо до ${l.leverage}x · ${l.cycles} цикла</p>
-        <p>${l.tier} — Mainnet от $${l.min_deposit.toLocaleString("en-US")} · бонус +${l.tier_bonus} Минтов</p></div>`;
+        <p>${l.tier} — Mainnet от $${l.min_deposit.toLocaleString("en-US")} · бонус +${l.tier_bonus} Orbis</p></div>`;
     }).join("") + `<p class="muted" style="font-size:13px">${u.mode === "demo" ? "На DEMO уровни открываются по очереди после завершения автотрейд-сессии на предыдущем уровне." : u.mode === "mainnet" ? "На MAINNET уровни открываются по балансу вашего счёта Bybit." : "На TESTNET доступны все уровни."}</p>`;
-    openSheet("Уровни MINT", "5 риск-профилей автотрейдинга", html, (b) => {
+    openSheet("Уровни BLACKBOX", "5 риск-профилей автотрейдинга", html, (b) => {
       b.onclick = async (e) => {
         const it = e.target.closest("[data-level]");
         if (!it) return;
@@ -771,11 +771,11 @@
   }
   function withdrawSheet() {
     openSheet("Вывод средств", "Выполняется на бирже Bybit", `
-      <div class="mascot"><div class="mascot-face">🌿</div><div class="bubble"><b class="t">МИНТИ</b>Вывод выполняется <b>только на Bybit</b>. У платформы нет права Withdraw и нет доступа к вашим средствам.</div></div>
+      <div class="mascot"><div class="mascot-face">🧭</div><div class="bubble"><b class="t">ШТУРМАН</b>Вывод выполняется <b>только на Bybit</b>. У платформы нет права Withdraw и нет доступа к вашим средствам.</div></div>
       <div class="kv"><span>Шаг 1</span><b>Откройте Bybit → Активы</b></div>
       <div class="kv"><span>Шаг 2</span><b>Вывести → USDT → сеть</b></div>
       <div class="kv"><span>Шаг 3</span><b>Подтвердите 2FA на Bybit</b></div>
-      <button class="btn mint wide" id="goBybit">🌍 Открыть Bybit</button>`, () => {
+      <button class="btn accent wide" id="goBybit">🌍 Открыть Bybit</button>`, () => {
       $("#goBybit").onclick = () => { const url = "https://www.bybit.com/user/assets/withdraw"; tg && tg.openLink ? tg.openLink(url) : window.open(url, "_blank"); };
     });
   }
@@ -925,7 +925,7 @@
     }
     bind();
     if (window.LightweightCharts) {
-      S.chart = new window.MintChart($("#chart"), $("#rsiChart"));
+      S.chart = new window.PriceChart($("#chart"), $("#rsiChart"));
     } else {
       // graceful fallback: keep the app usable without the chart library
       $("#chart").innerHTML = '<div class="empty" style="height:100%">График недоступен: не загрузилась библиотека графиков</div>';

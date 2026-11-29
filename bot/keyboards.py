@@ -1,6 +1,8 @@
 """Inline, reply and WebApp keyboards."""
 from __future__ import annotations
 
+from urllib.parse import quote
+
 from aiogram.types import (
     CopyTextButton,
     InlineKeyboardButton,
@@ -46,7 +48,7 @@ def main_menu(mode: str) -> InlineKeyboardMarkup:
         [InlineKeyboardButton(text="🎰 Колесо Фортуны", callback_data="wheel")],
         [_webapp_btn("💰 Пополнить / API", "wallet", "deposit"),
          InlineKeyboardButton(text="🕹️ Мой аккаунт", callback_data="account")],
-        [InlineKeyboardButton(text="🟢 Минты", callback_data="mints"),
+        [InlineKeyboardButton(text=f"{config.UNIT_EMOJI} {config.UNIT_TITLE}", callback_data="mints"),
          InlineKeyboardButton(text="🏆 Уровни", callback_data="levels")],
         [InlineKeyboardButton(text="❓ FAQ", callback_data="faq")],
         [InlineKeyboardButton(text="🎁 Пригласить друзей", callback_data="invite")],
@@ -92,7 +94,7 @@ def after_session(mode: str, next_level: bool) -> InlineKeyboardMarkup:
 
 def no_mints() -> InlineKeyboardMarkup:
     return _rows(
-        [InlineKeyboardButton(text="🟢 Пополнить Минты", callback_data="mints:buy")],
+        [InlineKeyboardButton(text=f"{config.UNIT_EMOJI} Пополнить Orbis", callback_data="mints:buy")],
         [InlineKeyboardButton(text="🎰 Колесо Фортуны", callback_data="wheel")],
         [InlineKeyboardButton(text="🎁 Пригласить друзей", callback_data="invite")],
     )
@@ -162,7 +164,7 @@ def levels_kb(selected: int, unlocked: int) -> InlineKeyboardMarkup:
 
 def mints_kb() -> InlineKeyboardMarkup:
     return _rows(
-        [InlineKeyboardButton(text="🟢 Пополнить Минты", callback_data="mints:buy")],
+        [InlineKeyboardButton(text=f"{config.UNIT_EMOJI} Пополнить Orbis", callback_data="mints:buy")],
         [InlineKeyboardButton(text="🎰 Колесо Фортуны", callback_data="wheel")],
         [InlineKeyboardButton(text="🎁 Пригласить друзей", callback_data="invite")],
         [InlineKeyboardButton(text="◀️ Главное меню", callback_data="menu:main")],
@@ -173,7 +175,7 @@ def packages_kb() -> InlineKeyboardMarkup:
     rows = []
     for p in config.MINT_PACKAGES:
         bonus = f" +{p['bonus']} бонус" if p["bonus"] else ""
-        rows.append([InlineKeyboardButton(text=f"🟢 {p['mints']} Минтов{bonus} — {p['stars']} ⭐",
+        rows.append([InlineKeyboardButton(text=f"{config.UNIT_EMOJI} {config.units(p['mints'])}{bonus} — {p['stars']} ⭐",
                                           callback_data=f"buy:{p['id']}")])
     rows.append([InlineKeyboardButton(text="◀️ Назад", callback_data="mints")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
@@ -217,7 +219,7 @@ def withdraw_kb() -> InlineKeyboardMarkup:
 
 
 def invite_kb(link: str) -> InlineKeyboardMarkup:
-    share = f"https://t.me/share/url?url={link}&text=MINT%20AUTOBOT%20%E2%80%94%20%D0%B0%D0%B2%D1%82%D0%BE%D1%82%D1%80%D0%B5%D0%B9%D0%B4%20%D1%81%20%D1%80%D0%B8%D1%81%D0%BA-%D0%BC%D0%B5%D0%BD%D0%B5%D0%B4%D0%B6%D0%BC%D0%B5%D0%BD%D1%82%D0%BE%D0%BC"
+    share = f"https://t.me/share/url?url={link}&text=" + quote(f"{config.BRAND} — автотрейд, который записывает каждую сделку. Без обещаний прибыли.")
     return _rows(
         [InlineKeyboardButton(text="📤 Поделиться ссылкой", url=share)],
         [InlineKeyboardButton(text="📋 Скопировать ссылку", copy_text=CopyTextButton(text=link))],
