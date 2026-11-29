@@ -18,7 +18,35 @@ from services import autotrader
 from services.market_data import market
 from webapp.api import app
 
-logging.basicConfig(level=config.LOG_LEVEL, format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
+class _JsonFormatter(logging.Formatter):
+    """One JSON object per line (LOG_FORMAT=json) so Railway log search can filter by field."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        import json
+
+        out = {"ts": round(record.created, 3), "level": record.levelname, "logger": record.name,
+               "msg": record.getMessage()}
+        for key in ("user_id", "trade_id", "order_link_id", "mode", "pair"):
+            if hasattr(record, key):
+                out[key] = getattr(record, key)
+        if record.exc_info:
+            out["exc"] = self.formatException(record.exc_info)
+        return json.dumps(out, ensure_ascii=False, default=str)
+
+
+def _setup_logging() -> None:
+    handler = logging.StreamHandler()
+    if config.LOG_FORMAT == "json":
+        handler.setFormatter(_JsonFormatter())
+    else:
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)-7s %(name)s: %(message)s"))
+    logging.basicConfig(level=config.LOG_LEVEL, handlers=[handler], force=True)
+    # ccxt/aiohttp debug output can include signed request URLs and headers: never below WARNING
+    for noisy in ("ccxt", "aiohttp", "urllib3"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+
+
+_setup_logging()
 log = logging.getLogger("blackbox")
 
 
@@ -140,6 +168,21 @@ async def main() -> int:
                 except Exception:  # noqa: BLE001 - never let alerting break the caller
                     log.exception("admin alert to %s failed", admin_id)
         autotrader.on_alert = _admin_alert
+
+        async def _feed_alert(up: bool, detail: str) -> None:
+            if up:
+                await _admin_alert("Фид Bybit восстановлен: реальные сделки и сопровождение позиций снова работают.")
+            else:
+                await _admin_alert(f"Фид Bybit недоступен ({detail}). Новые реальные сделки отклоняются, "
+                                   "стопы и экспирации реальных позиций не двигаются до восстановления. "
+                                   "Позиции защищены биржевыми TP/SL. Проверьте /api/health и регион Railway.")
+        from services import market_data as _md
+        _md.on_feed_change = _feed_alert
+        _md.on_market_alert = _admin_alert
+
+    # Check config.PAIRS against Bybit once at startup and name any unknown symbol in the log
+    # (and to admins): one bad symbol must be visible, not silently degrade the feed.
+    _validate_pairs = asyncio.create_task(market.validate_pairs())  # noqa: F841 — keep ref
 
     autotrader.monitor.start()
     autotrader.copy_worker.start()
