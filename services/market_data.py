@@ -273,6 +273,7 @@ class MarketData:
         if self._public is not None:
             await self._public.close()
             self._public = None
+        await close_private_clients()
 
     def _should_try_live(self) -> bool:
         # After a failure, retry the live API at most once a minute.
@@ -419,7 +420,56 @@ market = MarketData()
 
 
 # ------------------------------------------------------------- private client
+# Bybit bans by IP and every user's traffic leaves from the same Railway IP. A fresh ccxt
+# client per call re-downloads the whole market list (several requests, megabytes of JSON)
+# on every load_markets() — the position monitor did that every 3 s per open real trade
+# (audit P1-21). Markets are now loaded once per mode and shared; private clients are pooled.
+MARKETS_TTL = 3600.0
+CLIENT_IDLE_TTL = 600.0
+CLIENT_POOL_MAX = 500
+
+
+class _MarketsCache:
+    def __init__(self) -> None:
+        self._data: dict[str, tuple[float, dict, dict | None]] = {}
+        self._locks: dict[str, asyncio.Lock] = {}
+
+    def get(self, mode: str) -> tuple[dict, dict | None] | None:
+        hit = self._data.get(mode)
+        return (hit[1], hit[2]) if hit else None
+
+    def fresh(self, mode: str) -> bool:
+        hit = self._data.get(mode)
+        return bool(hit) and time.time() - hit[0] < MARKETS_TTL
+
+    def put(self, mode: str, markets: dict, currencies: dict | None) -> None:
+        if markets:
+            self._data[mode] = (time.time(), markets, currencies)
+
+    async def ensure(self, mode: str, ex: ccxt.bybit) -> None:
+        """Give ``ex`` the shared market list, loading it through ``ex`` only when stale."""
+        if not self.fresh(mode):
+            lock = self._locks.setdefault(mode, asyncio.Lock())
+            async with lock:
+                if not self.fresh(mode):
+                    await ex.load_markets(reload=True)
+                    self.put(mode, ex.markets, getattr(ex, "currencies", None))
+                    ex._bb_markets_ts = self._data[mode][0] if mode in self._data else 0
+                    return
+        hit = self._data.get(mode)
+        if hit and getattr(ex, "_bb_markets_ts", None) != hit[0]:
+            ex.set_markets(hit[1], hit[2])
+            ex._bb_markets_ts = hit[0]
+
+    def clear(self) -> None:
+        self._data.clear()
+
+
+markets_cache = _MarketsCache()
+
+
 def private_client(mode: str, api_key: str, api_secret: str) -> ccxt.bybit:
+    """A NEW client the caller owns (and must close). Prefer _with_client, which pools."""
     ex = ccxt.bybit({
         "apiKey": api_key,
         "secret": api_secret,
@@ -428,14 +478,84 @@ def private_client(mode: str, api_key: str, api_secret: str) -> ccxt.bybit:
     })
     if mode == config.MODE_TESTNET:
         ex.set_sandbox_mode(True)
+    hit = markets_cache._data.get(mode)
+    if hit:
+        ex.set_markets(hit[1], hit[2])
+        ex._bb_markets_ts = hit[0]
     return ex
 
 
-async def _with_client(mode: str, keys: tuple[str, str], fn):
-    ex = private_client(mode, *keys)
+def _pool_key(mode: str, keys: tuple[str, str]) -> tuple[str, str, str]:
+    # the secret is part of the identity (a rotated secret must get a new client) but is
+    # only kept as a digest in the key
+    return mode, keys[0], hashlib.sha256(keys[1].encode()).hexdigest()
+
+
+class _ClientPool:
+    def __init__(self) -> None:
+        self._clients: dict[tuple[str, str, str], tuple[ccxt.bybit, float]] = {}
+
+    def get(self, mode: str, keys: tuple[str, str]) -> ccxt.bybit:
+        k = _pool_key(mode, keys)
+        hit = self._clients.get(k)
+        if hit:
+            self._clients[k] = (hit[0], time.time())
+            return hit[0]
+        self._evict()
+        ex = private_client(mode, *keys)
+        self._clients[k] = (ex, time.time())
+        return ex
+
+    def _evict(self) -> None:
+        now = time.time()
+        idle = [k for k, (_ex, ts) in self._clients.items() if now - ts > CLIENT_IDLE_TTL]
+        if len(self._clients) - len(idle) >= CLIENT_POOL_MAX:
+            idle += sorted((k for k in self._clients if k not in idle),
+                           key=lambda k: self._clients[k][1])[: len(self._clients) // 4 or 1]
+        for k in idle:
+            ex, _ = self._clients.pop(k)
+            _close_later(ex)
+
+    def drop(self, mode: str, keys: tuple[str, str]) -> None:
+        hit = self._clients.pop(_pool_key(mode, keys), None)
+        if hit:
+            _close_later(hit[0])
+
+    def __len__(self) -> int:
+        return len(self._clients)
+
+    async def close(self) -> None:
+        clients = [ex for ex, _ in self._clients.values()]
+        self._clients.clear()
+        await asyncio.gather(*(ex.close() for ex in clients), return_exceptions=True)
+
+
+_closing: set[asyncio.Task] = set()
+
+
+def _close_later(ex: ccxt.bybit) -> None:
     try:
+        task = asyncio.get_running_loop().create_task(ex.close())
+    except RuntimeError:
+        return
+    _closing.add(task)
+    task.add_done_callback(_closing.discard)
+
+
+client_pool = _ClientPool()
+
+
+async def close_private_clients() -> None:
+    await client_pool.close()
+
+
+async def _with_client(mode: str, keys: tuple[str, str], fn):
+    ex = client_pool.get(mode, keys)
+    try:
+        await markets_cache.ensure(mode, ex)
         return await fn(ex)
     except ccxt.AuthenticationError as exc:
+        client_pool.drop(mode, keys)  # revoked / rotated key: never reuse this client
         raise ExchangeError("Неверный API ключ или секрет (или ключ создан для другой сети).") from exc
     except ccxt.PermissionDenied as exc:
         raise ExchangeError("У ключа недостаточно прав (нужна торговля деривативами / Unified Trading).") from exc
@@ -445,8 +565,6 @@ async def _with_client(mode: str, keys: tuple[str, str], fn):
         raise ExchangeError("Bybit не отвечает. Проверьте соединение и попробуйте ещё раз.") from exc
     except ccxt.ExchangeError as exc:
         raise ExchangeError(f"Ошибка Bybit: {str(exc)[:180]}") from exc
-    finally:
-        await ex.close()
 
 
 def _usdt_from_balance(bal: dict) -> float:
