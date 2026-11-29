@@ -158,6 +158,7 @@ MAX_RISK_PCT = 1.0             # hard cap on risk per trade, % of deposit
 MAX_LEVERAGE = 5               # absolute leverage ceiling (default per level is 2-5x)
 MAX_OPEN_RISK_PCT = 5.0        # total risk of all open positions, % of deposit
 MAX_OPEN_POSITIONS = 5         # per user, across all sources
+RECONCILE_INTERVAL_S = _env_int("RECONCILE_INTERVAL_S", 60)  # pending-order + orphan-position sweep
 CORRELATION_LIMIT = 0.8        # same-direction positions on pairs correlated above this are refused
 MIN_ORDER_USD = 5.0            # minimal notional for any order
 MANUAL_MAX_STAKE_PCT = 20.0    # manual trade margin cap, % of balance

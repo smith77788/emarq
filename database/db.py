@@ -102,6 +102,7 @@ CREATE TABLE IF NOT EXISTS trades (
     leader_id    INTEGER,
     signal       TEXT,
     order_id     TEXT,
+    order_link_id TEXT,                              -- client order id for idempotent sends
     close_reason TEXT,
     init_sl      REAL,                              -- original stop (1R reference)
     risk_usd     REAL,                              -- money at risk at entry (1R in USD)
@@ -288,6 +289,9 @@ async def _add_missing_columns(c: aiosqlite.Connection) -> list[str]:
 MIGRATIONS: list[tuple[int, str, list[str]]] = [
     (1, "index for daily PnL / history queries", [
         "CREATE INDEX IF NOT EXISTS ix_trades_closed ON trades(user_id, mode, status, closed_at)",
+    ]),
+    (2, "lookup of real orders by client id (orderLinkId)", [
+        "CREATE INDEX IF NOT EXISTS ix_trades_link ON trades(order_link_id)",
     ]),
     # NB: a UNIQUE index on open real trades per pair was considered and rejected: it would make
     # the INSERT fail AFTER the exchange already filled the order, turning a duplicate into an
@@ -632,6 +636,39 @@ async def close_trade(trade_id: int, exit_price: float, pnl: float, pnl_pct: flo
         )
         await conn().commit()
         return cur.rowcount == 1
+
+
+async def promote_trade(trade_id: int, *, entry: float, qty: float, order_id: str | None) -> bool:
+    """Flip a freshly-sent order from 'pending' to 'open' with its real fill. Idempotent."""
+    async with _lock:
+        cur = await conn().execute(
+            "UPDATE trades SET status = 'open', entry = ?, qty = ?, order_id = ? "
+            "WHERE id = ? AND status = 'pending'",
+            (entry, qty, order_id, trade_id),
+        )
+        await conn().commit()
+        return cur.rowcount == 1
+
+
+async def fail_trade(trade_id: int, reason: str = "failed") -> None:
+    """Mark a pending order that never reached the exchange as failed (keeps the audit row)."""
+    async with _lock:
+        await conn().execute(
+            "UPDATE trades SET status = 'failed', close_reason = ?, closed_at = ? "
+            "WHERE id = ? AND status = 'pending'",
+            (reason, time.time(), trade_id),
+        )
+        await conn().commit()
+
+
+async def pending_trades(older_than: float = 0.0) -> list[dict]:
+    """Pending orders (optionally only those opened before `older_than` epoch seconds)."""
+    sql = "SELECT * FROM trades WHERE status = 'pending'"
+    params: list[Any] = []
+    if older_than:
+        sql += " AND opened_at <= ?"
+        params.append(older_than)
+    return await fetchall(sql + " ORDER BY id", params)
 
 
 async def update_trade(trade_id: int, **fields: Any) -> None:
