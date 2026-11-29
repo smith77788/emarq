@@ -9,6 +9,39 @@
   const TF_SEC = { "1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400 };
   const COIN = { BTC: ["₿", "#f7931a"], ETH: ["Ξ", "#627eea"], SOL: ["◎", "#9945ff"], TON: ["◆", "#0098ea"], XRP: ["✕", "#23292f"], DOGE: ["Ð", "#c2a633"], AVAX: ["A", "#e84142"], LINK: ["⬡", "#2a5ada"], ADA: ["₳", "#0033ad"], NEAR: ["N", "#00c08b"], SUI: ["S", "#4da2ff"], APT: ["A", "#2b2b2b"], ARB: ["A", "#28a0f0"], OP: ["O", "#ff0420"], DOT: ["●", "#e6007a"] };
 
+  // ------------------------------------------------------- icon set (monochrome contour, no emoji; DESIGN-SPEC 24-grid)
+  const ICON_PATHS = {
+    play: '<path d="M8 5v14l11-7z"/>',
+    trophy: '<path d="M7 4h10v4a5 5 0 0 1-10 0z"/><path d="M7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3"/><path d="M12 13v4M9 20h6M10 17h4"/>',
+    bank: '<path d="M4 10l8-5 8 5M5 10v8M19 10v8M9 10v8M15 10v8M3 20h18"/>',
+    deposit: '<circle cx="12" cy="12" r="8"/><path d="M12 8v6M9 11l3 3 3-3"/>',
+    withdraw: '<circle cx="12" cy="12" r="8"/><path d="M12 16V10M9 13l3-3 3 3"/>',
+    refresh: '<path d="M20 11a8 8 0 0 0-14-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4l2-2M20 20v-5h-5"/>',
+    copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/>',
+    wallet: '<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h13a2 2 0 0 1 0 4H3"/><circle cx="16.5" cy="12" r="1"/>',
+    bell: '<path d="M6 10a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6M10 20a2 2 0 0 0 4 0"/>',
+    sound: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9a4 4 0 0 1 0 6"/>',
+    bulb: '<path d="M9 18h6M10 21h4M8 11a4 4 0 1 1 8 0c0 2-2 3-2 5h-4c0-2-2-3-2-5z"/>',
+    ruler: '<rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 7v3M11 7v4M15 7v3M19 7v4"/>',
+    shield: '<path d="M12 3l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/>',
+    cap: '<path d="M2 9l10-4 10 4-10 4z"/><path d="M6 11v4c0 1.5 3 3 6 3s6-1.5 6-3v-4"/>',
+    gift: '<rect x="4" y="9" width="16" height="11" rx="2"/><path d="M4 13h16M12 9v11M9 9a2.5 2.5 0 1 1 3-3 2.5 2.5 0 1 1 3 3"/>',
+    wheel: '<circle cx="12" cy="12" r="8"/><path d="M12 4v16M4 12h16M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+    globe: '<circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.5 2.5 2.5 13 0 16M12 4c-2.5 2.5-2.5 13 0 16"/>',
+    check: '<path d="M5 12l4 4 10-10"/>',
+    warn: '<path d="M12 4l9 16H3zM12 10v4M12 17h.01"/>',
+    stop: '<circle cx="12" cy="12" r="8"/><rect x="9" y="9" width="6" height="6" rx="1"/>',
+    ban: '<circle cx="12" cy="12" r="8"/><path d="M6 6l12 12"/>',
+    pause: '<circle cx="12" cy="12" r="8"/><path d="M10 9v6M14 9v6"/>',
+    compass: '<circle cx="12" cy="12" r="8"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
+    lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+    chat: '<path d="M5 5h14v10H9l-4 4z"/>',
+    coin: '<circle cx="12" cy="12" r="8"/><path d="M12 8v8M9.5 9.5h4a1.5 1.5 0 0 1 0 3h-3a1.5 1.5 0 0 0 0 3h4"/>',
+    demo: '<rect x="4" y="6" width="16" height="12" rx="2"/><path d="M8 10v4M12 10v4M16 10v4"/>',
+    flask: '<path d="M9 3h6M10 3v6l-5 8a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-8V3"/><path d="M7.5 15h9"/>',
+  };
+  function ic(name) { return `<svg viewBox="0 0 24 24">${ICON_PATHS[name] || ""}</svg>`; }
+
   // ------------------------------------------------------------------ i18n
   const I18N = {
     en: {
@@ -159,7 +192,7 @@
   function renderLevelInfo() {
     if (!S.cfg || !S.user) return;
     const lv = currentLevel();
-    $("#levelInfo").textContent = `${lv.name} ${lv.emoji} · риск ${lv.risk_pct}% · стоп 1,5 ATR · ≤${lv.leverage}x`;
+    $("#levelInfo").textContent = `${lv.name} · риск ${lv.risk_pct}% · стоп 1,5 ATR · ≤${lv.leverage}x`;
     updatePotential();
   }
   function stakeValue() {
@@ -347,7 +380,7 @@
     const color = AV_COLORS[Math.abs(r.id) % AV_COLORS.length];
     const badge = r.badge === "AI" ? '<span class="lb ai">AI</span>' : r.badge === "Diamond" ? '<span class="lb diamond">Diamond</span>' : '<span class="lb">Pro</span>';
     const rank = r.rank ? `<span class="rank r${r.rank}">${r.rank}</span>` : '<span class="rank">•</span>';
-    const btn = r.is_me ? '<span class="muted">это вы</span>' : `<button class="copy-btn ${r.following ? "on" : ""}" data-follow="${r.id}" data-on="${r.following ? 1 : 0}">${r.following ? "Копирую ✓" : "Копировать"}</button>`;
+    const btn = r.is_me ? '<span class="muted">это вы</span>' : `<button class="copy-btn ${r.following ? "on" : ""}" data-follow="${r.id}" data-on="${r.following ? 1 : 0}">${r.following ? "Копирую" : "Копировать"}</button>`;
     return `<div class="leader">${rank}<div class="avatar" style="background:${color}">${initials}</div>
       <div><div class="nm"><span>${esc(r.name)}</span>${badge}</div>
       <div class="meta">Сделок <b>${r.trades}</b> · Винрейт <b>${r.winrate}%</b> · PnL <b class="${r.pnl >= 0 ? "up" : "down"}">${money(r.pnl, true)}</b><br>Макс. вин <b>${money(r.best)}</b> · Копируют <b>${r.followers}</b></div></div>${btn}</div>`;
@@ -483,13 +516,13 @@
           <div class="kv"><span>Сила сигнала</span><b>${sig.score}/100</b></div>
           <p class="muted" style="font-size:13px">${esc(sig.reason)}</p></div>
         <div class="card" style="margin-top:10px"><b>Автотрейд-сессия</b>
-          <div class="kv"><span>Стратегия</span><b>${lv.name} ${lv.emoji}</b></div>
+          <div class="kv"><span>Стратегия</span><b>${lv.name}</b></div>
           <div class="kv"><span>Риск / стоп / цель</span><b>${lv.risk_pct}% · 1,5 ATR · ≥2R</b></div>
-          <div class="kv"><span>Фильтры</span><b>${sig.qualified ? "✅ сетап подтверждён" : sig.vol_blocked ? "⛔ экстремальная волатильность" : "⏸ сетапа нет"}</b></div>
+          <div class="kv"><span>Фильтры</span><b>${sig.qualified ? "сетап подтверждён" : sig.vol_blocked ? "экстремальная волатильность" : "сетапа нет"}</b></div>
           <div class="kv"><span>Циклов</span><b>${lv.cycles} (1 Orbis за цикл)</b></div>
-          <div class="kv"><span>Orbis</span><b>${u.mints} 🟠</b></div>
-          <button class="btn accent wide" id="startAuto" ${u.running ? "disabled" : ""}>🚀 ${u.running ? "Сессия идёт…" : "Запустить АВТОТРЕЙД " + u.mode.toUpperCase()}</button>
-          <button class="btn ghost wide" data-open="levels">🏆 Сменить стратегию</button></div>`;
+          <div class="kv"><span>Orbis</span><b>${u.mints}</b></div>
+          <button class="btn accent wide" id="startAuto" ${u.running ? "disabled" : ""}>${ic('play')} ${u.running ? "Сессия идёт…" : "Запустить АВТОТРЕЙД " + u.mode.toUpperCase()}</button>
+          <button class="btn ghost wide" data-open="levels">${ic('trophy')} Сменить стратегию</button></div>`;
       $("#startAuto").onclick = startAutotrade;
     } catch (e) { $("#sheetBody").innerHTML = `<div class="warn">${esc(e.message)}</div>`; }
   }
@@ -508,11 +541,11 @@
     const modeOpt = (m, title, sub) => `<button class="opt ${u.mode === m ? "on" : ""}" data-mode="${m}">${title}<small>${sub}</small></button>`;
     const keyBlock = (m) => {
       const k = u.api[m];
-      return k ? `<div class="ok">✅ Ключ ${m.toUpperCase()} подключён: <b>${esc(k.key)}</b>${k.info && k.info.uid ? " · UID " + esc(k.info.uid) : ""}</div>
+      return k ? `<div class="ok">${ic('check')} Ключ ${m.toUpperCase()} подключён: <b>${esc(k.key)}</b>${k.info && k.info.uid ? " · UID " + esc(k.info.uid) : ""}</div>
           <button class="btn ghost wide" data-delkey="${m}">Отключить ключ ${m.toUpperCase()}</button>` : "";
     };
     const html = `
-      <div class="mascot"><div class="mascot-face">🧭</div><div class="bubble"><b class="t">ШТУРМАН</b>Это пополнение и подключение биржи. Деньги зачисляются <b>на твой личный счёт Bybit</b> — вывод и контроль только у тебя.</div></div>
+      <div class="mascot"><div class="mascot-face">${ic('compass')}</div><div class="bubble"><b class="t">ШТУРМАН</b>Это пополнение и подключение биржи. Деньги зачисляются <b>на твой личный счёт Bybit</b> — вывод и контроль только у тебя.</div></div>
       <div class="label">Режим счёта</div>
       <div class="opt-grid">${modeOpt("demo", "Demo", "$10,000")}${modeOpt("testnet", "Bybit Testnet", u.api.testnet ? "подключён" : "нужен ключ")}${modeOpt("mainnet", "Bybit Real", u.api.mainnet ? "подключён" : "нужен ключ")}</div>
       ${u.mode === "demo" ? `<button class="btn ghost wide" id="resetDemo">↺ Сбросить демо-баланс до $10,000</button>` : ""}
@@ -521,15 +554,15 @@
       <div id="keyState">${keyBlock("mainnet")}</div>
       <input class="input" id="apiKey" placeholder="API Key" autocomplete="off" spellcheck="false">
       <input class="input" id="apiSecret" placeholder="API Secret" type="password" autocomplete="off" spellcheck="false" style="margin-top:8px">
-      <div class="warn">⚠️ Права ключа: <b>Единый торговый аккаунт — Чтение и запись</b> + группа <b>Wallet</b> (для адреса депозита и перевода Funding→Unified). Право <b>Withdraw (вывод)</b> отключено — ключ с выводом не принимается.</div>
+      <div class="warn">${ic('warn')} Права ключа: <b>Единый торговый аккаунт — Чтение и запись</b> + группа <b>Wallet</b> (для адреса депозита и перевода Funding→Unified). Право <b>Withdraw (вывод)</b> отключено — ключ с выводом не принимается.</div>
       <button class="btn accent wide" id="saveKeys">Проверить и сохранить</button>
       <div class="label">Пополнить счёт криптовалютой (Bybit)</div>
       <div class="opt-grid" id="nets">${S.cfg.networks.map((n, i) => `<button class="opt ${i === 0 ? "on" : ""}" data-net="${n.id}">${esc(n.label.replace("USDT ", ""))}</button>`).join("")}</div>
       <div id="depositBox"><p class="muted" style="font-size:13px">Подключите ключ Mainnet (или Testnet), затем нажмите «Получить адрес».</p></div>
-      <button class="btn ghost wide" id="getAddr">🏦 Получить адрес депозита</button>
+      <button class="btn ghost wide" id="getAddr">${ic('bank')} Получить адрес депозита</button>
       <div id="fundingBox"></div>
-      <button class="btn accent wide" id="syncDeposit">💸 Зачислить депозит (Funding → торговый счёт)</button>
-      <button class="btn ghost wide" id="refreshBal">🔄 Обновить баланс с биржи</button>
+      <button class="btn accent wide" id="syncDeposit">${ic('deposit')} Зачислить депозит (Funding → торговый счёт)</button>
+      <button class="btn ghost wide" id="refreshBal">${ic('refresh')} Обновить баланс с биржи</button>
       <p class="muted" style="font-size:12px;margin-top:8px">Пополнение по сети приходит в кошелёк <b>Funding</b> на Bybit. Кнопка выше переводит его в <b>Unified Trading</b>, откуда бот торгует.</p>`;
     openSheet("Кошелёк и API", "Demo · Bybit Testnet · Bybit Mainnet", html, (b) => {
       let keyMode = "mainnet";
@@ -567,7 +600,7 @@
         try {
           const d = await api(`/api/deposit/funding?mode=${mode}`);
           box.innerHTML = d.funding >= 0.01
-            ? `<div class="ok">💰 На Funding найдено <b>${d.funding.toFixed(2)} USDT</b> — нажмите «Зачислить депозит», чтобы перевести на торговый счёт.</div>`
+            ? `<div class="ok">${ic('wallet')} На Funding найдено <b>${d.funding.toFixed(2)} USDT</b> — нажмите «Зачислить депозит», чтобы перевести на торговый счёт.</div>`
             : `<p class="muted" style="font-size:12.5px">На Funding сейчас пусто. На торговом счёте: <b>${Number(d.unified).toFixed(2)} USDT</b>.</p>`;
         } catch (_) { box.innerHTML = ""; }
       };
@@ -609,7 +642,7 @@
           const a = await api(`/api/deposit-address?network=${net}&mode=${mode}`);
           $("#depositBox").innerHTML = `<img class="qr" src="${a.qr}" alt="QR"><div class="addr" id="addrText">${esc(a.address)}</div>
             ${a.tag ? `<div class="kv"><span>Memo / Tag</span><b>${esc(a.tag)}</b></div>` : ""}
-            <button class="btn ghost wide" id="copyAddr">📋 Скопировать адрес</button>
+            <button class="btn ghost wide" id="copyAddr">${ic('copy')} Скопировать адрес</button>
             <div class="warn">Отправляйте только USDT в сети ${esc(a.label)}. Адрес принадлежит вашему счёту Bybit ${mode.toUpperCase()}.</div>`;
           $("#copyAddr").onclick = () => { navigator.clipboard && navigator.clipboard.writeText(a.address).then(() => toast("Адрес скопирован", "good")); };
         } catch (e) { $("#depositBox").innerHTML = `<div class="warn">${esc(e.message)}</div>`; }
@@ -632,9 +665,9 @@
   }
   function accountSwitcher() {
     const u = S.user;
-    const row = (m, title, sub) => `<div class="row-item" data-mode="${m}"><span class="ri-icon">${m === "demo" ? "🎮" : m === "testnet" ? "🧪" : "🏦"}</span><div><b>${title}</b><br><small class="muted">${sub}</small></div><span class="ri-val">${u.mode === m ? "●" : ""}</span></div>`;
+    const row = (m, title, sub) => `<div class="row-item" data-mode="${m}"><span class="ri-icon">${m === "demo" ? ic('demo') : m === "testnet" ? ic('flask') : ic('bank')}</span><div><b>${title}</b><br><small class="muted">${sub}</small></div><span class="ri-val">${u.mode === m ? "●" : ""}</span></div>`;
     const rb = u.real_balance || {};
-    openSheet("Выбор счёта", "Переключатель Demo / Testnet / Mainnet", row("demo", "DEMO", money(u.demo_balance)) + row("testnet", "BYBIT TESTNET", u.api.testnet ? (rb.testnet || 0).toFixed(2) + " USDT" : "ключ не подключён") + row("mainnet", "BYBIT MAINNET", u.api.mainnet ? (rb.mainnet || 0).toFixed(2) + " USDT" : "ключ не подключён") + `<button class="btn accent wide" data-open="wallet">💰 Пополнить / API</button>`, (b) => {
+    openSheet("Выбор счёта", "Переключатель Demo / Testnet / Mainnet", row("demo", "DEMO", money(u.demo_balance)) + row("testnet", "BYBIT TESTNET", u.api.testnet ? (rb.testnet || 0).toFixed(2) + " USDT" : "ключ не подключён") + row("mainnet", "BYBIT MAINNET", u.api.mainnet ? (rb.mainnet || 0).toFixed(2) + " USDT" : "ключ не подключён") + `<button class="btn accent wide" data-open="wallet">${ic('wallet')} Пополнить / API</button>`, (b) => {
       b.querySelectorAll("[data-mode]").forEach((el) => (el.onclick = () => setMode(el.dataset.mode)));
     });
   }
@@ -645,19 +678,19 @@
     const u = S.user;
     const s = u.settings || {};
     const html = `
-      <div class="label">Язык</div><div class="opt-grid">${[["ru", "🇷🇺 Русский"], ["en", "🇬🇧 English"]].map(([k, n]) => `<button class="opt ${u.lang === k ? "on" : ""}" data-set="lang" data-val="${k}">${n}</button>`).join("")}</div>
+      <div class="label">Язык</div><div class="opt-grid">${[["ru", "Русский"], ["en", "English"]].map(([k, n]) => `<button class="opt ${u.lang === k ? "on" : ""}" data-set="lang" data-val="${k}">${n}</button>`).join("")}</div>
       <div class="label">Часовой пояс</div><select class="input" id="tzSel">${TZ.map((z) => `<option ${u.timezone === z ? "selected" : ""}>${z}</option>`).join("")}</select>
       <div class="label">Тема</div><div class="opt-grid">${[["dark", "Тёмная"], ["oled", "Чёрная OLED"], ["light", "Светлая"]].map(([k, n]) => `<button class="opt ${u.theme === k ? "on" : ""}" data-set="theme" data-val="${k}">${n}</button>`).join("")}</div>
       <div class="label">Экспирация автотрейда</div><div class="opt-grid">${S.cfg.expirations.map((k) => `<button class="opt ${u.expiration === k ? "on" : ""}" data-set="expiration" data-val="${k}">${k}</button>`).join("")}</div>
       <div class="label">Помощники и уведомления</div>
-      <label class="switch-row row-item"><span>📣 Итог сделки (уведомления в боте)</span><input type="checkbox" data-flag="notifications" ${s.notifications !== false ? "checked" : ""}><i class="switch"></i></label>
-      <label class="switch-row row-item"><span>🔊 Звук уведомлений</span><input type="checkbox" data-flag="sound" ${s.sound !== false ? "checked" : ""}><i class="switch"></i></label>
-      <label class="switch-row row-item"><span>💡 Подсказки (помощники)</span><input type="checkbox" data-flag="assistants" ${s.assistants !== false ? "checked" : ""}><i class="switch"></i></label>
-      <div class="label">🛡 Защита депозита · ${u.mode.toUpperCase()}</div>
+      <label class="switch-row row-item"><span>${ic('bell')} Итог сделки (уведомления в боте)</span><input type="checkbox" data-flag="notifications" ${s.notifications !== false ? "checked" : ""}><i class="switch"></i></label>
+      <label class="switch-row row-item"><span>${ic('sound')} Звук уведомлений</span><input type="checkbox" data-flag="sound" ${s.sound !== false ? "checked" : ""}><i class="switch"></i></label>
+      <label class="switch-row row-item"><span>${ic('bulb')} Подсказки (помощники)</span><input type="checkbox" data-flag="assistants" ${s.assistants !== false ? "checked" : ""}><i class="switch"></i></label>
+      <div class="label">${ic('shield')} Защита депозита · ${u.mode.toUpperCase()}</div>
       ${riskBlock(u.risk)}
-      <label class="switch-row row-item"><span>📐 Пирамидинг (DEMO): добавлять к прибыльной позиции после безубытка<br><small class="muted">Общий риск не растёт. Мартингейл не используется никогда.</small></span><input type="checkbox" data-flag="pyramiding" ${s.pyramiding ? "checked" : ""}><i class="switch"></i></label>
+      <label class="switch-row row-item"><span>${ic('ruler')} Пирамидинг (DEMO): добавлять к прибыльной позиции после безубытка<br><small class="muted">Общий риск не растёт. Мартингейл не используется никогда.</small></span><input type="checkbox" data-flag="pyramiding" ${s.pyramiding ? "checked" : ""}><i class="switch"></i></label>
       ${u.risk && u.risk.killed ? '<button class="btn red wide" id="resetKill">Сбросить kill switch</button>' : ""}
-      <button class="btn ghost wide" id="replayTour">🎓 Показать обучение снова</button>`;
+      <button class="btn ghost wide" id="replayTour">${ic('cap')} Показать обучение снова</button>`;
     openSheet("Настройки", "Язык, часовой пояс, тема, помощники", html, (b) => {
       b.querySelectorAll("[data-set]").forEach((el) => (el.onclick = () => saveSettings({ [el.dataset.set]: el.dataset.val }).then(settingsSheet)));
       $("#tzSel").onchange = (e) => saveSettings({ timezone: e.target.value });
@@ -677,7 +710,7 @@
       <div class="kv"><span>Просадка от пика</span><b class="${r.drawdown >= 10 ? "down" : ""}">${r.drawdown.toFixed(1)}%</b></div>
       <div class="kv"><span>PnL за 24ч / дневной стоп</span><b>${money(r.daily_pnl, true)} / ${money(r.daily_limit)}</b></div>
       <div class="kv"><span>Множитель риска</span><b>${r.risk_mult === 1 ? "×1 (норма)" : "×0.5 (просадка ≥10%)"}</b></div>
-      <div class="kv"><span>Статус</span><b class="${r.killed || r.daily_stop ? "down" : "up"}">${r.killed ? "🛑 Kill switch" : r.daily_stop ? "⏸ Дневной стоп" : "✅ Торговля разрешена"}</b></div>
+      <div class="kv"><span>Статус</span><b class="${r.killed || r.daily_stop ? "down" : "up"}">${r.killed ? "Kill switch" : r.daily_stop ? "⏸ Дневной стоп" : "Торговля разрешена"}</b></div>
       <p class="muted" style="font-size:12.5px;margin:8px 0 0">Риск на сделку 0,5–1% · плечо ≤5x · стоп 1,5 ATR · тейк ≥2R · безубыток на +1R · общий риск ≤5% · дневной стоп −3% · риск ×0,5 при −10% · kill switch при −20% · без входов при экстремальной волатильности.</p></div>`;
   }
   async function fundingSheet() {
@@ -711,7 +744,7 @@
     try {
       const d = await api("/api/notifications");
       $("#sheetBody").innerHTML = d.items.length ? d.items.map((n) => `<div class="row-item" style="cursor:default"><div><div style="white-space:pre-line">${esc(n.text)}</div><small class="muted">${fmtDate(n.created_at)} ${fmtTime(n.created_at)}</small></div></div>`).join("")
-        : '<div class="empty">💬<br>Уведомления отсутствуют</div>';
+        : `<div class="empty">${ic('chat')}<br>Уведомления отсутствуют</div>`;
       await api("/api/notifications/read", { method: "POST" });
       S.user.unread = 0;
       renderHeader();
@@ -728,17 +761,17 @@
       <div class="kv"><span>Демо баланс</span><b>${money(u.demo_balance)}</b></div>
       <div class="kv"><span>Bybit Testnet</span><b>${u.api.testnet ? (u.real_balance.testnet || 0).toFixed(2) + " USDT" : "—"}</b></div>
       <div class="kv"><span>Bybit Mainnet</span><b>${u.api.mainnet ? (u.real_balance.mainnet || 0).toFixed(2) + " USDT" : "—"}</b></div>
-      <div class="kv"><span>Доступно Orbis</span><b>${u.mints} 🟠</b></div>
+      <div class="kv"><span>Доступно Orbis</span><b>${u.mints}</b></div>
       <div class="kv"><span>Сделок · винрейт</span><b>${u.stats.trades} · ${u.stats.winrate}%</b></div>
       <div class="kv"><span>PnL (${u.mode})</span><b class="${u.stats.pnl >= 0 ? "up" : "down"}">${money(u.stats.pnl, true)}</b></div>
       <div class="kv"><span>Друзей приглашено</span><b>${u.referrals}</b></div>
       <div class="label">Ник в рейтинге копитрейдинга</div>
       <input class="input" id="nick" maxlength="24" value="${esc(u.nickname || "")}" placeholder="${esc(u.first_name || "trader")}">
       <button class="btn ghost wide" id="saveNick">Сохранить ник</button>
-      <div class="label">🎰 Колесо Фортуны</div>
+      <div class="label">${ic('wheel')} Колесо Фортуны</div>
       <button class="btn accent wide" id="spin" ${wheelReady ? "" : "disabled"}>${wheelReady ? "Крутить колесо" : `Через ${h} ч ${m} мин`}</button>
-      ${u.ref_link ? `<div class="label">🎁 Реферальная ссылка</div><div class="addr">${esc(u.ref_link)}</div><button class="btn ghost wide" id="copyRef">📋 Скопировать</button>` : ""}
-      <button class="btn ghost wide" data-open="levels">🏆 Уровни и стратегии</button>`;
+      ${u.ref_link ? `<div class="label">${ic('gift')} Реферальная ссылка</div><div class="addr">${esc(u.ref_link)}</div><button class="btn ghost wide" id="copyRef">${ic('copy')} Скопировать</button>` : ""}
+      <button class="btn ghost wide" data-open="levels">${ic('trophy')} Уровни и стратегии</button>`;
     openSheet("Профиль", "Аккаунт, Orbis и бонусы", html, () => {
       $("#saveNick").onclick = () => saveSettings({ nickname: $("#nick").value }).then(() => toast("Сохранено", "good"));
       $("#spin").onclick = wheelSheet;
@@ -752,7 +785,7 @@
     const colors = ["#5a2c0b", "#2a1a0e"];
     const grad = sectors.map((_, i) => `${colors[i % 2]} ${i * 360 / n}deg ${(i + 1) * 360 / n}deg`).join(",");
     const labels = sectors.map((s, i) => { const a = (i + .5) * 360 / n - 90; return `<span style="transform:rotate(${a}deg) translate(88px,-10px) rotate(90deg)">${s}</span>`; }).join("");
-    openSheet("Колесо Фортуны", "Бонусные Orbis раз в 24 часа", `<div class="wheel-wrap"><div class="wheel-pin"></div><div class="wheel" id="wheel" style="background:conic-gradient(${grad})">${labels}</div></div><button class="btn accent wide" id="doSpin">🎰 Крутить!</button><p class="muted" id="wheelRes" style="text-align:center"></p>`, () => {
+    openSheet("Колесо Фортуны", "Бонусные Orbis раз в 24 часа", `<div class="wheel-wrap"><div class="wheel-pin"></div><div class="wheel" id="wheel" style="background:conic-gradient(${grad})">${labels}</div></div><button class="btn accent wide" id="doSpin">${ic('wheel')} Крутить!</button><p class="muted" id="wheelRes" style="text-align:center"></p>`, () => {
       $("#doSpin").onclick = async (ev) => {
         ev.currentTarget.disabled = true;
         try {
@@ -760,7 +793,7 @@
           const target = 360 * 6 + (360 - (r.sector + .5) * 360 / n);
           $("#wheel").style.transform = `rotate(${target}deg)`;
           haptic("heavy");
-          setTimeout(() => { $("#wheelRes").innerHTML = `<b class="up" style="font-size:22px">+${r.prize} Orbis!</b><br>Теперь у вас ${r.mints} 🟠`; toast(`+${r.prize} Orbis`, "good"); refreshUser(); }, 4100);
+          setTimeout(() => { $("#wheelRes").innerHTML = `<b class="up" style="font-size:22px">+${r.prize} Orbis!</b><br>Теперь у вас ${r.mints} Orbis`; toast(`+${r.prize} Orbis`, "good"); refreshUser(); }, 4100);
         } catch (e) { toast(e.message, "err"); }
       };
     });
@@ -770,7 +803,7 @@
     const html = S.cfg.levels.map((l) => {
       const locked = l.id > u.unlocked;
       return `<div class="level-card ${locked ? "locked" : ""} ${u.level === l.id ? "on" : ""}" data-level="${l.id}">
-        <h4>${locked ? "🔒" : l.tier_emoji} ${l.id}. ${l.name} ${l.emoji}</h4>
+        <h4>${locked ? ic('lock') : ""} ${l.id}. ${l.name}</h4>
         <p>Риск ${l.risk_pct}% депозита · цель от +${l.tp_pct}% (≥2R) · плечо до ${l.leverage}x · ${l.cycles} цикла</p>
         <p>${l.tier} — Mainnet от $${l.min_deposit.toLocaleString("en-US")} · бонус +${l.tier_bonus} Orbis</p></div>`;
     }).join("") + `<p class="muted" style="font-size:13px">${u.mode === "demo" ? "На DEMO уровни открываются по очереди после завершения автотрейд-сессии на предыдущем уровне." : u.mode === "mainnet" ? "На MAINNET уровни открываются по балансу вашего счёта Bybit." : "На TESTNET доступны все уровни."}</p>`;
@@ -788,11 +821,11 @@
   }
   function withdrawSheet() {
     openSheet("Вывод средств", "Выполняется на бирже Bybit", `
-      <div class="mascot"><div class="mascot-face">🧭</div><div class="bubble"><b class="t">ШТУРМАН</b>Вывод выполняется <b>только на Bybit</b>. У платформы нет права Withdraw и нет доступа к вашим средствам.</div></div>
+      <div class="mascot"><div class="mascot-face">${ic('compass')}</div><div class="bubble"><b class="t">ШТУРМАН</b>Вывод выполняется <b>только на Bybit</b>. У платформы нет права Withdraw и нет доступа к вашим средствам.</div></div>
       <div class="kv"><span>Шаг 1</span><b>Откройте Bybit → Активы</b></div>
       <div class="kv"><span>Шаг 2</span><b>Вывести → USDT → сеть</b></div>
       <div class="kv"><span>Шаг 3</span><b>Подтвердите 2FA на Bybit</b></div>
-      <button class="btn accent wide" id="goBybit">🌍 Открыть Bybit</button>`, () => {
+      <button class="btn accent wide" id="goBybit">${ic('globe')} Открыть Bybit</button>`, () => {
       $("#goBybit").onclick = () => { const url = "https://www.bybit.com/user/assets/withdraw"; tg && tg.openLink ? tg.openLink(url) : window.open(url, "_blank"); };
     });
   }
