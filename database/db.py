@@ -99,6 +99,7 @@ CREATE TABLE IF NOT EXISTS trades (
     leader_id    INTEGER,
     signal       TEXT,
     order_id     TEXT,
+    order_link_id TEXT,                              -- client order id for idempotent sends
     close_reason TEXT,
     init_sl      REAL,                              -- original stop (1R reference)
     risk_usd     REAL,                              -- money at risk at entry (1R in USD)
@@ -222,6 +223,7 @@ async def init_db() -> None:
     await _conn.execute("PRAGMA foreign_keys=ON")
     await _conn.executescript(SCHEMA)
     await _conn.commit()
+    await _migrate()
     fernet()  # fail fast on a bad key
     now = time.time()
     for uid, name, level in SYSTEM_STRATEGIES:
@@ -232,6 +234,20 @@ async def init_db() -> None:
         )
     await _conn.commit()
     log.info("Database ready at %s", config.DATABASE_PATH)
+
+
+async def _migrate() -> None:
+    """Idempotent, additive migrations for a DB created before a column existed.
+
+    CREATE TABLE IF NOT EXISTS never adds a column to an existing table, so new
+    columns are applied here. Safe to run on every start.
+    """
+    async with conn().execute("PRAGMA table_info(trades)") as cur:
+        cols = {r["name"] for r in await cur.fetchall()}
+    if "order_link_id" not in cols:
+        await conn().execute("ALTER TABLE trades ADD COLUMN order_link_id TEXT")
+    await conn().execute("CREATE INDEX IF NOT EXISTS ix_trades_link ON trades(order_link_id)")
+    await conn().commit()
 
 
 async def close_db() -> None:
@@ -441,6 +457,39 @@ async def close_trade(trade_id: int, exit_price: float, pnl: float, pnl_pct: flo
         )
         await conn().commit()
         return cur.rowcount == 1
+
+
+async def promote_trade(trade_id: int, *, entry: float, qty: float, order_id: str | None) -> bool:
+    """Flip a freshly-sent order from 'pending' to 'open' with its real fill. Idempotent."""
+    async with _lock:
+        cur = await conn().execute(
+            "UPDATE trades SET status = 'open', entry = ?, qty = ?, order_id = ? "
+            "WHERE id = ? AND status = 'pending'",
+            (entry, qty, order_id, trade_id),
+        )
+        await conn().commit()
+        return cur.rowcount == 1
+
+
+async def fail_trade(trade_id: int, reason: str = "failed") -> None:
+    """Mark a pending order that never reached the exchange as failed (keeps the audit row)."""
+    async with _lock:
+        await conn().execute(
+            "UPDATE trades SET status = 'failed', close_reason = ?, closed_at = ? "
+            "WHERE id = ? AND status = 'pending'",
+            (reason, time.time(), trade_id),
+        )
+        await conn().commit()
+
+
+async def pending_trades(older_than: float = 0.0) -> list[dict]:
+    """Pending orders (optionally only those opened before `older_than` epoch seconds)."""
+    sql = "SELECT * FROM trades WHERE status = 'pending'"
+    params: list[Any] = []
+    if older_than:
+        sql += " AND opened_at <= ?"
+        params.append(older_than)
+    return await fetchall(sql + " ORDER BY id", params)
 
 
 async def update_trade(trade_id: int, **fields: Any) -> None:

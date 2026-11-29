@@ -101,8 +101,21 @@ async def main() -> None:
     else:
         log.warning("BOT_TOKEN is empty: starting the web API only (DEV_MODE=%s).", config.DEV_MODE)
 
+    # operator alerts for execution anomalies (orphan positions, unreconciled orders)
+    if bot and config.ADMIN_IDS:
+        async def _admin_alert(msg: str) -> None:
+            for admin_id in config.ADMIN_IDS:
+                try:
+                    await bot.send_message(admin_id, f"⚠️ {msg}")
+                except Exception:  # noqa: BLE001 - never let alerting break the caller
+                    log.exception("admin alert to %s failed", admin_id)
+        autotrader.on_alert = _admin_alert
+
     autotrader.monitor.start()
     autotrader.copy_worker.start()
+    # P0-3: reconcile pending orders and orphan exchange positions once at startup
+    # (a deploy/crash between order ack and DB write would otherwise leave an untracked position)
+    _startup_reconcile = asyncio.create_task(autotrader.reconcile_positions())  # noqa: F841 — keep ref
 
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()

@@ -537,8 +537,12 @@ def _round_qty(ex: ccxt.bybit, symbol: str, qty: float) -> float:
 
 
 async def open_position(mode: str, keys: tuple[str, str], pair: str, side: str, qty_usd: float,
-                        leverage: int, tp: float, sl: float) -> dict:
-    """Market order on the linear perpetual with exchange-side TP/SL."""
+                        leverage: int, tp: float, sl: float, link: str | None = None) -> dict:
+    """Market order on the linear perpetual with exchange-side TP/SL.
+
+    `link` is a client order id (Bybit `orderLinkId`). It makes the send idempotent:
+    if the response is lost to a timeout, the caller can look the order up by `link`.
+    """
     symbol = to_swap(pair)
 
     async def run(ex: ccxt.bybit) -> dict:
@@ -559,13 +563,65 @@ async def open_position(mode: str, keys: tuple[str, str], pair: str, side: str, 
         min_qty = (market_info.get("limits", {}).get("amount", {}) or {}).get("min") or 0
         if qty <= 0 or qty < min_qty:
             raise ExchangeError(f"Сумма слишком мала для {pair} (мин. объём {min_qty}).")
-        order = await ex.create_order(symbol, "market", side, qty, None, {
+        params = {
             "takeProfit": {"triggerPrice": float(ex.price_to_precision(symbol, tp))},
             "stopLoss": {"triggerPrice": float(ex.price_to_precision(symbol, sl))},
             "positionIdx": 0,
-        })
+        }
+        if link:
+            params["orderLinkId"] = link
+        order = await ex.create_order(symbol, "market", side, qty, None, params)
         avg = order.get("average") or price
         return {"order_id": order.get("id"), "qty": qty, "entry": float(avg)}
+    return await _with_client(mode, keys, run)
+
+
+# Bybit orderStatus values that mean the order reached the book (a position exists or will).
+_LIVE_ORDER_STATES = {"New", "PartiallyFilled", "Filled", "Untriggered", "Triggered"}
+_DEAD_ORDER_STATES = {"Cancelled", "Rejected", "Deactivated"}
+
+
+async def order_by_link(mode: str, keys: tuple[str, str], pair: str, link: str) -> dict | None:
+    """Look an order up by its client id (orderLinkId) across live + history.
+
+    Returns {"live": bool, "order_id", "entry", "qty", "status"} or None if the
+    exchange has never seen it (so it was never placed).
+    """
+    symbol = to_swap(pair)
+
+    async def run(ex):
+        await ex.load_markets()
+        mid = ex.market_id(symbol)
+        for endpoint in (ex.privateGetV5OrderRealtime, ex.privateGetV5OrderHistory):
+            try:
+                resp = await endpoint({"category": "linear", "symbol": mid, "orderLinkId": link})
+            except Exception as exc:  # noqa: BLE001 - try the next endpoint
+                log.warning("order_by_link %s lookup failed: %s", link, exc)
+                continue
+            items = (resp.get("result", {}) or {}).get("list", []) or []
+            if items:
+                it = items[0]
+                status = it.get("orderStatus")
+                return {
+                    "status": status,
+                    "live": status in _LIVE_ORDER_STATES,
+                    "order_id": it.get("orderId"),
+                    "entry": float(it.get("avgPrice") or 0) or None,
+                    "qty": float(it.get("cumExecQty") or 0) or None,
+                }
+        return None
+    return await _with_client(mode, keys, run)
+
+
+async def open_position_pairs(mode: str, keys: tuple[str, str]) -> set[str]:
+    """All pairs ('BTC/USDT') with a non-zero position on this account (for orphan reconcile)."""
+    async def run(ex):
+        positions = await ex.fetch_positions()
+        out = set()
+        for p in positions:
+            if abs(float(p.get("contracts") or 0)) > 0:
+                out.add(to_pair(p.get("symbol") or ""))
+        return out
     return await _with_client(mode, keys, run)
 
 
