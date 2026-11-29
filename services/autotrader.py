@@ -19,6 +19,7 @@ import asyncio
 import logging
 import random
 import time
+import uuid
 from dataclasses import dataclass, field
 from typing import Awaitable, Callable, Protocol
 
@@ -38,6 +39,25 @@ on_trade_closed: TradeHook | None = None
 on_trade_opened: TradeHook | None = None
 on_balance_changed: UserHook | None = None
 on_risk_alert: Callable[[int, str, float], Awaitable[None]] | None = None
+# Operator alert for execution anomalies (orphan positions, unreconciled pending orders).
+on_alert: Callable[[str], Awaitable[None]] | None = None
+
+
+def _order_link_id(user_id: int) -> str:
+    """A client order id (Bybit orderLinkId) that is unique and idempotent per send.
+
+    Bybit caps orderLinkId at 36 chars; `bb-<uid>-<10 hex>` stays well under it.
+    """
+    return f"bb-{user_id}-{uuid.uuid4().hex[:10]}"
+
+
+async def _alert(msg: str) -> None:
+    log.error("ALERT: %s", msg)
+    if on_alert:
+        try:
+            await on_alert(msg)
+        except Exception:  # noqa: BLE001 - alerting must never break execution
+            log.exception("alert hook failed")
 
 # Extension points for optional add-on packages (e.g. features/). Each pre-order hook gets
 # (state, order) dicts and may return {"action": "allow" | "reduce" | "halt", "factor": 0.5,
@@ -340,6 +360,12 @@ async def open_trade(user_id: int, *, pair: str, side: str, level_id: int, expir
         elif signal and signal.vol_blocked:
             raise TradeError("Волатильность экстремальная — новые входы запрещены.")
 
+        common = dict(
+            user_id=user_id, mode=mode, pair=pair, side=side, source=source,
+            session_id=session_id, cycle=cycle, leader_id=leader_id,
+            signal=signal.code() if signal else None,
+            opened_at=time.time(), expires_at=time.time() + exp_s,
+        )
         if mode == config.MODE_DEMO:
             equity = await get_balance(user, mode)
             free = equity - await locked_margin(user_id, mode)
@@ -352,7 +378,11 @@ async def open_trade(user_id: int, *, pair: str, side: str, level_id: int, expir
                 raise TradeError("Недостаточно свободного демо-баланса")
             await guard(user, mode, plan, equity)
             plan = await _run_pre_order_hooks(user, mode, plan, equity, source)
-            order_id = None
+            trade_id = await db.create_trade(
+                **common, status="open", stake=round(plan.margin, 4), qty=plan.qty,
+                leverage=plan.leverage, entry=plan.entry, tp=plan.tp, sl=plan.sl,
+                order_id=None, init_sl=plan.sl, risk_usd=round(plan.risk_usd, 4),
+            )
         else:
             if mode == config.MODE_MAINNET and market.source != "bybit":
                 raise TradeError("Нет живых котировок Bybit — реальные сделки приостановлены")
@@ -367,24 +397,41 @@ async def open_trade(user_id: int, *, pair: str, side: str, level_id: int, expir
             plan = make_plan(pair, side, price, balance, level, stake, atr, rs["risk_mult"])
             await guard(user, mode, plan, balance)
             plan = await _run_pre_order_hooks(user, mode, plan, balance, source)
+            # P0-3: record the trade as `pending` with a client order id BEFORE sending, so a
+            # timeout or crash after the exchange accepts the order never leaves an orphan.
+            link = _order_link_id(user_id)
+            trade_id = await db.create_trade(
+                **common, status="pending", order_link_id=link, stake=round(plan.margin, 4),
+                qty=plan.qty, leverage=plan.leverage, entry=plan.entry, tp=plan.tp, sl=plan.sl,
+                order_id=None, init_sl=plan.sl, risk_usd=round(plan.risk_usd, 4),
+            )
             try:
-                res = await md.open_position(mode, keys, pair, side, plan.notional, plan.leverage, plan.tp, plan.sl)
+                res = await md.open_position(mode, keys, pair, side, plan.notional,
+                                             plan.leverage, plan.tp, plan.sl, link=link)
+                entry, qty, order_id = res["entry"], res["qty"], res["order_id"]
             except ExchangeError as exc:
-                raise TradeError(str(exc)) from exc
-            plan.entry, plan.qty, order_id = res["entry"], res["qty"], res["order_id"]
+                # The send failed, but the exchange may already hold the order. Look it up by
+                # link id: if it is live, adopt it; only if it was never placed do we fail.
+                info = None
+                try:
+                    info = await md.order_by_link(mode, keys, pair, link)
+                except Exception:  # noqa: BLE001
+                    log.exception("order_by_link reconcile failed for trade %s", trade_id)
+                if info and info["live"]:
+                    entry = info["entry"] or plan.entry
+                    qty = info["qty"] or plan.qty
+                    order_id = info["order_id"]
+                    await _alert(f"Ордер {link} (сделка {trade_id}, {pair} {mode}) принят биржей, "
+                                 f"но ответ потерян — взят под управление по orderLinkId.")
+                else:
+                    await db.fail_trade(trade_id, "send_failed")
+                    raise TradeError(str(exc)) from exc
+            await db.promote_trade(trade_id, entry=entry, qty=qty, order_id=order_id)
             # re-anchor TP/SL bookkeeping to the actual fill
-            plan = Plan(pair, side, plan.entry, plan.tp, plan.sl, plan.qty * plan.entry,
-                        plan.qty * plan.entry / plan.leverage, plan.qty, plan.leverage,
-                        plan.qty * abs(plan.entry - plan.sl))
+            plan = Plan(pair, side, entry, plan.tp, plan.sl, qty * entry,
+                        qty * entry / plan.leverage, qty, plan.leverage,
+                        qty * abs(entry - plan.sl))
 
-        trade_id = await db.create_trade(
-            user_id=user_id, mode=mode, pair=pair, side=side, stake=round(plan.margin, 4), qty=plan.qty,
-            leverage=plan.leverage, entry=plan.entry, tp=plan.tp, sl=plan.sl, source=source,
-            session_id=session_id, cycle=cycle, leader_id=leader_id,
-            signal=signal.code() if signal else None, order_id=order_id, init_sl=plan.sl,
-            risk_usd=round(plan.risk_usd, 4),
-            opened_at=time.time(), expires_at=time.time() + exp_s,
-        )
         _trade_events[trade_id] = asyncio.Event()
         trade = await db.get_trade(trade_id)
         if on_trade_opened and trade:
@@ -482,6 +529,7 @@ class PositionMonitor:
     def __init__(self) -> None:
         self._task: asyncio.Task | None = None
         self._last_real_check = 0.0
+        self._last_reconcile = 0.0
 
     def start(self) -> None:
         if not self._task:
@@ -507,10 +555,15 @@ class PositionMonitor:
             await asyncio.sleep(1.0)
 
     async def tick(self) -> None:
+        now = time.time()
+        # periodic reconciliation (pending orders + orphan exchange positions) — runs even with
+        # no tracked trades, since an orphan is precisely a position missing from the DB.
+        if now - self._last_reconcile >= config.RECONCILE_INTERVAL_S:
+            self._last_reconcile = now
+            await reconcile_positions()
         trades = await db.open_trades()
         if not trades:
             return
-        now = time.time()
         demo = [t for t in trades if t["mode"] == config.MODE_DEMO]
         if demo:
             tickers = await market.tickers()
@@ -605,6 +658,61 @@ class PositionMonitor:
                 await finalize_trade(t, price, "expiry")
         except ExchangeError as exc:
             log.warning("real position check %s failed: %s", t["id"], exc)
+
+
+async def reconcile_pending() -> None:
+    """Resolve pending orders from a crash/timeout: adopt if live on Bybit, else mark failed."""
+    stale = await db.pending_trades(older_than=time.time() - 5)  # let an in-flight send settle
+    for t in stale:
+        link = t.get("order_link_id")
+        keys = await keys_for(t["user_id"], t["mode"])
+        if not keys or not link:
+            await db.fail_trade(t["id"], "no_keys" if not keys else "no_link")
+            continue
+        try:
+            info = await md.order_by_link(t["mode"], keys, t["pair"], link)
+        except Exception:  # noqa: BLE001
+            log.exception("reconcile_pending lookup failed for trade %s", t["id"])
+            continue
+        if info and info["live"]:
+            await db.promote_trade(t["id"], entry=info["entry"] or t["entry"],
+                                   qty=info["qty"] or t["qty"], order_id=info["order_id"])
+            await _alert(f"Сделка {t['id']} ({t['pair']} {t['mode']}) восстановлена из pending "
+                         f"по orderLinkId {link}.")
+        else:
+            await db.fail_trade(t["id"], "not_on_exchange")
+
+
+async def reconcile_orphans() -> None:
+    """Alert on real positions open on Bybit that the bot does not track in the DB."""
+    tracked: dict[tuple[int, str], set[str]] = {}
+    for t in (await db.open_trades()) + (await db.pending_trades()):
+        if t["mode"] != config.MODE_DEMO:
+            tracked.setdefault((t["user_id"], t["mode"]), set()).add(t["pair"])
+    # only accounts that currently have tracked trades are checked (keeps API calls bounded)
+    for (uid, mode), pairs in tracked.items():
+        if mode == config.MODE_MAINNET and market.source != "bybit":
+            continue
+        keys = await keys_for(uid, mode)
+        if not keys:
+            continue
+        try:
+            on_exchange = await md.open_position_pairs(mode, keys)
+        except ExchangeError as exc:
+            log.warning("reconcile_orphans fetch failed for user %s/%s: %s", uid, mode, exc)
+            continue
+        for pair in on_exchange - pairs:
+            await _alert(f"Неизвестная позиция на бирже: {pair} ({mode}, пользователь {uid}) — "
+                         f"нет открытой сделки в базе. Требуется проверка оператором.")
+
+
+async def reconcile_positions() -> None:
+    """One reconciliation pass: resolve pending orders, then flag orphan exchange positions."""
+    try:
+        await reconcile_pending()
+        await reconcile_orphans()
+    except Exception:  # noqa: BLE001 - reconciliation must never crash the caller
+        log.exception("position reconciliation failed")
 
 
 monitor = PositionMonitor()
