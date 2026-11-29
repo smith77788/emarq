@@ -21,11 +21,14 @@ import random
 import time
 import uuid
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Awaitable, Callable, Protocol
 
 import config
 from database import db
+from services import invariants as inv
 from services import market_data as md
+from services import money
 from services.market_data import ExchangeError, Signal, market
 from services.tasks import spawn
 
@@ -247,10 +250,43 @@ def make_plan(pair: str, side: str, price: float, balance: float, level: config.
     return Plan(pair, side, price, tp, sl, notional, margin, notional / price, lev, notional * sl_d)
 
 
-def pnl_of(side: str, entry: float, exit_price: float, qty: float) -> float:
-    gross = (exit_price - entry) * qty * (1 if side == "buy" else -1)
-    fees = (entry + exit_price) * qty * TAKER_FEE
-    return gross - fees
+def pnl_of(side: str, entry: money.Num, exit_price: money.Num, qty: money.Num) -> float:
+    """Net PnL after round-trip taker fees, computed exactly in Decimal (float only for display callers).
+
+    The settlement path (finalize_trade) uses money.net_pnl directly and quantizes once.
+    """
+    return float(money.net_pnl(side, entry, exit_price, qty, TAKER_FEE))
+
+
+_SLIP = Decimal(config.SLIPPAGE_BPS) / 10000
+
+
+def demo_stop_fill(side: str, sl: money.Num, last: money.Num) -> Decimal:
+    """DEMO stop-market fill: the worse of the stop and the observed price, minus slippage.
+
+    A ticker that gaps through the stop must not be filled at the stop (that overstated demo
+    results). Bybit's stop is a market order once triggered, so it pays slippage too.
+    """
+    s, x = money.D(sl), money.D(last)
+    return min(s, x) * (1 - _SLIP) if side == "buy" else max(s, x) * (1 + _SLIP)
+
+
+def demo_market_exit(side: str, last: money.Num) -> Decimal:
+    """DEMO market close (expiry / manual): the observed price minus slippage."""
+    x = money.D(last)
+    return x * (1 - _SLIP) if side == "buy" else x * (1 + _SLIP)
+
+
+def exit_reason(trade: dict, exit_price: money.Num) -> str:
+    """Classify an exchange-side close by which trigger the exit is nearest to.
+
+    The old rule ("pnl >= 0 -> tp") labelled every breakeven stop-out a take-profit.
+    """
+    tp, sl = trade.get("tp"), trade.get("sl")
+    if not tp or not sl:
+        return "exchange"
+    x = money.D(exit_price)
+    return "tp" if abs(x - money.D(tp)) <= abs(x - money.D(sl)) else "sl"
 
 
 def trade_risk(t: dict) -> float:
@@ -400,6 +436,7 @@ async def open_trade(user_id: int, *, pair: str, side: str, level_id: int, expir
                 raise TradeError("Недостаточно свободного демо-баланса")
             await guard(user, mode, plan, equity)
             plan = await _run_pre_order_hooks(user, mode, plan, equity, source)
+            _gate_plan(plan, equity, level, rs["risk_mult"])
             trade_id = await db.create_trade(
                 **common, status="open", stake=round(plan.margin, 4), qty=plan.qty,
                 leverage=plan.leverage, entry=plan.entry, tp=plan.tp, sl=plan.sl,
@@ -420,6 +457,7 @@ async def open_trade(user_id: int, *, pair: str, side: str, level_id: int, expir
             plan = make_plan(pair, side, price, balance, level, stake, atr, rs["risk_mult"])
             await guard(user, mode, plan, balance)
             plan = await _run_pre_order_hooks(user, mode, plan, balance, source)
+            _gate_plan(plan, balance, level, rs["risk_mult"])
             # P0-3: record the trade as `pending` with a client order id BEFORE sending, so a
             # timeout or crash after the exchange accepts the order never leaves an orphan.
             link = _order_link_id(user_id)
@@ -450,10 +488,9 @@ async def open_trade(user_id: int, *, pair: str, side: str, level_id: int, expir
                     await db.fail_trade(trade_id, "send_failed")
                     raise TradeError(str(exc)) from exc
             await db.promote_trade(trade_id, entry=entry, qty=qty, order_id=order_id)
-            # re-anchor TP/SL bookkeeping to the actual fill
-            plan = Plan(pair, side, entry, plan.tp, plan.sl, qty * entry,
-                        qty * entry / plan.leverage, qty, plan.leverage,
-                        qty * abs(entry - plan.sl))
+            # re-anchor 1R to the actual fill, so r_multiple and open-risk use real money at risk
+            await db.update_trade(trade_id, risk_usd=money.usd(abs(money.D(entry) - money.D(plan.sl))
+                                                               * money.D(qty)))
 
         _trade_events[trade_id] = asyncio.Event()
         trade = await db.get_trade(trade_id)
@@ -463,6 +500,16 @@ async def open_trade(user_id: int, *, pair: str, side: str, level_id: int, expir
         if source != "copy" and user["public_profile"]:
             spawn(_safe(mirror_to_followers(user_id, pair, side, level.id, signal)))
         return trade  # type: ignore[return-value]
+
+
+def _gate_plan(plan: Plan, balance: money.Num, level: config.Level, risk_mult: float) -> None:
+    """Executable barrier: refuse any order whose plan violates a financial invariant."""
+    problems = inv.check_plan(plan.side, plan.entry, plan.tp, plan.sl, plan.qty, plan.notional, plan.margin,
+                              plan.leverage, plan.risk_usd, balance,
+                              min(level.risk_pct, config.MAX_RISK_PCT) * risk_mult)
+    if problems:
+        log.error("plan invariant violated for %s %s: %s", plan.pair, plan.side, problems)
+        raise TradeError("Сделка отклонена проверкой финансовых инвариантов: " + "; ".join(problems))
 
 
 async def _testnet_price(keys, pair: str) -> float:
@@ -482,14 +529,23 @@ async def _safe(coro) -> None:
         log.exception("background hook failed")
 
 
-async def finalize_trade(trade: dict, exit_price: float, reason: str, pnl: float | None = None) -> dict | None:
+async def finalize_trade(trade: dict, exit_price: money.Num, reason: str,
+                         pnl: money.Num | None = None) -> dict | None:
+    exit_d = money.D(exit_price)
     if pnl is None:
-        pnl = pnl_of(trade["side"], trade["entry"], exit_price, trade["qty"])
-    pnl_pct = pnl / trade["stake"] * 100 if trade["stake"] else 0.0
-    if not await db.close_trade(trade["id"], exit_price, round(pnl, 4), round(pnl_pct, 2), reason):
+        pnl = money.net_pnl(trade["side"], trade["entry"], exit_d, trade["qty"], TAKER_FEE)
+    pnl = money.q_usd(pnl)  # ONE quantized value: stored on the trade AND applied to the balance
+    if trade["mode"] == config.MODE_DEMO and trade.get("stake"):
+        # isolated margin: a gap through the stop can liquidate the margin, never more
+        floor = -money.q_usd(trade["stake"])
+        if pnl < floor:
+            pnl, reason = floor, "liquidation"
+    pnl_pct = money.pnl_pct(pnl, trade["stake"] or 0)
+    # str(): exact decimal text; SQLite's REAL affinity stores it as the nearest double.
+    if not await db.close_trade(trade["id"], str(exit_d), str(pnl), pnl_pct, reason):
         return None  # already closed elsewhere
     if trade["mode"] == config.MODE_DEMO:
-        await db.adjust_demo_balance(trade["user_id"], pnl)
+        await db.adjust_demo_balance(trade["user_id"], pnl, "trade", f"trade:{trade['id']}")
     else:
         user = await db.get_user(trade["user_id"])
         if user:
@@ -517,10 +573,9 @@ async def close_trade(user_id: int, trade_id: int, reason: str = "manual") -> di
         raise TradeError("Сделка не найдена")
     if trade["status"] != "open":
         raise TradeError("Сделка уже закрыта")
+    pnl = None
     if trade["mode"] == config.MODE_DEMO:
-        price = await market.price(trade["pair"])
-        slip = price * config.SLIPPAGE_BPS / 10000
-        price = price - slip if trade["side"] == "buy" else price + slip
+        price = demo_market_exit(trade["side"], await market.price(trade["pair"]))
     else:
         keys = await keys_for(user_id, trade["mode"])
         if not keys:
@@ -529,10 +584,28 @@ async def close_trade(user_id: int, trade_id: int, reason: str = "manual") -> di
             price = await md.close_position(trade["mode"], keys, trade["pair"], trade["side"], trade["qty"])
         except ExchangeError as exc:
             raise TradeError(str(exc)) from exc
-    closed = await finalize_trade(trade, price, reason)
+        price, pnl = await _exchange_settlement(trade, keys, price)
+    closed = await finalize_trade(trade, price, reason, pnl=pnl)
     if not closed:
         raise TradeError("Сделка уже закрыта")
     return closed
+
+
+async def _exchange_settlement(trade: dict, keys,
+                               fallback_price: money.Num) -> tuple[money.Num, money.Num | None]:
+    """Prefer Bybit's realised closedPnl (actual fees/funding) over our fee estimate.
+
+    Returns (exit_price, pnl or None to estimate). Falls back silently: a missing record only
+    means the estimate is used, which is still recomputable from the stored fill prices.
+    """
+    try:
+        rec = await md.last_closed_pnl(trade["mode"], keys, trade["pair"], int(trade["opened_at"] * 1000))
+    except Exception:  # noqa: BLE001 - settlement lookup must not block a close
+        log.warning("closedPnl lookup failed for trade %s", trade["id"])
+        return fallback_price, None
+    if rec and rec.get("exit"):
+        return rec["exit"], rec["pnl"]
+    return fallback_price, None
 
 
 async def wait_trade(trade_id: int, timeout: float) -> dict | None:
@@ -605,11 +678,11 @@ class PositionMonitor:
                 if t["status"] != "open":
                     continue
                 if (buy and last >= t["tp"]) or (not buy and last <= t["tp"]):
-                    await finalize_trade(t, t["tp"], "tp")
+                    await finalize_trade(t, t["tp"], "tp")  # resting limit: fills at the level
                 elif (buy and last <= t["sl"]) or (not buy and last >= t["sl"]):
-                    await finalize_trade(t, t["sl"], "sl")
+                    await finalize_trade(t, demo_stop_fill(t["side"], t["sl"], last), "sl")
                 elif t["expires_at"] and now >= t["expires_at"]:
-                    await finalize_trade(t, last, "expiry")
+                    await finalize_trade(t, demo_market_exit(t["side"], last), "expiry")
         real = [t for t in trades if t["mode"] != config.MODE_DEMO]
         if real and now - self._last_real_check >= 3:
             self._last_real_check = now
@@ -657,7 +730,8 @@ class PositionMonitor:
                 user_id=t["user_id"], mode=t["mode"], pair=t["pair"], side=t["side"], stake=round(stake, 4),
                 qty=qty, leverage=t["leverage"], entry=last, tp=t["tp"], sl=add_sl, init_sl=add_sl,
                 source="auto", session_id=t["session_id"], cycle=t["cycle"], parent_id=t["id"],
-                signal="pyramid", opened_at=time.time(), expires_at=t["expires_at"])
+                signal="pyramid", opened_at=time.time(), expires_at=t["expires_at"],
+                risk_usd=money.usd(money.D(qty) * abs(money.D(last) - money.D(add_sl))))
             _trade_events[child_id] = asyncio.Event()
 
     async def _check_real(self, t: dict, now: float) -> None:
@@ -682,14 +756,16 @@ class PositionMonitor:
             if size == 0:
                 closed = await md.last_closed_pnl(t["mode"], keys, t["pair"], int(t["opened_at"] * 1000))
                 if closed and closed["exit"]:
-                    reason = "tp" if (closed["pnl"] >= 0) else "sl"
-                    await finalize_trade(t, closed["exit"], reason, pnl=closed["pnl"])
+                    await finalize_trade(t, closed["exit"], exit_reason(t, closed["exit"]), pnl=closed["pnl"])
                 else:
                     price = await market.price(t["pair"])
+                    await _alert(f"Сделка {t['id']} ({t['pair']} {t['mode']}) закрыта на бирже без записи "
+                                 "closedPnl — PnL оценён по текущей цене, требуется сверка.")
                     await finalize_trade(t, price, "exchange")
             elif t["expires_at"] and now >= t["expires_at"]:
                 price = await md.close_position(t["mode"], keys, t["pair"], t["side"], t["qty"])
-                await finalize_trade(t, price, "expiry")
+                price, pnl = await _exchange_settlement(t, keys, price)
+                await finalize_trade(t, price, "expiry", pnl=pnl)
         except ExchangeError as exc:
             log.warning("real position check %s failed: %s", t["id"], exc)
         except Exception as exc:  # noqa: BLE001 — anything else silently stopped managing the position
@@ -895,7 +971,7 @@ async def _run_session(rs: RunningSession, user: dict, level: config.Level, star
                        ui: SessionUI) -> None:
     user_id, mode = user["id"], user["mode"]
     exp_s = config.EXPIRATIONS.get(user["expiration"], 60)
-    total_pnl, wins, losses = 0.0, 0, 0
+    total_pnl, wins, losses = money.ZERO, 0, 0
     status, note = "finished", None
     first_signal: Signal | None = None
     try:
@@ -952,8 +1028,9 @@ async def _run_session(rs: RunningSession, user: dict, level: config.Level, star
                         except TradeError:
                             pass
             children = await db.child_trades(trade["id"])
-            pnl = float(closed["pnl"] or 0) + sum(float(c["pnl"] or 0) for c in children)
-            total_pnl += pnl
+            pnl_d = money.total([closed["pnl"], *(c["pnl"] for c in children)])
+            total_pnl += pnl_d
+            pnl = float(pnl_d)
             wins += pnl > 0
             losses += pnl <= 0
             steps = _cycle_steps(signal, closed, time.time() - t0)
@@ -966,7 +1043,7 @@ async def _run_session(rs: RunningSession, user: dict, level: config.Level, star
                     "trades": [closed, *children]}
             rs.cycles.append(info)
             await db.update_session(rs.session_id, cycles_done=cycle, wins=wins, losses=losses,
-                                    pnl=round(total_pnl, 4))
+                                    pnl=float(total_pnl))
             await ui.cycle_done(info)
             if rs.stop_requested:
                 status, note = "stopped", "user"
@@ -1015,7 +1092,7 @@ async def _run_session(rs: RunningSession, user: dict, level: config.Level, star
     n = wins + losses
     summary = {
         "session_id": rs.session_id, "status": status, "note": note, "level": level, "mode": mode,
-        "cycles": rs.cycles, "pnl": total_pnl, "wins": wins, "losses": losses,
+        "cycles": rs.cycles, "pnl": float(total_pnl), "wins": wins, "losses": losses,
         "accuracy": round(wins / n * 100) if n else 0, "start_balance": start_balance,
         "end_balance": end_balance, "mints_left": fresh["mints"], "level_passed": level_passed,
         "streak_bonus": bonus, "expiration": user["expiration"], "skipped": rs.skipped,
@@ -1027,7 +1104,8 @@ async def _run_session(rs: RunningSession, user: dict, level: config.Level, star
 
 
 REASONS = {"tp": "Take-Profit ✅", "sl": "Stop-Loss ⛔", "expiry": "по экспирации ⌛", "manual": "вручную",
-           "stop": "остановлено пользователем", "exchange": "на бирже", "error": "ошибка"}
+           "stop": "остановлено пользователем", "exchange": "на бирже", "error": "ошибка",
+           "liquidation": "ликвидация маржи ⚠️"}
 
 
 def _fmt_price(p: float) -> str:
@@ -1119,7 +1197,7 @@ class CopyWorker:
             sig = candidates[min(len(candidates) - 1, (level_id - 1) % len(candidates))]
             user = await db.get_user(uid)
             if user and user["demo_balance"] < 100:
-                await db.adjust_demo_balance(uid, config.DEMO_START_BALANCE - user["demo_balance"])
+                await db.set_demo_balance(uid, config.DEMO_START_BALANCE, "topup")
             try:
                 await open_trade(uid, pair=sig.pair, side=sig.direction, level_id=level.id,
                                  expiration=config.COPY_EXPIRATION, source="auto", mode=config.MODE_DEMO,

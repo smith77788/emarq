@@ -204,6 +204,7 @@ PYRAMID_AT_R = 1.0             # optional pyramiding: add once the position is +
 PYRAMID_SIZE = 0.5             # ... with half the original size, stop at the original entry
 REGIME_TIMEFRAME = "4h"        # trend regime: MA50 vs MA200
 ENTRY_TIMEFRAME = "1h"         # entries: RSI pullback + MACD histogram turn on closed candles
+MONEY_QUANT = "0.00000001"     # stored precision of every USD amount (Bybit settles USDT to 1e-8)
 SLIPPAGE_BPS = 3               # DEMO / backtest slippage, basis points
 
 # ------------------------------------------------------------------ unit economy (Orbis)

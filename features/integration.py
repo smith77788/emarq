@@ -416,7 +416,7 @@ def record_shadow_from_trade(user_id: int, trade: dict, *, user_action: str = "t
         side = str(trade.get("side") or trade.get("direction") or "buy").lower()
         direction = "BUY" if side in ("buy", "long") else "SELL"
         reason = str(trade.get("close_reason") or "").lower()
-        outcome = Outcome.TP if reason == "tp" else (Outcome.SL if reason == "sl" else Outcome.TIMEOUT)
+        outcome = Outcome.TP if reason == "tp" else (Outcome.SL if reason in ("sl", "liquidation") else Outcome.TIMEOUT)
         pnl = float(trade.get("pnl") or 0)
 
         def _iso(ts) -> str:

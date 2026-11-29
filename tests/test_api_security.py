@@ -135,3 +135,16 @@ async def test_token_bucket_refills():
     rl = ratelimit.RateLimiter()
     assert rl.hit("s", "k", 60, 1) == 0
     assert rl.hit("s", "k", 60, 1) > 0
+
+
+async def test_deposit_address_is_mainnet_only(client):
+    # Real coins sent to a Bybit TESTNET address are never credited: the API must refuse.
+    r = await client.get("/api/deposit-address?network=TRC20&mode=testnet", headers=h(40090))
+    assert r.status_code == 400 and "MAINNET" in r.json()["detail"]
+    r = await client.get("/api/deposit-networks?mode=testnet", headers=h(40090))
+    assert r.status_code == 400
+
+
+async def test_deposit_address_unknown_network_rejected(client):
+    r = await client.get("/api/deposit-address?network=SOL&mode=mainnet", headers=h(40091))
+    assert r.status_code == 400
