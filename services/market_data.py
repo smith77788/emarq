@@ -222,7 +222,7 @@ class OfflineFeed:
         for amp, period, phase in self._params(pair):
             x += amp * math.sin(t / period + phase)
         # small deterministic per-second jitter
-        j = int(hashlib.md5(f"{pair}{int(t)}".encode()).hexdigest()[:6], 16) / 0xFFFFFF - 0.5
+        j = int(hashlib.md5(f"{pair}{int(t)}".encode(), usedforsecurity=False).hexdigest()[:6], 16) / 0xFFFFFF - 0.5
         return base * math.exp(x + j * 0.0006)
 
     def ohlcv(self, pair: str, timeframe: str, limit: int, end_ts: float | None = None) -> list[list[float]]:
