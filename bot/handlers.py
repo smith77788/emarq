@@ -167,13 +167,16 @@ FAQ: list[tuple[str, str]] = [
      "Реалистичные ожидания: даже с этими правилами просадки 8–15% возможны. Гарантий прибыли нет."),
     ("🔑 Как подключить Bybit?",
      "1. Bybit → Профиль → API → Создать новый ключ → «Системный».\n"
-     "2. Права: Единый торговый аккаунт — Чтение и запись (Contract / Orders / Positions).\n"
+     "2. Права: Единый торговый аккаунт — Чтение и запись (Contract / Orders / Positions) + группа "
+     "<b>Wallet</b> (нужна для адреса депозита и перевода Funding→Unified).\n"
      "3. <b>Не ставьте</b> галочку Withdraw (Вывод средств).\n"
      "4. Откройте «Пополнить / API» в Mini App, вставьте ключ и секрет, нажмите «Проверить и сохранить»."),
     ("💳 Как пополнить счёт?",
-     "Пополнение идёт напрямую на <b>ваш</b> счёт Bybit. В Mini App выберите сеть (TRC20, BEP20, TON, "
-     "Arbitrum) — бот запросит ваш личный адрес депозита USDT с Bybit и покажет QR-код. После зачисления "
-     "нажмите «Обновить баланс с биржи»."),
+     "Пополнение идёт напрямую на <b>ваш</b> счёт Bybit. В Mini App или в боте выберите сеть (TRC20, BEP20, "
+     "TON, Arbitrum) — платформа запросит ваш личный адрес депозита USDT с Bybit и покажет QR-код.\n\n"
+     "Важно: перевод по сети приходит в кошелёк <b>Funding</b> на Bybit. После зачисления нажмите "
+     "«💸 Зачислить на торговый счёт» — средства перейдут в <b>Unified Trading</b>, откуда торгует бот "
+     "(для этого у ключа должна быть включена группа прав <b>Wallet</b>, без Withdraw)."),
     ("👥 Как работает копитрейдинг?",
      "Во вкладке «Копитрейдинг» — рейтинг стратегий и трейдеров с публичным профилем. Статистика "
      "считается по реальным закрытым сделкам. Нажмите «Копировать» — новые сделки трейдера будут "
@@ -667,10 +670,42 @@ async def cb_deposit_net(cb: CallbackQuery) -> None:
                f"Адрес твоего счёта Bybit:\n<code>{e(addr['address'])}</code>\n"
                + (f"Memo/Tag: <code>{e(addr['tag'])}</code>\n" if addr.get("tag") else "")
                + "\n⚠️ Отправляй только USDT и только в выбранной сети.\n"
-                 "После зачисления нажми «🔄 Обновить» в «Мой аккаунт».")
+                 "💡 Депозит приходит в кошелёк <b>Funding</b> на Bybit. После зачисления нажми "
+                 "«💸 Зачислить на торговый счёт» — средства перейдут в Unified Trading, откуда торгует бот.")
     if cb.message:
         await cb.message.answer_photo(BufferedInputFile(qr, "deposit.png"), caption=caption,
-                                      reply_markup=kb.back_main())
+                                      reply_markup=kb.deposit_sync_kb())
+
+
+@router.callback_query(F.data == "deposit:sync")
+async def cb_deposit_sync(cb: CallbackQuery) -> None:
+    user = await ensure_user(cb)
+    mode = user["mode"] if user["mode"] != config.MODE_DEMO else config.MODE_MAINNET
+    keys = await db.get_api_keys(user["id"], mode)
+    if not keys:
+        await cb.answer("API-ключ не подключён", show_alert=True)
+        return
+    await cb.answer("Проверяю Funding и перевожу…")
+    try:
+        funding = await md.fetch_funding_balance(mode, keys)
+        if funding >= 0.01:
+            await md.transfer_funding_to_unified(mode, keys, round(funding, 4))
+        balance = await at.get_balance(await db.get_user(user["id"]), mode, refresh=True)
+    except md.ExchangeError as exc:
+        if cb.message:
+            await cb.message.answer(f"⚠️ {e(str(exc))}")
+        return
+    await update_pin(user["id"])
+    if cb.message:
+        if funding >= 0.01:
+            await cb.message.answer(f"✅ Зачислено <b>{funding:.2f} USDT</b> на торговый счёт.\n"
+                                    f"💰 Баланс {config.MODE_LABELS[mode]}: <b>{balance:,.2f} USDT</b>",
+                                    reply_markup=kb.back_main())
+        else:
+            await cb.message.answer(f"На кошельке Funding пока пусто. Текущий торговый баланс "
+                                    f"{config.MODE_LABELS[mode]}: <b>{balance:,.2f} USDT</b>.\n"
+                                    "Если вы только что отправили перевод — дождитесь подтверждений сети и повторите.",
+                                    reply_markup=kb.deposit_sync_kb())
 
 
 @router.callback_query(F.data == "withdraw")

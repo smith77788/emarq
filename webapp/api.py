@@ -322,6 +322,56 @@ async def delete_keys(mode: str, user: dict = Depends(current_user)):
     return await user_payload(user)
 
 
+@app.get("/api/deposit-networks")
+async def deposit_networks(mode: str = Query(config.MODE_MAINNET), user: dict = Depends(current_user)):
+    """Networks Bybit actually offers for USDT deposits on this account (falls back to the full list)."""
+    if mode not in (config.MODE_TESTNET, config.MODE_MAINNET):
+        raise HTTPException(400, "Доступно только для счетов Bybit")
+    keys = await db.get_api_keys(user["id"], mode)
+    if not keys:
+        raise HTTPException(400, f"Подключите API-ключ Bybit {config.MODE_LABELS[mode]}")
+    nets = await md.available_deposit_networks(mode, keys)
+    if not nets:
+        nets = [{"id": k, "label": v["label"], "min": 0, "confirmations": None}
+                for k, v in config.DEPOSIT_NETWORKS.items()]
+        verified = False
+    else:
+        verified = True
+    return {"networks": nets, "verified": verified}
+
+
+@app.get("/api/deposit/funding")
+async def deposit_funding(mode: str = Query(config.MODE_MAINNET), user: dict = Depends(current_user)):
+    """How much USDT is waiting in the Funding wallet (on-chain deposits land there first)."""
+    if mode not in (config.MODE_TESTNET, config.MODE_MAINNET):
+        raise HTTPException(400, "Доступно только для счетов Bybit")
+    keys = await db.get_api_keys(user["id"], mode)
+    if not keys:
+        raise HTTPException(400, f"Подключите API-ключ Bybit {config.MODE_LABELS[mode]}")
+    funding = await md.fetch_funding_balance(mode, keys)
+    return {"funding": round(funding, 4), "unified": await at.get_balance(user, mode, refresh=True)}
+
+
+@app.post("/api/deposit/sync")
+async def deposit_sync(mode: str = Query(config.MODE_MAINNET), user: dict = Depends(current_user)):
+    """Move any deposited USDT from Funding to the Unified Trading account, then refresh the balance."""
+    if mode not in (config.MODE_TESTNET, config.MODE_MAINNET):
+        raise HTTPException(400, "Доступно только для счетов Bybit")
+    keys = await db.get_api_keys(user["id"], mode)
+    if not keys:
+        raise HTTPException(400, f"Подключите API-ключ Bybit {config.MODE_LABELS[mode]}")
+    funding = await md.fetch_funding_balance(mode, keys)
+    moved = 0.0
+    if funding >= 0.01:
+        await md.transfer_funding_to_unified(mode, keys, round(funding, 4))
+        moved = round(funding, 4)
+        await db.add_notification(user["id"], f"💸 Переведено {moved:.2f} USDT из Funding в Unified Trading "
+                                              f"({config.MODE_LABELS[mode]}) — доступно для торговли", "account")
+    balance = await at.get_balance(user, mode, refresh=True)
+    ping_pin(user["id"])
+    return {"moved": moved, "balance": balance, "user": await user_payload(user)}
+
+
 @app.get("/api/deposit-address")
 async def deposit_address(network: str = Query("TRC20"), mode: str = Query(config.MODE_MAINNET),
                           user: dict = Depends(current_user)):

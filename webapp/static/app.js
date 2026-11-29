@@ -371,8 +371,8 @@
   const FAQ = [
     ["Что такое Минты?", "1 Минт = 1 цикл автотрейда (скан рынка + сделка с TP/SL). Копирование одной сделки — тоже 1 Минт. Минты выдаются при регистрации, в Колесе Фортуны, за друзей, за новые уровни и продаются пакетами за Telegram Stars. Минты не являются деньгами и не выводятся."],
     ["Мои деньги в безопасности?", "Платформа некастодиальная: средства всегда на вашем счёте Bybit. API-ключи хранятся зашифрованными (Fernet/AES). Ключ с правом Withdraw платформа не примет."],
-    ["Как подключить Bybit?", "Bybit → API → Создать ключ → Единый торговый аккаунт: чтение и запись, БЕЗ вывода средств. Затем «Кошелёк и API» → вставьте ключ и секрет → «Проверить и сохранить»."],
-    ["Как пополнить счёт?", "В разделе «Кошелёк и API» выберите сеть USDT — платформа получит ваш личный адрес депозита на Bybit и покажет QR-код. После зачисления нажмите «Обновить баланс с биржи»."],
+    ["Как подключить Bybit?", "Bybit → API → Создать ключ → Единый торговый аккаунт: чтение и запись + группа Wallet, БЕЗ вывода средств (Withdraw). Затем «Кошелёк и API» → вставьте ключ и секрет → «Проверить и сохранить»."],
+    ["Как пополнить счёт?", "В «Кошелёк и API» выберите сеть USDT — платформа получит ваш личный адрес депозита на Bybit и покажет QR. Перевод по сети приходит в кошелёк Funding; после зачисления нажмите «Зачислить депозит (Funding → торговый счёт)» — средства перейдут в Unified Trading, откуда торгует бот. Нужна группа прав Wallet (без Withdraw)."],
     ["Как выводить средства?", "Вывод выполняется на самой бирже Bybit (Активы → Вывести). У платформы нет права вывода."],
     ["Используется ли Мартингейл?", "Нет. Мартингейл — главный путь к сливу депозита. Каждая сделка рискует 0,5–1% депозита и защищена биржевым стопом, объём после убытка не растёт. Вместо догонов — опциональный пирамидинг: добавление только к прибыльной позиции после переноса стопа в безубыток."],
     ["Какая защита депозита?", "Стоп 1,5 ATR, тейк от 2R, безубыток на +1R, плечо не выше 5x, изолированная маржа, общий открытый риск ≤5%, коррелированные пары считаются одной ставкой, дневной стоп −3%, риск ×0,5 при просадке −10% и kill switch при −20% от пика. При экстремальной волатильности новые входы запрещены."],
@@ -504,13 +504,16 @@
       <div id="keyState">${keyBlock("mainnet")}</div>
       <input class="input" id="apiKey" placeholder="API Key" autocomplete="off" spellcheck="false">
       <input class="input" id="apiSecret" placeholder="API Secret" type="password" autocomplete="off" spellcheck="false" style="margin-top:8px">
-      <div class="warn">⚠️ Создайте ключ с правами <b>Единый торговый аккаунт — Чтение и запись</b>. Право <b>Withdraw (вывод)</b> должно быть отключено — ключ с выводом не будет принят.</div>
+      <div class="warn">⚠️ Права ключа: <b>Единый торговый аккаунт — Чтение и запись</b> + группа <b>Wallet</b> (для адреса депозита и перевода Funding→Unified). Право <b>Withdraw (вывод)</b> отключено — ключ с выводом не принимается.</div>
       <button class="btn mint wide" id="saveKeys">Проверить и сохранить</button>
       <div class="label">Пополнить счёт криптовалютой (Bybit)</div>
       <div class="opt-grid" id="nets">${S.cfg.networks.map((n, i) => `<button class="opt ${i === 0 ? "on" : ""}" data-net="${n.id}">${esc(n.label.replace("USDT ", ""))}</button>`).join("")}</div>
       <div id="depositBox"><p class="muted" style="font-size:13px">Подключите ключ Mainnet (или Testnet), затем нажмите «Получить адрес».</p></div>
       <button class="btn ghost wide" id="getAddr">🏦 Получить адрес депозита</button>
-      <button class="btn ghost wide" id="refreshBal">🔄 Обновить баланс с биржи</button>`;
+      <div id="fundingBox"></div>
+      <button class="btn mint wide" id="syncDeposit">💸 Зачислить депозит (Funding → торговый счёт)</button>
+      <button class="btn ghost wide" id="refreshBal">🔄 Обновить баланс с биржи</button>
+      <p class="muted" style="font-size:12px;margin-top:8px">Пополнение по сети приходит в кошелёк <b>Funding</b> на Bybit. Кнопка выше переводит его в <b>Unified Trading</b>, откуда бот торгует.</p>`;
     openSheet("Кошелёк и API", "Demo · Bybit Testnet · Bybit Mainnet", html, (b) => {
       let keyMode = "mainnet";
       let net = S.cfg.networks[0].id;
@@ -527,6 +530,43 @@
       }));
       bindDel();
       b.querySelectorAll("[data-net]").forEach((el) => (el.onclick = () => { net = el.dataset.net; b.querySelectorAll("[data-net]").forEach((x) => x.classList.toggle("on", x === el)); }));
+      // Verify which networks Bybit actually offers for this account; mark the list as confirmed.
+      (async () => {
+        const mode = S.user.api.mainnet ? "mainnet" : S.user.api.testnet ? "testnet" : null;
+        if (!mode) return;
+        try {
+          const d = await api(`/api/deposit-networks?mode=${mode}`);
+          if (d.verified && d.networks.length) {
+            const ids = d.networks.map((n) => n.id);
+            b.querySelectorAll("[data-net]").forEach((x) => { x.disabled = !ids.includes(x.dataset.net); x.style.opacity = ids.includes(x.dataset.net) ? "" : ".4"; });
+            if (!ids.includes(net)) { net = ids[0]; b.querySelectorAll("[data-net]").forEach((x) => x.classList.toggle("on", x.dataset.net === net)); }
+          }
+        } catch (_) { /* keep the static list */ }
+      })();
+      const showFunding = async () => {
+        const mode = S.user.api.mainnet ? "mainnet" : S.user.api.testnet ? "testnet" : null;
+        const box = $("#fundingBox");
+        if (!mode || !box) return;
+        try {
+          const d = await api(`/api/deposit/funding?mode=${mode}`);
+          box.innerHTML = d.funding >= 0.01
+            ? `<div class="ok">💰 На Funding найдено <b>${d.funding.toFixed(2)} USDT</b> — нажмите «Зачислить депозит», чтобы перевести на торговый счёт.</div>`
+            : `<p class="muted" style="font-size:12.5px">На Funding сейчас пусто. На торговом счёте: <b>${Number(d.unified).toFixed(2)} USDT</b>.</p>`;
+        } catch (_) { box.innerHTML = ""; }
+      };
+      showFunding();
+      $("#syncDeposit").onclick = async (ev) => {
+        const mode = S.user.api.mainnet ? "mainnet" : S.user.api.testnet ? "testnet" : null;
+        if (!mode) return toast("Сначала подключите API-ключ Bybit", "err");
+        ev.currentTarget.disabled = true;
+        try {
+          const d = await api(`/api/deposit/sync?mode=${mode}`, { method: "POST" });
+          S.user = d.user;
+          renderHeader();
+          toast(d.moved >= 0.01 ? `Зачислено ${d.moved.toFixed(2)} USDT на торговый счёт` : "На Funding нет средств для перевода", d.moved >= 0.01 ? "good" : "");
+          walletSheet();
+        } catch (e) { toast(e.message, "err"); ev.currentTarget.disabled = false; }
+      };
       const rd = $("#resetDemo");
       if (rd) rd.onclick = async () => {
         if (!(await confirmBox("Сбросить демо-баланс до $10,000?"))) return;

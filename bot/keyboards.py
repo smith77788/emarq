@@ -201,6 +201,14 @@ def networks_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
+def deposit_sync_kb() -> InlineKeyboardMarkup:
+    return _rows(
+        [InlineKeyboardButton(text="💸 Зачислить на торговый счёт", callback_data="deposit:sync")],
+        [InlineKeyboardButton(text="🕹️ Мой аккаунт", callback_data="account")],
+        [InlineKeyboardButton(text="◀️ Главное меню", callback_data="menu:main")],
+    )
+
+
 def withdraw_kb() -> InlineKeyboardMarkup:
     return _rows(
         [InlineKeyboardButton(text="🌍 Вывести на Bybit", url=BYBIT_WITHDRAW_URL)],

@@ -460,6 +460,53 @@ async def fetch_usdt_balance(mode: str, keys: tuple[str, str]) -> float:
     return await _with_client(mode, keys, run)
 
 
+async def fetch_funding_balance(mode: str, keys: tuple[str, str]) -> float:
+    """USDT sitting in the Bybit Funding wallet (where on-chain deposits land by default)."""
+    async def run(ex):
+        try:
+            return _usdt_from_balance(await ex.fetch_balance({"type": "funding"}))
+        except ccxt.ExchangeError:
+            return 0.0
+    return await _with_client(mode, keys, run)
+
+
+async def transfer_funding_to_unified(mode: str, keys: tuple[str, str], amount: float) -> dict:
+    """Move USDT from Funding to the Unified Trading account so the bot can trade it."""
+    async def run(ex):
+        res = await ex.transfer("USDT", amount, "funding", "unified")
+        return {"id": res.get("id"), "status": res.get("status"), "amount": amount}
+    return await _with_client(mode, keys, run)
+
+
+async def available_deposit_networks(mode: str, keys: tuple[str, str]) -> list[dict]:
+    """Chains Bybit actually offers for USDT deposits on this account, intersected with ours."""
+    async def run(ex):
+        try:
+            resp = await ex.privateGetV5AssetCoinQueryInfo({"coin": "USDT"})
+        except ccxt.ExchangeError:
+            return []
+        rows = (resp.get("result", {}) or {}).get("rows", []) or []
+        usdt = next((r for r in rows if r.get("coin") == "USDT"), None)
+        if not usdt:
+            return []
+        can_deposit = {c.get("chainType"): c for c in usdt.get("chains", [])
+                       if str(c.get("chainDeposit")) == "1"}
+        # Bybit exposes both a human chainType ("TRX", "BSC", "Arbitrum One") and a chain code.
+        out = []
+        for net_id, net in config.DEPOSIT_NETWORKS.items():
+            match = None
+            for key, c in can_deposit.items():
+                if net["ccxt"].upper() in (str(key).upper(), str(c.get("chain")).upper()):
+                    match = c
+                    break
+            if match:
+                out.append({"id": net_id, "label": net["label"],
+                            "min": float(match.get("depositMin") or 0),
+                            "confirmations": match.get("confirmation")})
+        return out
+    return await _with_client(mode, keys, run)
+
+
 async def fetch_deposit_address(mode: str, keys: tuple[str, str], network: str) -> dict:
     net = config.DEPOSIT_NETWORKS.get(network)
     if not net:
