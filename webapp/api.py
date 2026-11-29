@@ -540,8 +540,12 @@ async def deposit_address(network: str = Query("TRC20"), mode: str = Query(confi
     addr = await md.fetch_deposit_address(mode, keys, network)
     if not addr.get("address"):
         raise HTTPException(502, "Bybit не вернул адрес для этой сети")
-    png = await asyncio.to_thread(charts.qr_png, addr["address"])
-    addr["qr"] = "data:image/png;base64," + base64.b64encode(png).decode()
+    try:
+        png = await asyncio.to_thread(charts.qr_png, addr["address"])
+        addr["qr"] = "data:image/png;base64," + base64.b64encode(png).decode()
+    except Exception:  # noqa: BLE001 — the address itself is what matters; QR is a convenience
+        log.exception("deposit QR render failed")
+        addr["qr"] = None
     return addr
 
 
