@@ -15,7 +15,7 @@ pandas-ta==0.4.71b0  # optional at runtime: native RSI/MACD are used if it fails
 mplfinance==0.12.10b0
 six==1.17.0  # mplfinance imports six but does not declare it
 matplotlib==3.11.2
-pillow==13.0.0.post1
+pillow==13.0.0  # .post1 has no CPython 3.12 wheels (CI runs 3.12)
 qrcode[pil]==8.2
 python-dotenv==1.2.3
 

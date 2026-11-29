@@ -613,7 +613,7 @@
           const d = await api(`/api/deposit/sync?mode=${mode}`, { method: "POST" });
           S.user = d.user;
           renderHeader();
-          toast(d.status === "ok" ? `Зачислено ${d.moved.toFixed(2)} USDT на торговый счёт` : d.status === "pending" ? `Перевод ${d.moved.toFixed(2)} USDT обрабатывается Bybit — не повторяйте` : "На Funding нет средств для перевода", d.status === "ok" ? "good" : "");
+          toast(d.status === "ok" ? `Зачислено ${Number(d.moved).toFixed(2)} USDT на торговый счёт` : d.status === "pending" ? `Перевод ${Number(d.moved).toFixed(2)} USDT обрабатывается Bybit — не повторяйте` : "На Funding нет средств для перевода", d.status === "ok" ? "good" : "");
           walletSheet();
         } catch (e) { toast(e.message, "err"); ev.currentTarget.disabled = false; }
       };

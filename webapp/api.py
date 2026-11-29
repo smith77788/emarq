@@ -510,7 +510,7 @@ async def deposit_sync(mode: str = Query(config.MODE_MAINNET), user: dict = Depe
         raise HTTPException(400, f"Подключите API-ключ Bybit {config.MODE_LABELS[mode]}")
     require_fresh(user)
     res = await md.sweep_funding_to_unified(mode, keys)
-    moved = float(res["moved"])
+    moved = res["moved"]  # Decimal; serialised as a string, never as float
     if res["status"] != "none":
         await audit(user, "deposit.sync", {"mode": mode, "amount": format(res["moved"], "f"),
                                            "status": res["status"], "transfer_id": res["transfer_id"]})
@@ -519,7 +519,7 @@ async def deposit_sync(mode: str = Query(config.MODE_MAINNET), user: dict = Depe
                                               f"({config.MODE_LABELS[mode]}) — доступно для торговли", "account")
     balance = await at.get_balance(user, mode, refresh=True)
     ping_pin(user["id"])
-    return {"moved": moved, "status": res["status"], "balance": balance, "user": await user_payload(user)}
+    return {"moved": format(moved, "f"), "status": res["status"], "balance": balance, "user": await user_payload(user)}
 
 
 @app.get("/api/deposit-address")
