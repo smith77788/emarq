@@ -12,6 +12,7 @@ from aiogram.enums import ParseMode
 
 import config
 from database import db
+from features import integration
 from services import autotrader
 from services.market_data import market
 from webapp.api import app
@@ -20,9 +21,54 @@ logging.basicConfig(level=config.LOG_LEVEL, format="%(asctime)s %(levelname)-7s 
 log = logging.getLogger("blackbox")
 
 
+async def _digest_scheduler(bot: Bot) -> None:
+    """Раз в минуту шлёт дневной дайджест тем, кто выбрал режим «дайджест» (#11).
+
+    Дайджест спокойный и честный: баланс, изменение за день и ориентир p95, без
+    эмоций и обещаний. Исход строится из данных базы; история для «обычных колебаний»
+    появится, когда база начнёт писать дневные срезы — пока дайджест сообщает об этом прямо.
+    """
+    from datetime import date, datetime, timezone
+
+    from features.quiet_mode.digest import DigestInput
+
+    from bot.handlers import make_notification_sender
+
+    send = make_notification_sender(bot)
+
+    async def build_input(user_id: int) -> DigestInput | None:
+        user = await db.get_user(user_id)
+        if not user:
+            return None
+        mode = user["mode"]
+        balance_end = await autotrader.get_balance(user, mode)
+        balance_start = balance_end - await db.daily_pnl(user_id, mode)
+        if balance_start <= 0:
+            return None
+        return DigestInput(
+            day=datetime.now(timezone.utc).date(),
+            balance_start=balance_start, balance_end=balance_end,
+            currency="USDT",
+        )
+
+    while True:
+        try:
+            await integration.tick_digests(build_input, send)
+        except Exception:  # noqa: BLE001 — планировщик не должен падать
+            log.exception("digest scheduler tick failed")
+        await asyncio.sleep(60)
+
+
 async def main() -> None:
     await db.init_db()
     await db.mark_stale_sessions()
+
+    # features/ package: additive schemas + platform hooks (guard, notify, signal card, brand).
+    try:
+        integration.init_feature_schemas()
+        integration.register_all()
+    except Exception:  # noqa: BLE001 — features must never block platform startup
+        log.exception("features integration failed to initialise (continuing without it)")
 
     server = uvicorn.Server(uvicorn.Config(app, host=config.HOST, port=config.PORT, log_level="warning",
                                            proxy_headers=True, forwarded_allow_ips="*"))
@@ -57,6 +103,7 @@ async def main() -> None:
         tasks.append(asyncio.create_task(
             dp.start_polling(bot, handle_signals=False, allowed_updates=dp.resolve_used_update_types()),
             name="bot"))
+        tasks.append(asyncio.create_task(_digest_scheduler(bot), name="digest"))
     log.info("BLACKBOX started: http://%s:%s  (Mini App URL: %s)", config.HOST, config.PORT, config.WEBAPP_URL)
 
     waiter = asyncio.create_task(stop.wait())
@@ -71,6 +118,9 @@ async def main() -> None:
         await dp.stop_polling()
     await autotrader.monitor.stop()
     await autotrader.copy_worker.stop()
+    for t in tasks:  # background loops (e.g. digest) don't self-terminate
+        if t.get_name() == "digest":
+            t.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
     if bot:
         await bot.session.close()

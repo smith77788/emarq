@@ -13,6 +13,8 @@ from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import (
     BufferedInputFile,
     CallbackQuery,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
     LabeledPrice,
     MenuButtonWebApp,
     Message,
@@ -23,6 +25,7 @@ from aiogram.types import (
 import config
 from bot import keyboards as kb
 from database import db
+from features import integration
 from services import autotrader as at
 from services import chart_generator as charts
 from services import market_data as md
@@ -73,6 +76,59 @@ async def setup(bot: Bot) -> None:
 
 def bot_username() -> str:
     return _bot_username
+
+
+# -------------------------------------------------------- quiet mode (#11)
+def make_notification_sender(bot: Bot):
+    """send(user_id, text, silent) для тихого режима и планировщика дайджеста."""
+    async def send(user_id: int, text: str, silent: bool) -> None:
+        user = await db.get_user(user_id)
+        if not user or not user.get("chat_id"):
+            return
+        try:
+            await bot.send_message(user["chat_id"], text, disable_notification=silent,
+                                   disable_web_page_preview=True)
+        except (TelegramBadRequest, TelegramForbiddenError) as exc:
+            log.info("notification send failed for %s: %s", user_id, exc)
+    return send
+
+
+def _quiet_markup(buttons: list[list[tuple[str, str]]]) -> InlineKeyboardMarkup:
+    rows = [[InlineKeyboardButton(text=label, callback_data=data) for label, data in row] for row in buttons]
+    rows.append([InlineKeyboardButton(text="◀️ Главное меню", callback_data="menu:main")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+@router.message(Command("quiet"))
+async def cmd_quiet(message: Message) -> None:
+    user = await ensure_user(message)
+    from features.quiet_mode import service as quiet
+    conn = integration._feature_conn()
+    try:
+        prefs = quiet.store.get_prefs(conn, user["id"])
+        text, buttons = quiet.quiet_menu(prefs)
+    finally:
+        conn.close()
+    await message.answer(text, reply_markup=_quiet_markup(buttons))
+
+
+@router.callback_query(F.data.startswith("quiet:"))
+async def cb_quiet(cb: CallbackQuery) -> None:
+    user = await ensure_user(cb)
+    from features.quiet_mode import service as quiet
+    conn = integration._feature_conn()
+    try:
+        try:
+            quiet.handle_quiet_callback(conn, user["id"], cb.data)
+        except ValueError:
+            await cb.answer()
+            return
+        prefs = quiet.store.get_prefs(conn, user["id"])
+        text, buttons = quiet.quiet_menu(prefs)
+    finally:
+        conn.close()
+    await cb.answer("Сохранено")
+    await safe_edit(cb, text, _quiet_markup(buttons))
 
 
 # ------------------------------------------------------------ pinned message
@@ -949,10 +1005,12 @@ async def _on_trade_closed(trade: dict) -> None:
             f"{REASON_TEXT.get(trade['close_reason'], trade['close_reason'])}\n"
             f"Результат: <b>{money(pnl, True)}</b> ({trade['pnl_pct']:+.1f}%)")
     await db.add_notification(user["id"], text.replace("<b>", "").replace("</b>", ""), "trade")
-    if user["settings"].get("notifications", True) and user.get("chat_id"):
+    # Тихий режим (#11): решает, слать сейчас или отложить в дайджест.
+    do_send, silent = integration.decide_delivery(user["id"], "trade_closed")
+    if do_send and user["settings"].get("notifications", True) and user.get("chat_id"):
         try:
             await _bot.send_message(user["chat_id"], text, reply_markup=kb.trade_closed_kb(),
-                                    disable_notification=not user["settings"].get("sound", True))
+                                    disable_notification=silent or not user["settings"].get("sound", True))
         except (TelegramBadRequest, TelegramForbiddenError):
             pass
 

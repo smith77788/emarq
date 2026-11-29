@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 
 import config
 from database import db
+from features import integration
 from services import autotrader as at
 from services import chart_generator as charts
 from services import market_data as md
@@ -129,6 +130,21 @@ class TradeIn(BaseModel):
 class SupportIn(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
     category: str | None = Field(default=None, max_length=64)
+
+
+class PrefsIn(BaseModel):
+    mode: str | None = None
+    digest_time: str | None = None
+    timezone: str | None = Field(default=None, max_length=64)
+    tilt_lock_hours: int | None = Field(default=None, ge=0, le=72)
+
+
+class RiskAnswersIn(BaseModel):
+    answers: dict[str, str]
+
+
+class ShadowAnswerIn(BaseModel):
+    answer: str = Field(max_length=32)
 
 
 # ------------------------------------------------------------------- helpers
@@ -550,6 +566,158 @@ async def support_post(body: SupportIn, user: dict = Depends(current_user)):
     except Exception:  # noqa: BLE001
         pass
     return {"messages": await db.support_thread(user["id"])}
+
+
+# ---------------------------------------------------- features (notifications/risk/demo/leagues)
+async def _digest_input_for(user: dict):
+    """Собирает DigestInput из данных пользователя для превью дайджеста (#11)."""
+    from datetime import datetime, timezone
+
+    from features.quiet_mode.digest import DigestInput
+
+    mode = user["mode"]
+    balance_end = await at.get_balance(user, mode)
+    balance_start = max(0.01, balance_end - await db.daily_pnl(user["id"], mode))
+    return DigestInput(day=datetime.now(timezone.utc).date(),
+                       balance_start=balance_start, balance_end=balance_end, currency="USDT")
+
+
+@app.get("/api/notifications/prefs")
+async def notif_prefs(user: dict = Depends(current_user)):
+    from features.quiet_mode import service as quiet
+    conn = integration._feature_conn()
+    try:
+        return quiet.api_get_prefs(conn, user["id"])
+    finally:
+        conn.close()
+
+
+@app.put("/api/notifications/prefs")
+async def notif_prefs_put(body: PrefsIn, user: dict = Depends(current_user)):
+    from features.quiet_mode import service as quiet
+    patch = {k: v for k, v in body.model_dump().items() if v is not None}
+    conn = integration._feature_conn()
+    try:
+        return quiet.api_put_prefs(conn, user["id"], patch)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@app.get("/api/notifications/digest/preview")
+async def notif_digest_preview(user: dict = Depends(current_user)):
+    from features.quiet_mode import service as quiet
+    inp = await _digest_input_for(await db.get_user(user["id"]) or user)
+    conn = integration._feature_conn()
+    try:
+        return quiet.api_digest_preview(conn, user["id"], inp)
+    finally:
+        conn.close()
+
+
+@app.get("/api/risk-profile/questions")
+async def risk_profile_questions(_user: dict = Depends(current_user)):
+    from features.risk_profile import service as rp
+    return rp.api_questions()
+
+
+@app.get("/api/risk-profile")
+async def risk_profile_get(user: dict = Depends(current_user)):
+    from features.risk_profile import service as rp
+    conn = integration._feature_conn()
+    try:
+        return rp.api_get(conn, user["id"])
+    finally:
+        conn.close()
+
+
+@app.post("/api/risk-profile")
+async def risk_profile_submit(body: RiskAnswersIn, user: dict = Depends(current_user)):
+    from features.risk_profile import service as rp
+    conn = integration._feature_conn()
+    try:
+        return rp.api_submit(conn, user["id"], body.answers)
+    except rp.RetakeTooSoon as exc:
+        raise HTTPException(429, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@app.get("/api/shadow/summary")
+async def shadow_summary(period: str = Query("7d", max_length=8), user: dict = Depends(current_user)):
+    from features.demo_shadow import service as shadow
+    conn = integration._feature_conn()
+    try:
+        return shadow.api_summary(conn, user["id"], period)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@app.get("/api/shadow/trades")
+async def shadow_trades(period: str = Query("7d", max_length=8), user: dict = Depends(current_user)):
+    from features.demo_shadow import service as shadow
+    conn = integration._feature_conn()
+    try:
+        return shadow.api_trades(conn, user["id"], period)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@app.post("/api/shadow/trades/{trade_id}/answer")
+async def shadow_answer(trade_id: int, body: ShadowAnswerIn, user: dict = Depends(current_user)):
+    from features.demo_shadow import service as shadow
+    conn = integration._feature_conn()
+    try:
+        res = shadow.api_answer(conn, user["id"], trade_id, body.answer)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    finally:
+        conn.close()
+    if not res["ok"]:
+        raise HTTPException(404, "Сделка не найдена")
+    return res
+
+
+@app.get("/api/leagues/current")
+async def leagues_current(_user: dict = Depends(current_user)):
+    from features.battle_leagues import service as leagues
+    conn = integration._feature_conn()
+    try:
+        return leagues.api_current(conn)
+    finally:
+        conn.close()
+
+
+@app.get("/api/leagues/{league}/table")
+async def leagues_table(league: str, _user: dict = Depends(current_user)):
+    from features.battle_leagues import service as leagues
+    conn = integration._feature_conn()
+    try:
+        return leagues.api_table(conn, league)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@app.get("/api/battles/{battle_id}")
+async def battle_get(battle_id: int, _user: dict = Depends(current_user)):
+    from features.battle_leagues import service as leagues
+    conn = integration._feature_conn()
+    try:
+        battle = leagues.api_get_battle(conn, battle_id)
+    finally:
+        conn.close()
+    if battle is None:
+        raise HTTPException(404, "Battle не найден")
+    return battle
 
 
 # ------------------------------------------------------------------- static
