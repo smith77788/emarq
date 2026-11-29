@@ -22,10 +22,15 @@ replace stale lines instead of appending history).
 | Real fills match exchange (P1-9) | — | **unenforced** |
 | Stored ledger consistency | `tools/ledger_audit.py` | manual (run on a backup) |
 | Ledger reconciles with exchange closed-PnL | — | **unenforced** |
-| Demo balance conservation | — | **unenforced** (no balance ledger) |
+| Demo balance conservation | `tests/test_money_invariants.py` (all exit paths, randomized) | enforced (CI) |
+| Exactly-once crediting (close, tier/referral bonus) | `tests/test_money_invariants.py` (concurrent `gather`) | enforced (CI) |
+| Coverage of money-critical modules never drops | `tools/coverage_floor.py` ratchet | enforced (CI, release gate) |
 | Branch protection on `railway` | GitHub settings | **unenforced** (owner action) |
 
 ## Decisions log (latest first)
+
+- 2026-11-29 (QA): DEMO stop fills at market on a gap (was: at the stop price, understating losses);
+  trade PnL rounded once so balance == start + SUM(pnl) exactly. Coverage floors in `tools/coverage_floor.py`.
 
 - 2026-11-29: modular instruction architecture: `CLAUDE.md` constitution, `.claude/agents/*`, `.claude/skills/*`,
   executable guards (`tools/guard.py`, `tools/release_gate.py`, `.githooks/`, `.claude/hooks/`). See ADR-001.

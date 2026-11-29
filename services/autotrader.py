@@ -475,8 +475,11 @@ async def _safe(coro) -> None:
 async def finalize_trade(trade: dict, exit_price: float, reason: str, pnl: float | None = None) -> dict | None:
     if pnl is None:
         pnl = pnl_of(trade["side"], trade["entry"], exit_price, trade["qty"])
+    # Round ONCE and use the same value for the trade row and the balance, so that
+    # demo_balance == start + SUM(trades.pnl) holds exactly (tests/test_money_invariants.py).
+    pnl = round(pnl, 4)
     pnl_pct = pnl / trade["stake"] * 100 if trade["stake"] else 0.0
-    if not await db.close_trade(trade["id"], exit_price, round(pnl, 4), round(pnl_pct, 2), reason):
+    if not await db.close_trade(trade["id"], exit_price, pnl, round(pnl_pct, 2), reason):
         return None  # already closed elsewhere
     if trade["mode"] == config.MODE_DEMO:
         await db.adjust_demo_balance(trade["user_id"], pnl)
@@ -597,7 +600,10 @@ class PositionMonitor:
                 if (buy and last >= t["tp"]) or (not buy and last <= t["tp"]):
                     await finalize_trade(t, t["tp"], "tp")
                 elif (buy and last <= t["sl"]) or (not buy and last >= t["sl"]):
-                    await finalize_trade(t, t["sl"], "sl")
+                    # A stop is a market order: on a gap it fills at the market, not at the stop
+                    # price. Filling at t["sl"] understated DEMO losses (and the track record).
+                    fill = min(last, t["sl"]) if buy else max(last, t["sl"])
+                    await finalize_trade(t, fill, "sl")
                 elif t["expires_at"] and now >= t["expires_at"]:
                     await finalize_trade(t, last, "expiry")
         real = [t for t in trades if t["mode"] != config.MODE_DEMO]
