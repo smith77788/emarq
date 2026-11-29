@@ -1,0 +1,4 @@
+# Release-gate tooling (CI and local hooks). Not installed on Railway.
+ruff==0.16.9
+bandit==1.8.6
+pip-audit==2.9.0

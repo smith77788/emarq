@@ -21,9 +21,12 @@ PY = sys.executable
 GATES = [
     # (name, command, fast)
     ("guard: secrets / danger / layers / money-floats", [PY, "tools/guard.py"], True),
-    ("lint: syntax + undefined names (ruff)", ["ruff", "check", "--select", "E9,F63,F7,F82", "."], True),
+    ("deploy config: env documented, railway.json, python pin", [PY, "tools/check_config.py"], True),
+    ("lint: bug rules from ruff.toml (ruff)", ["ruff", "check", "."], True),
     ("financial invariants", [PY, "-m", "pytest", "-q", "tests/test_financial_invariants.py",
                               "tests/test_trading_core_money.py", "tests/test_money_invariants.py"], True),
+    ("security: bandit high severity + high confidence",
+     ["bandit", "-q", "-r", ".", "-x", "./tests,./features/tests,./.venv,./venv", "-lll", "-iii"], False),
     ("full test suite + coverage", [PY, "-m", "pytest", "-q", "-p", "no:cacheprovider",
                                     "--cov=services", "--cov=database", "--cov=webapp", "--cov=features",
                                     "--cov-report=json:coverage.json"], False),
@@ -39,10 +42,15 @@ def main() -> int:
         if fast and not is_fast:
             continue
         if shutil.which(cmd[0]) is None and cmd[0] != PY:
-            print(f"SKIP  {name}: '{cmd[0]}' not installed (pip install ruff) -- UNVERIFIED")
+            # Locally a missing tool is a loud skip; in CI it is a failure (a skipped gate is not a pass).
+            if os.environ.get("CI"):
+                print(f"FAIL  {name}: '{cmd[0]}' not installed (pip install -r requirements-ci.txt)")
+                failed.append(name)
+            else:
+                print(f"SKIP  {name}: '{cmd[0]}' not installed (pip install -r requirements-ci.txt) -- UNVERIFIED")
             continue
         if any(a.startswith("--cov") for a in cmd) and importlib.util.find_spec("pytest_cov") is None:
-            print(f"FAIL  {name}: pytest-cov not installed (pip install -r requirements.txt)")
+            print(f"FAIL  {name}: pytest-cov not installed (pip install -r requirements-ci.txt)")
             failed.append(name)
             continue
         t = time.monotonic()

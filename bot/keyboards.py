@@ -139,8 +139,11 @@ def stop_kb() -> InlineKeyboardMarkup:
 def after_session(mode: str, next_level: bool) -> InlineKeyboardMarkup:
     first = (btn("Следующий уровень", "next", SUCCESS, callback_data="auto:next") if next_level
              else btn(f"Запустить ещё · {mode_suffix(mode)}", "rocket", SUCCESS, callback_data="auto:start"))
+    connect = ([_webapp_btn("Подключить Bybit", "wallet", "deposit", icon="wallet", style=PRIMARY)]
+               if mode == config.MODE_DEMO else [])
     return _rows(
         [first],
+        connect,
         [_webapp_btn("Открыть платформу", "trade", icon="platform", style=PRIMARY),
          btn("FAQ", "faq", callback_data="faq")],
         [_back()],

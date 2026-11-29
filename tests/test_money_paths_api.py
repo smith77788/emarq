@@ -9,11 +9,22 @@ import config
 from database import db
 from services import autotrader as at
 from services import market_data as md
-from webapp import api
+import httpx
 
-from tests.test_api_security import client, h  # noqa: F401  (fixture + signed-header helper)
+from webapp import api, ratelimit
+
+from tests.test_api_security import h  # signed-initData header helper
 
 pytestmark = pytest.mark.asyncio
+
+
+@pytest.fixture
+async def client(database):
+    ratelimit.limiter.reset()
+    transport = httpx.ASGITransport(app=api.app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+        yield c
+    ratelimit.limiter.reset()
 
 
 def _async(value):
