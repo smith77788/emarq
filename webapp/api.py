@@ -429,7 +429,7 @@ async def funding():
 async def reset_demo(user: dict = Depends(limit("write"))):
     if await db.open_trades(user["id"], config.MODE_DEMO):
         raise HTTPException(400, "Сначала закройте открытые демо-позиции")
-    await db.update_user(user["id"], demo_balance=config.DEMO_START_BALANCE)
+    await db.set_demo_balance(user["id"], config.DEMO_START_BALANCE, "reset")
     await at.reset_kill_switch(user["id"], config.MODE_DEMO)
     ping_pin(user["id"])
     return await user_payload(user)
