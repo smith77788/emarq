@@ -9,6 +9,8 @@
 |--------|------|--------|
 | `risk_of_ruin/` | #2 Risk-of-ruin движок и guard (ALLOW / REDUCE / HALT) | движок готов, хук в autotrader — после базы |
 | `trade_explainer/` | #3 Объяснение сделки (правила + фильтр обещаний прибыли) | готов, вставка в карточку сигнала — после базы |
+| `quiet_mode/` | #11 Тихий режим: live / calm / digest, дайджест дня, анти-тильт | готов, хук `notify()` и планировщик — после базы |
+| `risk_profile/` | #6 Риск-профиль: 7 вопросов → лимиты для guard #2 | готов, слайды онбординга Mini App — после базы |
 | `track_record/` | #8 Hash-chain трек-рекорд, Merkle-якоря, честная статистика | готов, запись из trade_closed_listeners — после базы |
 | `news_autostop/` | #7 Авто-стоп на новостях + реактивный фильтр волатильности | готов, guard в pre_order_hooks — после базы |
 | `trust_wallet/` | #10 Рейтинг доверия (риск+стабильность) + revenue share по HWM | готов, после копитрейдинга базы |
@@ -34,6 +36,38 @@ text = explain(
     p_ruin=guard.report.p_ruin if guard.report else None,
 ).to_telegram_html()
 ```
+
+### Тихий режим (#11)
+
+```python
+from features.quiet_mode import Event, service, store
+from features.quiet_mode.router import CYCLE_CARD
+
+store.init_schema(conn)                      # sqlite3.Connection
+# все рассылки бота: send(user_id, text, silent) -> bot.send_message(..., disable_notification=silent)
+await service.notify(conn, user_id, Event(CYCLE_CARD), text, send)
+# планировщик раз в минуту для пользователей в режиме digest
+await service.send_digest_if_due(conn, user_id, DigestInput(...), send)
+text, buttons = service.quiet_menu(store.get_prefs(conn, user_id))   # команда /quiet
+```
+
+HALT от #2, авто-стоп #7 и ошибки API биржи (`guard_halt`, `news_autostop`, `exchange_api_error`)
+всегда критичны и приходят сразу со звуком, в любом режиме.
+
+### Риск-профиль (#6)
+
+```python
+from features.risk_profile import service, store, quote_override, effective_risk
+
+store.init_schema(conn)
+service.api_questions()                                  # GET  /api/risk-profile/questions
+service.api_submit(conn, user_id, answers)               # POST /api/risk-profile (429 при RetakeTooSoon)
+profile = service.current_profile(conn, user_id)         # без опроса — conservative
+guard_cfg = profile.to_guard_config(user_cfg)            # потолки для evaluate() из #2
+```
+
+Риск выше потолка профиля — только через `quote_override()` (расчёт вероятности разорения из #2)
+и явное подтверждение; больше 2% на сделку и мартингейл не разрешаются никогда.
 
 ## Тесты
 
