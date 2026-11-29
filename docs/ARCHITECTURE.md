@@ -60,6 +60,41 @@ See `docs/INTEGRATION.md`.
 | Stored ledger consistency (closed trades, stops, PnL recompute, sessions, Orbis) | `tools/ledger_audit.py` on a DB copy |
 | Release | `tools/release_gate.py` (pre-push to `railway`, CI) |
 
+## Runtime hazards
+
+All background work shares one asyncio loop with the bot and the API: position monitor, reconciliation
+(`RECONCILE_INTERVAL_S`, 60 s), copy worker, digest (60 s), funnel, shadow scanner (300 s), backup (`BACKUP_INTERVAL`).
+- Any blocking call stalls everything at once. `features/integration.py::_feature_conn` opens a synchronous `sqlite3`
+  connection with `busy_timeout=5000` and is called from the async `pre_order_guard` (ARCH-2).
+- Per-user locks (`autotrader._user_locks`) and rate limits (`webapp/ratelimit.py`) are in-process memory: a second
+  replica would double the polling and the position monitor on the same real accounts (ARCH-6).
+
+## Architectural risks
+
+| ID | Risk | Evidence | Priority |
+|---|---|---|---|
+| ARCH-1 | Money is `float` / `REAL` end to end; no `Decimal` anywhere in runtime code | ratchet baseline in `tools/money_float_baseline.json` | P0 |
+| ARCH-2 | Blocking `sqlite3` on the async order path; two write stacks on one DB file | `features/integration.py::_feature_conn` | P0 |
+| ARCH-4 | Feature risk guards fail **open**: an exception returns `allow`, MAINNET included | `features/integration.py` `pre_order_guard`, `news_guard_halt` | P0 |
+| ARCH-3 | Business logic in the UI layer (`launch_autotrade` in `bot/handlers.py`), hence `webapp -> bot` | ADR-002 | P1 |
+| ARCH-5 | PNG rendering and pandas work run on the event loop next to the position monitor | `services/chart_generator.py`, `render.py` | P1 |
+| ARCH-6 | In-memory locks / rate limits block a second replica and zero-downtime deploys | see Runtime hazards | P1 |
+| ARCH-7 | God modules: `bot/handlers.py`, `services/autotrader.py`, `webapp/api.py`, `database/db.py` (900-1200 lines) | `wc -l` | P2 |
+| ARCH-8 | Two schema systems: `db.py` (`PRAGMA user_version`) and `integration.init_feature_schemas()` | `database/db.py`, `features/integration.py` | P2 |
+
+## Target architecture (incremental, each step keeps the system working)
+
+1. Money: a `Money`/`Decimal` type at the exchange boundary (prices, qty by instrument precision, `closedPnl`), then PnL,
+   daily stop, kill switch, sizing, reports. Storage in integer minor units or decimal `TEXT`, migrated with a sum check.
+2. Fail-closed guards in `testnet`/`mainnet`: a guard exception halts the order and alerts via `autotrader.on_alert`;
+   `demo` may stay fail-open.
+3. One data-access stack: feature calls from async code go through `asyncio.to_thread` first, then an async repository
+   over the `db.py` connection; one migration chain.
+4. A service layer without UI: `services/session.py` (start/stop autotrade) and a notifier port `services/notify.py`
+   implemented by the bot. Both `DEP_EXCEPTIONS` entries disappear.
+5. When load requires it: a separate `executor` process (monitor, reconciliation, orders), Postgres, DB-level locks
+   (conditions in `docs/AUDIT.md` P2-1).
+
 ## ADRs
 
 - ADR-001 (2026-11-29): rules live in executable checks first, text second. A rule without a check is marked

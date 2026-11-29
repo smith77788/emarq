@@ -8,18 +8,34 @@ Statuses were derived on 2026-11-29 from test names in `tests/`; anything not ba
 
 | ID | Item | Status | Evidence |
 |---|---|---|---|
-| P0-1 | Synthetic feed must never drive MAINNET | test-covered | `tests/test_safety.py` |
+| P0-1 | Synthetic feed must never drive MAINNET | test-covered (partial) | `tests/test_safety.py`; `ALLOW_OFFLINE_FEED` defaults to `True` (`config.py:77`), Railway value not verified, TESTNET not guarded |
 | P0-2 | Double-click races bypass risk limits | test-covered (partial) | `test_same_pair_same_side_refused`, `_user_locks` |
 | P0-3 | Order idempotency, orphan positions | test-covered | `tests/test_idempotency.py` |
 | P0-4 | Withdraw-permission check fails closed | test-covered | `test_validate_keys_rejects_when_permissions_unreadable` |
-| P0-5 | Expiration vs ATR stop drains fees | open | — |
+| P0-5 | Expiration vs ATR stop drains fees | open | `EXPIRATIONS` 1m-4h and `DEFAULT_EXPIRATION="15m"` for all modes (`config.py:175-176`) |
 | P0-6 | Encryption key must not live next to DB | test-covered | `test_production_refuses_missing_encryption_key` |
 | P0-7 | DB must be on a volume | test-covered | `test_production_refuses_database_off_volume` |
-| P0-8 | Backups | test-covered | `test_backup_is_consistent_and_rotated` |
+| P0-8 | Backups | test-covered (partial) | `test_backup_is_consistent_and_rotated`; default target is `<db dir>/backups` on the same volume (`database/db.py:361`), no off-site copy or restore drill |
 | P0-9 | Global kill switch | test-covered | `test_halt_blocks_new_trades`, `test_halted_platform_refuses_autotrade_start` |
 | P0-10 | Copytrading moves DEMO trades onto real accounts | open | — |
 | P0-11 | Rate limiting | test-covered | `test_exchange_endpoints_are_rate_limited_per_user` |
 | P0-12 | Trading edge not proven (backtest on real data, forward test) | open | — |
+
+## Architecture debt (ARCH, see `docs/ARCHITECTURE.md`)
+
+| ID | Item | Status | Owner | Done when |
+|---|---|---|---|---|
+| ARCH-4 | Feature guards fail closed in real modes | open | Trading, Security | guard exception in testnet/mainnet = `halt` + alert; regression test |
+| ARCH-2 | No blocking I/O on the event loop | open | Backend | feature DB calls via `asyncio.to_thread`/async repo; test with a slow DB does not stall the API |
+| ARCH-1 | Money in `Decimal` / minor units | open | Finance, Trading | invariant test "sum of trade PnL = balance change ± fees"; baseline lowered per module |
+| ARCH-3 | Autotrade launch and notifications move to `services/` | open | Backend | both `DEP_EXCEPTIONS` entries deleted |
+| ARCH-5 | Rendering and pandas off the event loop | open | Backend | `asyncio.to_thread`/process pool for `chart_generator`, `render` |
+| ARCH-6 | Locks and rate limits outside process memory | open | Backend, DevOps | DB/Redis-backed; only then `numReplicas > 1` |
+| ARCH-7 | Split god modules | open | Backend | after ARCH-3; FastAPI/aiogram routers per domain, autotrader split into risk/execution/monitor/copytrade/gamification |
+| ARCH-8 | One migration chain for platform and features | open | Backend | feature schemas under `PRAGMA user_version` migrations |
+
+Order of work: ARCH-4, P0-5, P0-2 (DB index), P0-1 (verify Railway), ARCH-2 step 1 → P0-8 off-site, ARCH-3, ARCH-5 →
+ARCH-1, P0-12, P0-10 → MAINNET whitelist → ARCH-6/7/8.
 
 ## P1 — before public MAINNET
 
