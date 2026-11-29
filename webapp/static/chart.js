@@ -28,7 +28,7 @@
     _theme() {
       return {
         layout: {
-          background: { type: "solid", color: css("--bg") },
+          background: { type: "solid", color: "rgba(0,0,0,0)" }, // transparent: lets the bull/bear slot show behind
           textColor: css("--text-2") || css("--muted"),
           fontFamily: css("--font") || "Onest, sans-serif",
           attributionLogo: false,
@@ -45,10 +45,13 @@
     _build() {
       const LW = window.LightweightCharts;
       this.chart = LW.createChart(this.el, Object.assign({ autoSize: false, width: this.el.clientWidth, height: this.el.clientHeight }, this._theme()));
+      const cUp = css("--candle-up") || css("--up"), cDown = css("--red");
       this.candles = this.chart.addCandlestickSeries({
-        upColor: css("--up"), downColor: css("--red"), borderVisible: false,
-        wickUpColor: css("--up"), wickDownColor: css("--red"),
+        upColor: cUp, downColor: cDown, borderVisible: false,
+        wickUpColor: cUp, wickDownColor: cDown,
+        priceLineVisible: false, lastValueVisible: false, // replaced by a neutral custom pill (spec §4.2.3)
       });
+      this.lastLine = null;
       this.line = this.chart.addAreaSeries({
         lineColor: css("--up"), topColor: "rgba(143,217,180,.20)", bottomColor: "rgba(143,217,180,0)", lineWidth: 2, visible: false,
       });
@@ -75,8 +78,10 @@
     applyTheme() {
       this.chart.applyOptions(this._theme());
       this.rsiChart.applyOptions(this._theme());
-      this.candles.applyOptions({ upColor: css("--up"), downColor: css("--red"), wickUpColor: css("--up"), wickDownColor: css("--red") });
-      this.line.applyOptions({ lineColor: css("--up") });
+      const cUp = css("--candle-up") || css("--up"), cDown = css("--red");
+      this.candles.applyOptions({ upColor: cUp, downColor: cDown, wickUpColor: cUp, wickDownColor: cDown });
+      this.line.applyOptions({ lineColor: cUp });
+      this._updateLastPrice();
       this.ma50.applyOptions({ color: css("--ma50") || "#e1cc71" });
       this.ma200.applyOptions({ color: css("--ma200") || "#6f8bd6" });
     }
@@ -111,6 +116,18 @@
       this.ma50.setData(this.data.filter((d) => d.ma50 != null).map((d) => ({ time: d.time, value: d.ma50 })));
       this.ma200.setData(this.data.filter((d) => d.ma200 != null).map((d) => ({ time: d.time, value: d.ma200 })));
       this.rsi.setData(this.data.filter((d) => d.rsi != null).map((d) => ({ time: d.time, value: d.rsi })));
+      this._updateLastPrice();
+    }
+
+    /** Neutral last-price pill (spec §4.2.3): dotted white line + dark label, not candle-coloured. */
+    _updateLastPrice() {
+      const last = this.data[this.data.length - 1];
+      if (this.lastLine) { this.candles.removePriceLine(this.lastLine); this.lastLine = null; }
+      if (!last) return;
+      this.lastLine = this.candles.createPriceLine({
+        price: last.close, color: "rgba(255,255,255,.5)", lineWidth: 1, lineStyle: 2,
+        axisLabelVisible: true, axisLabelColor: css("--bg"), axisLabelTextColor: css("--text"),
+      });
     }
 
     /** Replace the whole series (pair / timeframe change). */
@@ -140,6 +157,7 @@
     clear() {
       this.data = [];
       this.priceLines = [];
+      if (this.lastLine) { this.candles.removePriceLine(this.lastLine); this.lastLine = null; }
       [this.candles, this.line, this.ma50, this.ma200, this.rsi].forEach((s) => s.setData([]));
     }
 
@@ -159,6 +177,7 @@
       }
       this.candles.update({ time: last.time, open: last.open, high: last.high, low: last.low, close: last.close });
       this.line.update({ time: last.time, value: last.close });
+      this._updateLastPrice();
     }
 
     setType(type) {
