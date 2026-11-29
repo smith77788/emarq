@@ -32,6 +32,7 @@ from services import autotrader as at
 from services import chart_generator as charts
 from services import key_guard
 from services import market_data as md
+from services import tasks
 from services.market_data import ExchangeError, market
 from webapp import ratelimit
 
@@ -42,16 +43,8 @@ app = FastAPI(title="BLACKBOX API", docs_url=None, redoc_url=None)
 app.state.bot = None  # set by run.py
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 
-# Background tasks started from request handlers. asyncio only keeps weak references to
-# tasks, so an unreferenced create_task() may be garbage-collected mid-run (audit P1-7).
-_bg_tasks: set[asyncio.Task] = set()
-
-
-def spawn(coro) -> asyncio.Task:
-    task = asyncio.create_task(coro)
-    _bg_tasks.add(task)
-    task.add_done_callback(_bg_tasks.discard)
-    return task
+# Background tasks started from request handlers keep a strong reference (audit P1-7).
+spawn = tasks.spawn
 
 
 CSP = ("default-src 'self'; script-src 'self' https://telegram.org; "

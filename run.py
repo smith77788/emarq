@@ -118,12 +118,13 @@ async def main() -> int:
     dp: Dispatcher | None = None
     if config.BOT_TOKEN:
         from bot import funnel
-        from bot.handlers import router, setup
+        from bot.handlers import on_error, router, setup
 
         bot = Bot(config.BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
         dp = Dispatcher()
         dp.include_router(funnel.router)
         dp.include_router(router)
+        dp.errors.register(on_error)
         autotrader.on_first_deposit = funnel.make_first_deposit_hook(bot)
         await setup(bot)
         app.state.bot = bot
