@@ -107,6 +107,6 @@
 - [x] #9 обучение на демо: виртуальное исполнение, экран, режим «урок» (`features/demo_shadow/`, тесты)
 - [x] #10 кошелёк доверия: риск-скорректированный рейтинг + revenue share (`features/trust_wallet/`, тесты)
 - [x] #5 фонд поддержки на Orbis: бонус-механика с лимитами, не страховка (`features/support_pool/`, тесты)
-- [ ] #4 battle/лиги — другой тред
+- [x] #4 лиги и battle: риск-скорректированный рейтинг, копирование через #6/#2 (`features/battle_leagues/`, тесты)
 - [ ] Хуки в autotrader / bot / webapp — после слияния базы (ветка `railway`), см. `docs/INTEGRATION.md`
 - [ ] UI-виджеты Mini App
