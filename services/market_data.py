@@ -1,0 +1,562 @@
+"""Market data and exchange access (async ccxt / Bybit).
+
+* Public data (tickers, candles) always comes from Bybit mainnet USDT linear
+  perpetuals, which is what DEMO simulates against.
+* Private clients (balance, deposit address, orders) are created per user with
+  their decrypted API keys for TESTNET or MAINNET.
+* If the public API is unreachable and ALLOW_OFFLINE_FEED is on, a deterministic
+  synthetic feed keeps DEMO usable (it is flagged as ``source = "offline"``).
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import logging
+import math
+import time
+from dataclasses import dataclass, field
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+import ccxt.async_support as ccxt
+
+import config
+
+log = logging.getLogger(__name__)
+
+try:  # pandas-ta is optional; native implementations are used as a fallback.
+    import pandas_ta as _ta  # type: ignore
+except Exception:  # pragma: no cover - depends on installed numpy/pandas versions
+    _ta = None
+
+TF_SECONDS = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400}
+
+
+class ExchangeError(Exception):
+    """User-facing exchange problem (message is shown in Russian)."""
+
+
+def to_swap(pair: str) -> str:
+    """'BTC/USDT' -> 'BTC/USDT:USDT' (Bybit linear perpetual)."""
+    return pair if ":" in pair else f"{pair}:USDT"
+
+
+def to_pair(symbol: str) -> str:
+    return symbol.split(":")[0]
+
+
+# ------------------------------------------------------------------ indicators
+def _rsi(close: pd.Series, length: int = 14) -> pd.Series:
+    delta = close.diff()
+    gain = delta.clip(lower=0).ewm(alpha=1 / length, adjust=False).mean()
+    loss = (-delta.clip(upper=0)).ewm(alpha=1 / length, adjust=False).mean()
+    rs = gain / loss.replace(0, np.nan)
+    return (100 - 100 / (1 + rs)).fillna(50)
+
+
+def add_indicators(df: pd.DataFrame) -> pd.DataFrame:
+    close = df["close"]
+    rsi = macd = signal = hist = None
+    if _ta is not None:
+        try:
+            rsi = _ta.rsi(close, length=14)
+            m = _ta.macd(close, fast=12, slow=26, signal=9)
+            if m is not None and m.shape[1] >= 3:
+                macd, hist, signal = m.iloc[:, 0], m.iloc[:, 1], m.iloc[:, 2]
+        except Exception:  # pragma: no cover
+            rsi = macd = None
+    if rsi is None:
+        rsi = _rsi(close)
+    if macd is None:
+        ema12 = close.ewm(span=12, adjust=False).mean()
+        ema26 = close.ewm(span=26, adjust=False).mean()
+        macd = ema12 - ema26
+        signal = macd.ewm(span=9, adjust=False).mean()
+        hist = macd - signal
+    df = df.copy()
+    df["rsi"] = rsi
+    df["macd"] = macd
+    df["macd_signal"] = signal
+    df["macd_hist"] = hist
+    df["ma50"] = close.rolling(50, min_periods=1).mean()
+    df["ma200"] = close.rolling(200, min_periods=1).mean()
+    prev_close = close.shift(1)
+    tr = pd.concat([df["high"] - df["low"], (df["high"] - prev_close).abs(), (df["low"] - prev_close).abs()],
+                   axis=1).max(axis=1)
+    df["atr"] = tr.ewm(alpha=1 / 14, adjust=False).mean()
+    df["atr_pct"] = df["atr"] / close * 100
+    return df
+
+
+def ohlcv_to_df(rows: list[list[float]]) -> pd.DataFrame:
+    df = pd.DataFrame(rows, columns=["ts", "open", "high", "low", "close", "volume"])
+    df["time"] = pd.to_datetime(df["ts"], unit="ms", utc=True)
+    return df.set_index("time")
+
+
+@dataclass
+class Signal:
+    pair: str
+    direction: str            # buy | sell
+    score: float              # 0..100 strength
+    price: float
+    rsi: float
+    rsi_state: str
+    macd_state: str
+    ma50_state: str
+    ma200_state: str
+    macd_hist: float
+    reason: str
+    source: str = "bybit"
+    qualified: bool = True        # regime-aligned setup that passes all filters
+    regime: str = "neutral"       # bull | bear | neutral (4h MA50/MA200)
+    atr: float = 0.0              # ATR(14) on the entry timeframe, price units
+    atr_rank: float = 0.0         # percentile of current ATR% in its history
+    vol_blocked: bool = False     # volatility filter tripped
+    extra: dict = field(default_factory=dict)
+
+    def as_dict(self) -> dict:
+        return {k: getattr(self, k) for k in (
+            "pair", "direction", "score", "price", "rsi", "rsi_state", "macd_state", "ma50_state",
+            "ma200_state", "macd_hist", "reason", "source", "qualified", "regime", "atr", "atr_rank",
+            "vol_blocked")}
+
+    def code(self) -> str:
+        """Copyable plain-text block used by the bot's "КОПИРОВАТЬ КОД" button."""
+        arrow = "UP 🟢" if self.direction == "buy" else "DOWN 🔴"
+        return (f"Пара:        {self.pair}\nРежим 4h:    {self.regime}\nRSI 1h:      {self.rsi_state} ({self.rsi:.1f})\n"
+                f"MACD:        {self.macd_state}\nMA50:        {self.ma50_state}\n"
+                f"MA200:       {self.ma200_state}\nATR rank:    {self.atr_rank:.0f}%\nНаправление: {arrow}")
+
+
+def _relation(price: float, ma: float) -> str:
+    if ma <= 0:
+        return "n/a"
+    diff = (price - ma) / ma
+    if abs(diff) < 0.001:
+        return "near price"
+    return "price above" if diff > 0 else "price below"
+
+
+def evaluate_mtf(pair: str, regime_df: pd.DataFrame, entry_df: pd.DataFrame, source: str) -> Signal:
+    """
+    Trend-following pullback setup on CLOSED candles only:
+    * regime (4h): MA50 above MA200 and price above MA200 -> longs only (mirror for shorts);
+    * entry (1h): RSI pullback into 35-45 (55-65 for shorts) and/or MACD histogram turning in
+      the trend direction;
+    * volatility filter: no entries when ATR% is above its 95th percentile.
+    """
+    r = regime_df.iloc[-2]                       # last closed 4h candle
+    c, p1, p2 = entry_df.iloc[-2], entry_df.iloc[-3], entry_df.iloc[-4]   # closed 1h candles
+    price = float(entry_df.iloc[-1]["close"])
+    r_close, r50, r200 = float(r["close"]), float(r["ma50"]), float(r["ma200"])
+    if r50 > r200 and r_close > r200:
+        regime, direction = "bull", "buy"
+    elif r50 < r200 and r_close < r200:
+        regime, direction = "bear", "sell"
+    else:
+        regime, direction = "neutral", "buy" if r_close >= r200 else "sell"
+
+    rsi = float(c["rsi"])
+    h0, h1, h2 = float(c["macd_hist"]), float(p1["macd_hist"]), float(p2["macd_hist"])
+    long_ = direction == "buy"
+    rsi_ok = 35 <= rsi <= 45 if long_ else 55 <= rsi <= 65
+    turn_ok = (h0 > h1 and h1 <= h2) if long_ else (h0 < h1 and h1 >= h2)
+    cross = (h1 <= 0 < h0) if long_ else (h1 >= 0 > h0)
+
+    atr_hist = entry_df["atr_pct"].dropna()
+    atr_now = float(c["atr_pct"])
+    atr_rank = float((atr_hist < atr_now).mean() * 100) if len(atr_hist) > 20 else 50.0
+    vol_blocked = atr_rank > config.ATR_PERCENTILE_LIMIT
+
+    score = 0.0
+    if regime != "neutral":
+        score += 30
+        gap = abs(r50 - r200) / r200 * 100 if r200 else 0
+        score += min(20.0, gap * 4)
+    score += 25 if rsi_ok else max(0.0, 12 - abs(rsi - (40 if long_ else 60)))
+    score += 25 if (turn_ok or cross) else 0
+    qualified = regime != "neutral" and (rsi_ok or turn_ok or cross) and not vol_blocked
+    if vol_blocked:
+        score *= 0.3
+
+    rsi_state = "oversold" if rsi < 30 else "overbought" if rsi > 70 else ("pullback" if rsi_ok else "neutral")
+    macd_state = ("bullish cross" if cross and long_ else "bearish cross" if cross else
+                  ("bullish turn" if h0 > h1 else "bearish turn"))
+    reasons = [f"Режим 4h: {'бычий' if regime == 'bull' else 'медвежий' if regime == 'bear' else 'нейтральный'}"]
+    if rsi_ok:
+        reasons.append(f"откат RSI {rsi:.0f}")
+    if turn_ok or cross:
+        reasons.append("разворот гистограммы MACD по закрытой свече")
+    if vol_blocked:
+        reasons.append(f"волатильность экстремальная (ATR выше {config.ATR_PERCENTILE_LIMIT:g} перцентиля) — вход запрещён")
+    elif not qualified:
+        reasons.append("сетап не подтверждён")
+    return Signal(pair, direction, round(min(100.0, score), 1), price, round(rsi, 2), rsi_state, macd_state,
+                  _relation(price, float(c["ma50"])), _relation(price, float(c["ma200"])), h0,
+                  ", ".join(reasons) + ".", source, qualified=qualified, regime=regime,
+                  atr=float(c["atr"]), atr_rank=round(atr_rank, 1), vol_blocked=vol_blocked)
+
+
+# ---------------------------------------------------------------- offline feed
+BASE_PRICES = {
+    "BTC/USDT": 66800, "ETH/USDT": 3200, "SOL/USDT": 145, "TON/USDT": 5.4, "XRP/USDT": 0.55,
+    "DOGE/USDT": 0.14, "AVAX/USDT": 28, "LINK/USDT": 14, "ADA/USDT": 0.42, "NEAR/USDT": 5.1,
+    "SUI/USDT": 1.1, "APT/USDT": 8.2, "ARB/USDT": 0.75, "OP/USDT": 1.6, "DOT/USDT": 6.2,
+}
+
+
+class OfflineFeed:
+    """Deterministic synthetic prices: identical across calls and timeframes."""
+
+    def _params(self, pair: str) -> list[tuple[float, float, float]]:
+        h = hashlib.sha256(pair.encode()).digest()
+        return [(0.004 + h[i] / 255 * 0.012, 300 * (i + 1) ** 2.2 + h[i + 5] * 7, h[i + 10] / 40)
+                for i in range(5)]
+
+    def price_at(self, pair: str, t: float) -> float:
+        base = BASE_PRICES.get(pair, 10.0)
+        x = 0.0
+        for amp, period, phase in self._params(pair):
+            x += amp * math.sin(t / period + phase)
+        # small deterministic per-second jitter
+        j = int(hashlib.md5(f"{pair}{int(t)}".encode()).hexdigest()[:6], 16) / 0xFFFFFF - 0.5
+        return base * math.exp(x + j * 0.0006)
+
+    def ohlcv(self, pair: str, timeframe: str, limit: int) -> list[list[float]]:
+        step = TF_SECONDS.get(timeframe, 60)
+        now = time.time()
+        start_bucket = int(now // step) - limit + 1
+        rows = []
+        for b in range(start_bucket, start_bucket + limit):
+            t0 = b * step
+            t1 = min(now, t0 + step)
+            samples = [self.price_at(pair, t0 + (t1 - t0) * k / 11) for k in range(12)]
+            rows.append([t0 * 1000, samples[0], max(samples), min(samples), samples[-1],
+                         abs(hash((pair, b))) % 1000 + 100.0])
+        return rows
+
+    def ticker(self, pair: str) -> dict:
+        now = time.time()
+        last, day_ago = self.price_at(pair, now), self.price_at(pair, now - 86400)
+        return {"symbol": pair, "last": last, "percentage": (last / day_ago - 1) * 100,
+                "high": last * 1.02, "low": last * 0.98, "quoteVolume": 0.0, "source": "offline"}
+
+
+# --------------------------------------------------------------- market service
+class MarketData:
+    def __init__(self) -> None:
+        self._public: ccxt.bybit | None = None
+        self._offline = OfflineFeed()
+        self._tickers: dict[str, dict] = {}
+        self._tickers_ts = 0.0
+        self._ohlcv_cache: dict[tuple[str, str, int], tuple[float, list]] = {}
+        self._lock = asyncio.Lock()
+        self._live_ok: bool | None = None
+        self._last_live_try = 0.0
+
+    @property
+    def public(self) -> ccxt.bybit:
+        if self._public is None:
+            self._public = ccxt.bybit({"enableRateLimit": True, "options": {"defaultType": "swap"}})
+        return self._public
+
+    @property
+    def source(self) -> str:
+        return "bybit" if self._live_ok is not False else "offline"
+
+    async def close(self) -> None:
+        if self._public is not None:
+            await self._public.close()
+            self._public = None
+
+    def _should_try_live(self) -> bool:
+        # After a failure, retry the live API at most once a minute.
+        return self._live_ok is not False or time.time() - self._last_live_try > 60
+
+    def _fail(self, exc: Exception) -> None:
+        if self._live_ok is not False:
+            log.warning("Bybit public API unavailable (%s). %s", type(exc).__name__,
+                        "Using offline feed for DEMO." if config.ALLOW_OFFLINE_FEED else "")
+        self._live_ok = False
+        self._last_live_try = time.time()
+        if not config.ALLOW_OFFLINE_FEED:
+            raise ExchangeError("Биржа Bybit недоступна. Попробуйте позже.") from exc
+
+    async def tickers(self) -> dict[str, dict]:
+        """All 15 pairs, cached for 1 second."""
+        async with self._lock:
+            if time.time() - self._tickers_ts < 1.0 and self._tickers:
+                return self._tickers
+            result: dict[str, dict] = {}
+            if self._should_try_live():
+                try:
+                    raw = await asyncio.wait_for(
+                        self.public.fetch_tickers([to_swap(p) for p in config.PAIRS]), timeout=8)
+                    for sym, t in raw.items():
+                        result[to_pair(sym)] = {"symbol": to_pair(sym), "last": t.get("last"),
+                                                "percentage": t.get("percentage"), "high": t.get("high"),
+                                                "low": t.get("low"), "quoteVolume": t.get("quoteVolume"),
+                                                "source": "bybit"}
+                    self._live_ok = True
+                except Exception as exc:  # noqa: BLE001 - any network/exchange failure
+                    self._fail(exc)
+            if not result:
+                result = {p: self._offline.ticker(p) for p in config.PAIRS}
+            self._tickers, self._tickers_ts = result, time.time()
+            return result
+
+    async def price(self, pair: str) -> float:
+        t = (await self.tickers()).get(pair)
+        if not t or not t.get("last"):
+            raise ExchangeError(f"Нет котировки для {pair}")
+        return float(t["last"])
+
+    async def ohlcv(self, pair: str, timeframe: str = "5m", limit: int = 250) -> list[list[float]]:
+        if pair not in config.PAIRS:
+            raise ExchangeError("Неизвестная пара")
+        key = (pair, timeframe, limit)
+        ttl = {"1m": 2.0, "5m": 5.0, "15m": 10.0}.get(timeframe, 60.0)
+        cached = self._ohlcv_cache.get(key)
+        if cached and time.time() - cached[0] < ttl:
+            return cached[1]
+        rows: list | None = None
+        if self._should_try_live():
+            try:
+                rows = await asyncio.wait_for(
+                    self.public.fetch_ohlcv(to_swap(pair), timeframe, limit=limit), timeout=8)
+                self._live_ok = True
+            except Exception as exc:  # noqa: BLE001
+                self._fail(exc)
+        if not rows:
+            rows = self._offline.ohlcv(pair, timeframe, limit)
+        self._ohlcv_cache[key] = (time.time(), rows)
+        return rows
+
+    async def frame(self, pair: str, timeframe: str = "5m", limit: int = 250) -> pd.DataFrame:
+        return add_indicators(ohlcv_to_df(await self.ohlcv(pair, timeframe, limit)))
+
+    async def analyze(self, pair: str) -> Signal:
+        regime_df = await self.frame(pair, config.REGIME_TIMEFRAME, 250)
+        entry_df = await self.frame(pair, config.ENTRY_TIMEFRAME, 1000)
+        return evaluate_mtf(pair, regime_df, entry_df, self.source)
+
+    async def scan(self, pairs: list[str] | None = None,
+                   min_score: float = 0.0) -> tuple[Signal | None, list[Signal]]:
+        """Analyse all pairs concurrently; best = strongest QUALIFIED setup (or None)."""
+        pairs = pairs or config.PAIRS
+        results = await asyncio.gather(*(self.analyze(p) for p in pairs), return_exceptions=True)
+        signals = [r for r in results if isinstance(r, Signal)]
+        for p, r in zip(pairs, results):
+            if not isinstance(r, Signal):
+                log.debug("scan %s failed: %s", p, r)
+        signals.sort(key=lambda s: (s.qualified, s.score), reverse=True)
+        best = next((s for s in signals if s.qualified and s.score >= min_score), None)
+        return best, signals
+
+    async def correlation(self, a: str, b: str, timeframe: str = "1h", n: int = 200) -> float:
+        """Pearson correlation of hourly returns between two pairs."""
+        if a == b:
+            return 1.0
+        ra = ohlcv_to_df(await self.ohlcv(a, timeframe, n))["close"].pct_change()
+        rb = ohlcv_to_df(await self.ohlcv(b, timeframe, n))["close"].pct_change()
+        joined = pd.concat([ra, rb], axis=1, join="inner").dropna()
+        if len(joined) < 30:
+            return 0.0
+        value = float(joined.iloc[:, 0].corr(joined.iloc[:, 1]))
+        return 0.0 if math.isnan(value) else value
+
+    async def funding_rates(self) -> list[dict]:
+        """Current funding of the 15 perpetuals (live API only)."""
+        if not self._should_try_live():
+            raise ExchangeError("Bybit недоступен — данные о фандинге получить нельзя")
+        try:
+            raw = await asyncio.wait_for(self.public.fetch_funding_rates([to_swap(p) for p in config.PAIRS]), 10)
+            self._live_ok = True
+        except Exception as exc:  # noqa: BLE001
+            self._fail(exc)
+            raise ExchangeError("Bybit недоступен — данные о фандинге получить нельзя") from exc
+        out = []
+        for sym, fr in raw.items():
+            rate = float(fr.get("fundingRate") or 0)
+            interval_h = 8
+            info = fr.get("info") or {}
+            if info.get("fundingIntervalHour"):
+                interval_h = int(info["fundingIntervalHour"])
+            per_year = rate * (24 / interval_h) * 365 * 100
+            out.append({"pair": to_pair(sym), "rate": rate * 100, "interval_h": interval_h, "apr": per_year,
+                        "next": fr.get("fundingTimestamp"), "mark": fr.get("markPrice")})
+        out.sort(key=lambda x: abs(x["apr"]), reverse=True)
+        return out
+
+
+market = MarketData()
+
+
+# ------------------------------------------------------------- private client
+def private_client(mode: str, api_key: str, api_secret: str) -> ccxt.bybit:
+    ex = ccxt.bybit({
+        "apiKey": api_key,
+        "secret": api_secret,
+        "enableRateLimit": True,
+        "options": {"defaultType": "swap", "recvWindow": 10000},
+    })
+    if mode == config.MODE_TESTNET:
+        ex.set_sandbox_mode(True)
+    return ex
+
+
+async def _with_client(mode: str, keys: tuple[str, str], fn):
+    ex = private_client(mode, *keys)
+    try:
+        return await fn(ex)
+    except ccxt.AuthenticationError as exc:
+        raise ExchangeError("Неверный API ключ или секрет (или ключ создан для другой сети).") from exc
+    except ccxt.PermissionDenied as exc:
+        raise ExchangeError("У ключа недостаточно прав (нужна торговля деривативами / Unified Trading).") from exc
+    except ccxt.InsufficientFunds as exc:
+        raise ExchangeError("Недостаточно средств на счёте Bybit.") from exc
+    except (ccxt.NetworkError, asyncio.TimeoutError) as exc:
+        raise ExchangeError("Bybit не отвечает. Проверьте соединение и попробуйте ещё раз.") from exc
+    except ccxt.ExchangeError as exc:
+        raise ExchangeError(f"Ошибка Bybit: {str(exc)[:180]}") from exc
+    finally:
+        await ex.close()
+
+
+def _usdt_from_balance(bal: dict) -> float:
+    usdt = bal.get("USDT") or {}
+    total = usdt.get("total")
+    if total is None:
+        total = (bal.get("total") or {}).get("USDT", 0)
+    return float(total or 0)
+
+
+async def validate_keys(mode: str, keys: tuple[str, str]) -> dict:
+    """Check that keys work and that withdrawals are NOT permitted."""
+    async def run(ex: ccxt.bybit) -> dict:
+        bal = await ex.fetch_balance({"type": "unified"})
+        info: dict[str, Any] = {"balance": _usdt_from_balance(bal), "withdraw": False, "read_only": False}
+        try:
+            resp = await ex.privateGetV5UserQueryApi()
+            res = resp.get("result", {})
+            perms = res.get("permissions", {}) or {}
+            wallet = perms.get("Wallet", []) or []
+            info["withdraw"] = any("Withdraw" in p for p in wallet)
+            info["read_only"] = str(res.get("readOnly")) == "1"
+            info["uid"] = res.get("userID")
+            info["permissions"] = {k: v for k, v in perms.items() if v}
+        except Exception as exc:  # noqa: BLE001 - permission query is best effort
+            log.info("query-api failed: %s", exc)
+        return info
+    return await _with_client(mode, keys, run)
+
+
+async def fetch_usdt_balance(mode: str, keys: tuple[str, str]) -> float:
+    async def run(ex):
+        return _usdt_from_balance(await ex.fetch_balance({"type": "unified"}))
+    return await _with_client(mode, keys, run)
+
+
+async def fetch_deposit_address(mode: str, keys: tuple[str, str], network: str) -> dict:
+    net = config.DEPOSIT_NETWORKS.get(network)
+    if not net:
+        raise ExchangeError("Неизвестная сеть")
+
+    async def run(ex):
+        addr = await ex.fetch_deposit_address("USDT", {"network": net["ccxt"]})
+        return {"address": addr.get("address"), "tag": addr.get("tag"), "network": network,
+                "label": net["label"]}
+    return await _with_client(mode, keys, run)
+
+
+def _round_qty(ex: ccxt.bybit, symbol: str, qty: float) -> float:
+    return float(ex.amount_to_precision(symbol, qty))
+
+
+async def open_position(mode: str, keys: tuple[str, str], pair: str, side: str, qty_usd: float,
+                        leverage: int, tp: float, sl: float) -> dict:
+    """Market order on the linear perpetual with exchange-side TP/SL."""
+    symbol = to_swap(pair)
+
+    async def run(ex: ccxt.bybit) -> dict:
+        await ex.load_markets()
+        try:
+            await ex.set_margin_mode("isolated", symbol, {"leverage": leverage})
+        except Exception as exc:  # noqa: BLE001 - unified accounts may manage margin mode account-wide
+            log.info("isolated margin not set for %s: %s", symbol, exc)
+        try:
+            await ex.set_leverage(leverage, symbol)
+        except ccxt.ExchangeError as exc:  # "leverage not modified" is fine
+            if "not modified" not in str(exc).lower():
+                raise
+        ticker = await ex.fetch_ticker(symbol)
+        price = float(ticker["last"])
+        qty = _round_qty(ex, symbol, qty_usd / price)
+        market_info = ex.market(symbol)
+        min_qty = (market_info.get("limits", {}).get("amount", {}) or {}).get("min") or 0
+        if qty <= 0 or qty < min_qty:
+            raise ExchangeError(f"Сумма слишком мала для {pair} (мин. объём {min_qty}).")
+        order = await ex.create_order(symbol, "market", side, qty, None, {
+            "takeProfit": {"triggerPrice": float(ex.price_to_precision(symbol, tp))},
+            "stopLoss": {"triggerPrice": float(ex.price_to_precision(symbol, sl))},
+            "positionIdx": 0,
+        })
+        avg = order.get("average") or price
+        return {"order_id": order.get("id"), "qty": qty, "entry": float(avg)}
+    return await _with_client(mode, keys, run)
+
+
+async def position_size(mode: str, keys: tuple[str, str], pair: str) -> float:
+    symbol = to_swap(pair)
+
+    async def run(ex):
+        positions = await ex.fetch_positions([symbol])
+        return sum(abs(float(p.get("contracts") or 0)) for p in positions)
+    return await _with_client(mode, keys, run)
+
+
+async def close_position(mode: str, keys: tuple[str, str], pair: str, side: str, qty: float) -> float:
+    """Reduce-only market close; returns the fill price."""
+    symbol = to_swap(pair)
+    close_side = "sell" if side == "buy" else "buy"
+
+    async def run(ex):
+        await ex.load_markets()
+        order = await ex.create_order(symbol, "market", close_side, qty, None,
+                                      {"reduceOnly": True, "positionIdx": 0})
+        if order.get("average"):
+            return float(order["average"])
+        return float((await ex.fetch_ticker(symbol))["last"])
+    return await _with_client(mode, keys, run)
+
+
+async def last_closed_pnl(mode: str, keys: tuple[str, str], pair: str, since_ms: int) -> dict | None:
+    """Exit price and realised PnL of the last position closed on the exchange (TP/SL)."""
+    symbol = to_swap(pair)
+
+    async def run(ex):
+        await ex.load_markets()
+        resp = await ex.privateGetV5PositionClosedPnl({"category": "linear", "symbol": ex.market_id(symbol),
+                                                       "startTime": since_ms, "limit": 5})
+        items = resp.get("result", {}).get("list", []) or []
+        if not items:
+            return None
+        it = items[0]
+        return {"exit": float(it.get("avgExitPrice") or 0), "pnl": float(it.get("closedPnl") or 0)}
+    return await _with_client(mode, keys, run)
+
+
+async def set_stop_loss(mode: str, keys: tuple[str, str], pair: str, stop: float) -> None:
+    """Move the exchange-side stop of an open position (used for breakeven)."""
+    symbol = to_swap(pair)
+
+    async def run(ex):
+        await ex.load_markets()
+        await ex.privatePostV5PositionTradingStop({
+            "category": "linear", "symbol": ex.market_id(symbol), "positionIdx": 0,
+            "stopLoss": ex.price_to_precision(symbol, stop), "tpslMode": "Full",
+        })
+    await _with_client(mode, keys, run)

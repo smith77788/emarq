@@ -1,0 +1,85 @@
+"""Single entry point: FastAPI (Mini App + REST API) on PORT and the aiogram bot (long polling)."""
+from __future__ import annotations
+
+import asyncio
+import logging
+import signal
+
+import uvicorn
+from aiogram import Bot, Dispatcher
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ParseMode
+
+import config
+from database import db
+from services import autotrader
+from services.market_data import market
+from webapp.api import app
+
+logging.basicConfig(level=config.LOG_LEVEL, format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
+log = logging.getLogger("mint")
+
+
+async def main() -> None:
+    await db.init_db()
+    await db.mark_stale_sessions()
+
+    server = uvicorn.Server(uvicorn.Config(app, host=config.HOST, port=config.PORT, log_level="warning",
+                                           proxy_headers=True, forwarded_allow_ips="*"))
+    server.install_signal_handlers = lambda: None  # signals are handled below
+
+    bot: Bot | None = None
+    dp: Dispatcher | None = None
+    if config.BOT_TOKEN:
+        from bot.handlers import router, setup
+
+        bot = Bot(config.BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+        dp = Dispatcher()
+        dp.include_router(router)
+        await setup(bot)
+        app.state.bot = bot
+    else:
+        log.warning("BOT_TOKEN is empty: starting the web API only (DEV_MODE=%s).", config.DEV_MODE)
+
+    autotrader.monitor.start()
+    autotrader.copy_worker.start()
+
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(sig, stop.set)
+        except NotImplementedError:  # Windows
+            pass
+
+    tasks = [asyncio.create_task(server.serve(), name="web")]
+    if bot and dp:
+        tasks.append(asyncio.create_task(
+            dp.start_polling(bot, handle_signals=False, allowed_updates=dp.resolve_used_update_types()),
+            name="bot"))
+    log.info("MINT AUTOBOT started: http://%s:%s  (Mini App URL: %s)", config.HOST, config.PORT, config.WEBAPP_URL)
+
+    waiter = asyncio.create_task(stop.wait())
+    done, _ = await asyncio.wait([waiter, *tasks], return_when=asyncio.FIRST_COMPLETED)
+    for t in done:
+        if t is not waiter and t.exception():
+            log.error("task %s crashed: %r", t.get_name(), t.exception())
+
+    log.info("Shutting down…")
+    server.should_exit = True
+    if dp:
+        await dp.stop_polling()
+    await autotrader.monitor.stop()
+    await autotrader.copy_worker.stop()
+    await asyncio.gather(*tasks, return_exceptions=True)
+    if bot:
+        await bot.session.close()
+    await market.close()
+    await db.close_db()
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass
