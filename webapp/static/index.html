@@ -7,7 +7,7 @@
   <title>BLACKBOX</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=6">
+  <link rel="stylesheet" href="/static/styles.css?v=7">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <!-- TradingView Lightweight Charts v4.2.3 (Apache-2.0), vendored so the app works without a CDN -->
   <script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
@@ -53,7 +53,7 @@
           <span class="pair-sub"><span id="pairPrice">—</span> · <span id="clock">--:--:--</span></span>
         </span>
       </button>
-      <span class="feed" id="feedBadge" hidden>офлайн</span>
+      <span class="feed-dot" id="feedBadge" title="офлайн"></span>
     </div>
     <div class="tools-row">
       <button class="tool" id="tfBtn" data-tour="timeframe">1m</button>
@@ -67,6 +67,7 @@
       <button class="tool ai" id="aiBtn">AI</button>
     </div>
     <div class="chart-wrap">
+      <div class="chart-bg" id="chartBg"></div>
       <div id="chart"></div>
       <div id="rsiChart" hidden></div>
       <div class="chart-overlay" id="positionBadge" hidden></div>
@@ -86,7 +87,7 @@
       </div>
       <div class="order-meta">
         <span><span data-i18n="profit">Доход при TP</span>: <b class="up" id="potential">+$0.00</b></span>
-        <span class="muted" id="levelInfo">NEWBIE · TP +1.5% / SL -1%</span>
+        <span class="muted" id="levelInfo" hidden>NEWBIE · TP +1.5% / SL -1%</span>
       </div>
       <div class="order-buttons" data-tour="direction">
         <button class="buy" id="buyBtn"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg> BUY</button>
@@ -220,6 +221,6 @@
 </div>
 
 <script src="/static/chart.js?v=3"></script>
-<script src="/static/app.js?v=4"></script>
+<script src="/static/app.js?v=5"></script>
 </body>
 </html>

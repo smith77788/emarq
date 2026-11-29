@@ -374,7 +374,7 @@
   }
 
   // ------------------------------------------------------------------ copytrading
-  const AV_COLORS = ["#2ee59d", "#4c8dff", "#a46bff", "#f5c451", "#ff7a59", "#36c2ff"];
+  const AV_COLORS = ["#2ee59d", "#4c8dff", "#a46bff", "#e1cc71", "#5ad1b0", "#36c2ff"];
   function leaderRow(r) {
     const initials = esc((r.name || "?").replace(/^AI /, "").slice(0, 2).toUpperCase());
     const color = AV_COLORS[Math.abs(r.id) % AV_COLORS.length];
