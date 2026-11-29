@@ -762,7 +762,7 @@ async def cb_deposit(cb: CallbackQuery) -> None:
 @router.callback_query(F.data == "deposit:addr")
 async def cb_deposit_addr(cb: CallbackQuery) -> None:
     user = await ensure_user(cb)
-    mode = user["mode"] if user["mode"] != config.MODE_DEMO else config.MODE_MAINNET
+    mode = config.MODE_MAINNET  # on-chain deposits are MAINNET-only: testnet does not credit real coins
     if not await db.get_api_keys(user["id"], mode):
         await cb.answer("Сначала подключи API-ключ Bybit MAINNET в Mini App", show_alert=True)
         return
@@ -774,7 +774,7 @@ async def cb_deposit_addr(cb: CallbackQuery) -> None:
 async def cb_deposit_net(cb: CallbackQuery) -> None:
     user = await ensure_user(cb)
     network = cb.data.rsplit(":", 1)[1]
-    mode = user["mode"] if user["mode"] != config.MODE_DEMO else config.MODE_MAINNET
+    mode = config.MODE_MAINNET  # on-chain deposits are MAINNET-only: testnet does not credit real coins
     keys = await db.get_api_keys(user["id"], mode)
     if not keys:
         await cb.answer("API-ключ не подключён", show_alert=True)
@@ -793,7 +793,9 @@ async def cb_deposit_net(cb: CallbackQuery) -> None:
         qr = None
     caption = (f"🏦 <b>Депозит {e(addr['label'])}</b> · {config.MODE_LABELS[mode]}\n\n"
                f"Адрес твоего счёта Bybit:\n<code>{e(addr['address'])}</code>\n"
-               + (f"Memo/Tag: <code>{e(addr['tag'])}</code>\n" if addr.get("tag") else "")
+               + (f"Memo/Tag: <code>{e(addr['tag'])}</code>\n"
+                  "❗ Без Memo/Tag депозит не будет зачислен — укажи его обязательно.\n" if addr.get("tag") else "")
+               + (f"Минимальный депозит: <b>{addr['min']:g} USDT</b> — меньше не зачисляется.\n" if addr.get("min") else "")
                + "\n⚠️ Отправляй только USDT и только в выбранной сети.\n"
                  "💡 Депозит приходит в кошелёк <b>Funding</b> на Bybit. После зачисления нажми "
                  "«💸 Зачислить на торговый счёт» — средства перейдут в Unified Trading, откуда торгует бот.")
@@ -815,19 +817,22 @@ async def cb_deposit_sync(cb: CallbackQuery) -> None:
         return
     await cb.answer("Проверяю Funding и перевожу…")
     try:
-        funding = await md.fetch_funding_balance(mode, keys)
-        if funding >= 0.01:
-            await md.transfer_funding_to_unified(mode, keys, round(funding, 4))
+        res = await md.sweep_funding_to_unified(mode, keys)
         balance = await at.get_balance(await db.get_user(user["id"]), mode, refresh=True)
     except md.ExchangeError as exc:
         if cb.message:
             await cb.message.answer(f"⚠️ {e(str(exc))}")
         return
+    moved = res["moved"]
     await update_pin(user["id"])
     if cb.message:
-        if funding >= 0.01:
-            await cb.message.answer(f"✅ Зачислено <b>{funding:.2f} USDT</b> на торговый счёт.\n"
+        if res["status"] == "ok":
+            await cb.message.answer(f"✅ Зачислено <b>{moved:.2f} USDT</b> на торговый счёт.\n"
                                     f"💰 Баланс {config.MODE_LABELS[mode]}: <b>{balance:,.2f} USDT</b>",
+                                    reply_markup=kb.back_main())
+        elif res["status"] == "pending":
+            await cb.message.answer(f"⏳ Перевод <b>{moved:.2f} USDT</b> Funding → Unified принят Bybit и "
+                                    "обрабатывается. Баланс обновится через минуту — не повторяйте перевод.",
                                     reply_markup=kb.back_main())
         else:
             await cb.message.answer(f"На кошельке Funding пока пусто. Текущий торговый баланс "
