@@ -46,6 +46,16 @@
 Регистрация хуков — в `run.py` при старте:
 
 ```python
-from features.integration import register_all   # появится после слияния базы
+from features.integration import register_all
 register_all()
 ```
+
+Адаптер `features/integration.py` уже реализован:
+- `pre_order_guard` — объединяет risk-of-ruin (#2) и готов к news-autostop (#7); fail-open.
+- `record_closed_trade` — строит запись трек-рекорда (#8) по закрытой сделке.
+- `signal_explanation` — блок «Почему этот вход» (#3) для карточки сигнала.
+
+Хуки берут закрытые сделки из `db.trade_history(user_id, mode)` (поля `pnl`, `risk_usd`),
+маппят состояния индикаторов базового `Signal` (`macd_state`, `regime`, `ma50_state`) в
+числовые факторы объяснителя. Остаётся добавить миграцию таблицы `ledger_entries` для
+постоянного хранения цепочки трек-рекорда.

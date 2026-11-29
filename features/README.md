@@ -14,7 +14,7 @@
 | `trust_wallet/` | #10 Рейтинг доверия (риск+стабильность) + revenue share по HWM | готов, после копитрейдинга базы |
 | `support_pool/` | #5 Фонд поддержки на Минтах (бонус-механика, не страховка) | готов, после экономики Минтов |
 
-Точки подключения к базовой платформе: [`../docs/INTEGRATION.md`](../docs/INTEGRATION.md).
+Адаптер `integration.py` регистрирует все хуки в базовой платформе — вызвать `features.integration.register_all()` из `run.py` при старте. Точки подключения описаны в [`../docs/INTEGRATION.md`](../docs/INTEGRATION.md).
 
 ## Пример
 
