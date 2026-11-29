@@ -13,16 +13,20 @@ from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import (
     BufferedInputFile,
     CallbackQuery,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
     LabeledPrice,
     MenuButtonWebApp,
     Message,
     PreCheckoutQuery,
+    ReplyKeyboardRemove,
     WebAppInfo,
 )
 
 import config
 from bot import keyboards as kb
 from database import db
+from features import integration
 from services import autotrader as at
 from services import chart_generator as charts
 from services import market_data as md
@@ -73,6 +77,59 @@ async def setup(bot: Bot) -> None:
 
 def bot_username() -> str:
     return _bot_username
+
+
+# -------------------------------------------------------- quiet mode (#11)
+def make_notification_sender(bot: Bot):
+    """send(user_id, text, silent) для тихого режима и планировщика дайджеста."""
+    async def send(user_id: int, text: str, silent: bool) -> None:
+        user = await db.get_user(user_id)
+        if not user or not user.get("chat_id"):
+            return
+        try:
+            await bot.send_message(user["chat_id"], text, disable_notification=silent,
+                                   disable_web_page_preview=True)
+        except (TelegramBadRequest, TelegramForbiddenError) as exc:
+            log.info("notification send failed for %s: %s", user_id, exc)
+    return send
+
+
+def _quiet_markup(buttons: list[list[tuple[str, str]]]) -> InlineKeyboardMarkup:
+    rows = [[InlineKeyboardButton(text=label, callback_data=data) for label, data in row] for row in buttons]
+    rows.append([InlineKeyboardButton(text="◀️ Главное меню", callback_data="menu:main")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+@router.message(Command("quiet"))
+async def cmd_quiet(message: Message) -> None:
+    user = await ensure_user(message)
+    from features.quiet_mode import service as quiet
+    conn = integration._feature_conn()
+    try:
+        prefs = quiet.store.get_prefs(conn, user["id"])
+        text, buttons = quiet.quiet_menu(prefs)
+    finally:
+        conn.close()
+    await message.answer(text, reply_markup=_quiet_markup(buttons))
+
+
+@router.callback_query(F.data.startswith("quiet:"))
+async def cb_quiet(cb: CallbackQuery) -> None:
+    user = await ensure_user(cb)
+    from features.quiet_mode import service as quiet
+    conn = integration._feature_conn()
+    try:
+        try:
+            quiet.handle_quiet_callback(conn, user["id"], cb.data)
+        except ValueError:
+            await cb.answer()
+            return
+        prefs = quiet.store.get_prefs(conn, user["id"])
+        text, buttons = quiet.quiet_menu(prefs)
+    finally:
+        conn.close()
+    await cb.answer("Сохранено")
+    await safe_edit(cb, text, _quiet_markup(buttons))
 
 
 # ------------------------------------------------------------ pinned message
@@ -219,12 +276,11 @@ async def send_main_menu(target: Message, user: dict) -> None:
     unlocked = await at.unlocked_levels(user)
     lv = config.get_level(min(user["level"], unlocked))
     bal = await at.get_balance(user)
-    text = (f"🏠 <b>Главное меню</b>\n\n"
-            f"🎮 Счёт: <b>{mode_label(user)}</b> · 💰 {money(bal)}\n"
-            f"🎯 Стратегия: <b>{lv.title}</b> · ⏳ {user['expiration']}\n"
-            f"{config.UNIT_EMOJI} {config.UNIT_TITLE}: <b>{user['mints']}</b>\n\n"
-            "Нужна помощь? Раздел <b>Поддержка</b> в Mini App или FAQ.\n"
-            f"👀 Нажми «🚀 Запустить АВТОТРЕЙД {mode_label(user)}».")
+    text = (f"<b>Главное меню</b>\n\n"
+            f"Счёт — <b>{mode_label(user)}</b> · {money(bal)}\n"
+            f"Стратегия — <b>{lv.title}</b> · {user['expiration']}\n"
+            f"{config.UNIT_TITLE} — <b>{user['mints']}</b>\n\n"
+            "Помощь — раздел «Поддержка» в Mini App или FAQ.")
     await target.answer(text, reply_markup=kb.main_menu(user["mode"]))
 
 
@@ -253,12 +309,12 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
         )
     else:
         await message.answer(
-            f"👋 <b>С возвращением, {e(u.first_name or 'трейдер')}!</b>\n\n"
-            f"У тебя <b>{config.units(user['mints'])}</b> {config.UNIT_EMOJI} и {money(await at.get_balance(user))} "
+            f"<b>С возвращением, {e(u.first_name or 'трейдер')}.</b>\n\n"
+            f"У тебя <b>{config.units(user['mints'])}</b> и {money(await at.get_balance(user))} "
             f"на счёте {mode_label(user)}.",
             reply_markup=kb.main_menu(user["mode"]),
         )
-    await message.answer("⌨️ Меню управления — кнопки снизу 👇", reply_markup=kb.reply_menu(user["mode"]))
+    await message.answer("Управление — кнопками под сообщениями.", reply_markup=ReplyKeyboardRemove())
     await update_pin(u.id)
 
 
@@ -358,8 +414,6 @@ async def cb_set_mode(cb: CallbackQuery) -> None:
         await at.get_balance(user, mode, refresh=True)
     await cb.answer(f"Активный счёт: {config.MODE_LABELS[mode]}")
     await safe_edit(cb, await account_text(await db.get_user(user["id"])), kb.account_kb(mode))
-    if cb.message:
-        await cb.message.answer("⌨️ Меню обновлено", reply_markup=kb.reply_menu(mode))
     await update_pin(user["id"])
 
 
@@ -543,9 +597,9 @@ async def cb_wheel(cb: CallbackQuery) -> None:
     wait = int(user["last_wheel_at"] + config.WHEEL_COOLDOWN_HOURS * 3600 - time.time())
     await cb.answer()
     sectors = " · ".join(f"{s}" for s in sorted(set(config.WHEEL_SECTORS)))
-    text = ("🎰 <b>Колесо Фортуны</b>\n\n"
-            f"Раз в {config.WHEEL_COOLDOWN_HOURS} часа крути колесо и получай бонусные Orbis: {sectors} 🟠\n\n")
-    text += "Колесо готово — жми «Крутить!»" if wait <= 0 else f"⏳ Следующая попытка через {_fmt_wait(wait)}"
+    text = ("<b>Колесо Фортуны</b>\n\n"
+            f"Раз в {config.WHEEL_COOLDOWN_HOURS} ч — бонусные Orbis: {sectors}\n\n")
+    text += "Готово к спину." if wait <= 0 else f"Следующая попытка через {_fmt_wait(wait)}"
     if cb.message:
         await cb.message.answer(text, reply_markup=kb.wheel_kb(wait <= 0))
 
@@ -557,24 +611,32 @@ async def cb_wheel_spin(cb: CallbackQuery) -> None:
     if not res["ok"]:
         await cb.answer(f"Следующая попытка через {_fmt_wait(res['wait'])}", show_alert=True)
         return
-    await cb.answer("Крутим! 🎰")
+    await cb.answer()
     sectors = res["sectors"]
-    frames = 12
     msg = cb.message
-    if msg:
-        for i in range(frames):
-            idx = (res["sector"] - frames + 1 + i) % len(sectors)
-            row = " ".join(("[" + str(sectors[(idx + k) % len(sectors)]) + "]") if k == 0 else
-                           str(sectors[(idx + k) % len(sectors)]) for k in range(-2, 3))
-            try:
-                await msg.edit_text(f"🎰 <b>Колесо крутится…</b>\n\n<code>{row}</code>\n\n{'🟠' * (i % 4 + 1)}")
-            except TelegramBadRequest:
-                pass
-            await asyncio.sleep(0.25 + i * 0.03)
-        await msg.edit_text(f"🎉 <b>Выигрыш: +{config.units(res['prize'])}!</b> {config.UNIT_EMOJI}\n\n"
-                            f"Теперь у тебя <b>{config.units(res['mints'])}</b> — это {res['mints']} циклов автотрейда.\n"
-                            f"Возвращайся через {config.WHEEL_COOLDOWN_HOURS} часа!",
-                            reply_markup=kb.wheel_kb(False))
+    if not msg:
+        return
+
+    def reel(value, *, spinning: bool, tail: str = "") -> str:
+        box = (f"<code>╭───────────╮\n"
+               f"│   {str(value).center(5)}   │\n"
+               f"╰───────────╯</code>")
+        if spinning:
+            return f"<b>Колесо Фортуны</b>\n\n{box}\n\nвращается{tail}"
+        return (f"<b>Колесо Фортуны</b>\n\n{box}\n\n"
+                f"Выигрыш: <b>+{config.units(res['prize'])}</b> 🟠\n"
+                f"Баланс: <b>{config.units(res['mints'])}</b> · {res['mints']} циклов автотрейда\n"
+                f"Следующий спин через {config.WHEEL_COOLDOWN_HOURS} ч")
+
+    frames = 14
+    for i in range(frames):
+        idx = (res["sector"] - frames + 1 + i) % len(sectors)
+        try:
+            await msg.edit_text(reel(sectors[idx], spinning=True, tail="." * (i % 3 + 1)))
+        except TelegramBadRequest:
+            pass
+        await asyncio.sleep(0.16 + i * 0.045)  # eases out, like a wheel slowing to a stop
+    await msg.edit_text(reel(res["prize"], spinning=False), reply_markup=kb.wheel_kb(False))
 
 
 # -------------------------------------------------------------------- invite
@@ -949,10 +1011,12 @@ async def _on_trade_closed(trade: dict) -> None:
             f"{REASON_TEXT.get(trade['close_reason'], trade['close_reason'])}\n"
             f"Результат: <b>{money(pnl, True)}</b> ({trade['pnl_pct']:+.1f}%)")
     await db.add_notification(user["id"], text.replace("<b>", "").replace("</b>", ""), "trade")
-    if user["settings"].get("notifications", True) and user.get("chat_id"):
+    # Тихий режим (#11): решает, слать сейчас или отложить в дайджест.
+    do_send, silent = integration.decide_delivery(user["id"], "trade_closed")
+    if do_send and user["settings"].get("notifications", True) and user.get("chat_id"):
         try:
             await _bot.send_message(user["chat_id"], text, reply_markup=kb.trade_closed_kb(),
-                                    disable_notification=not user["settings"].get("sound", True))
+                                    disable_notification=silent or not user["settings"].get("sound", True))
         except (TelegramBadRequest, TelegramForbiddenError):
             pass
 
@@ -1019,4 +1083,4 @@ async def cmd_stats(message: Message) -> None:
 @router.message(F.text)
 async def fallback(message: Message) -> None:
     user = await ensure_user(message)
-    await message.answer("Не понял команду 🤔 Воспользуйся меню 👇", reply_markup=kb.main_menu(user["mode"]))
+    await message.answer("Не понял команду. Воспользуйся меню ниже.", reply_markup=kb.main_menu(user["mode"]))
