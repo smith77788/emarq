@@ -15,13 +15,14 @@
       this.el = el;
       this.rsiEl = rsiEl;
       this.type = "candles";
-      this.indicators = { ma50: true, ma200: true, rsi: false };
+      this.indicators = { ma50: false, ma200: false, rsi: false }; // spec 10#13: MA off by default
       this.data = [];
       this.priceLines = [];
       this.precision = 2;
       this.loadingHistory = false;
       this.onNeedHistory = null; // set by app: (oldestTime) => Promise
       this._build();
+      this._applyVisibility();
       new ResizeObserver(() => this._resize()).observe(el);
     }
 
@@ -46,8 +47,8 @@
       const LW = window.LightweightCharts;
       this.chart = LW.createChart(this.el, Object.assign({ autoSize: false, width: this.el.clientWidth, height: this.el.clientHeight }, this._theme()));
       this.candles = this.chart.addCandlestickSeries({
-        upColor: css("--up"), downColor: css("--red"), borderVisible: false,
-        wickUpColor: css("--up"), wickDownColor: css("--red"),
+        upColor: css("--candle-up"), downColor: css("--candle-down"), borderVisible: false,
+        wickUpColor: css("--candle-up"), wickDownColor: css("--candle-down"),
       });
       this.line = this.chart.addAreaSeries({
         lineColor: css("--up"), topColor: "rgba(143,217,180,.20)", bottomColor: "rgba(143,217,180,0)", lineWidth: 2, visible: false,
@@ -75,7 +76,7 @@
     applyTheme() {
       this.chart.applyOptions(this._theme());
       this.rsiChart.applyOptions(this._theme());
-      this.candles.applyOptions({ upColor: css("--up"), downColor: css("--red"), wickUpColor: css("--up"), wickDownColor: css("--red") });
+      this.candles.applyOptions({ upColor: css("--candle-up"), downColor: css("--candle-down"), wickUpColor: css("--candle-up"), wickDownColor: css("--candle-down") });
       this.line.applyOptions({ lineColor: css("--up") });
       this.ma50.applyOptions({ color: css("--ma50") || "#e1cc71" });
       this.ma200.applyOptions({ color: css("--ma200") || "#6f8bd6" });

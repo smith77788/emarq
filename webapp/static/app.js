@@ -980,7 +980,7 @@
     } else {
       // graceful fallback: keep the app usable without the chart library
       $("#chart").innerHTML = '<div class="empty" style="height:100%">График недоступен: не загрузилась библиотека графиков</div>';
-      S.chart = { indicators: { ma50: true, ma200: true, rsi: false }, type: "candles", setData() {}, clear() {}, prependHistory() {}, tick() {}, fit() {}, setPositions() {}, setType(t) { this.type = t; }, toggleIndicator(k) { this.indicators[k] = !this.indicators[k]; }, applyTheme() {}, _resize() {} };
+      S.chart = { indicators: { ma50: false, ma200: false, rsi: false }, type: "candles", setData() {}, clear() {}, prependHistory() {}, tick() {}, fit() {}, setPositions() {}, setType(t) { this.type = t; }, toggleIndicator(k) { this.indicators[k] = !this.indicators[k]; }, applyTheme() {}, _resize() {} };
     }
     renderIndChips();
     try {
