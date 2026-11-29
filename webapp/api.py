@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl
 
+import pandas as pd
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -558,14 +559,20 @@ async def candles(pair: str = Query("BTC/USDT"), tf: str = Query("1m"), limit: i
     if tf not in config.TIMEFRAMES:
         raise HTTPException(400, "Неизвестный таймфрейм")
     df = await market.frame(pair, tf, limit, end_ts=float(before) if before else None)
-    rows = []
-    for ts, r in df.iterrows():
-        rows.append({"time": int(ts.timestamp()), "open": r["open"], "high": r["high"], "low": r["low"],
-                     "close": r["close"], "volume": r["volume"],
-                     "ma50": None if r["ma50"] != r["ma50"] else round(float(r["ma50"]), 8),
-                     "ma200": None if r["ma200"] != r["ma200"] else round(float(r["ma200"]), 8),
-                     "rsi": None if r["rsi"] != r["rsi"] else round(float(r["rsi"]), 2)})
+    rows = _candle_rows(df)
     return {"pair": pair, "tf": tf, "candles": rows, "feed": market.source}
+
+
+def _candle_rows(df) -> list[dict]:
+    """Vectorised serialisation (iterrows over 1000 bars was ~50 ms of blocked event loop)."""
+    out = df[["open", "high", "low", "close", "volume"]].copy()
+    epoch = pd.Timestamp(0, tz=df.index.tz) if df.index.tz is not None else pd.Timestamp(0)
+    out.insert(0, "time", ((df.index - epoch) // pd.Timedelta(seconds=1)).astype("int64"))
+    out["ma50"] = df["ma50"].round(8)
+    out["ma200"] = df["ma200"].round(8)
+    out["rsi"] = df["rsi"].round(2)
+    out = out.astype(object).where(out.notna(), None)
+    return out.to_dict("records")
 
 
 @app.get("/api/signal", dependencies=[Depends(limit_ip("public"))])
