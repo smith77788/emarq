@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextvars
 import hashlib
 import hmac
 import json
@@ -17,6 +18,7 @@ from typing import Any
 from urllib.parse import parse_qsl
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -28,12 +30,64 @@ from services import autotrader as at
 from services import chart_generator as charts
 from services import market_data as md
 from services.market_data import ExchangeError, market
+from webapp import ratelimit
 
 log = logging.getLogger(__name__)
 STATIC_DIR = Path(__file__).parent / "static"
 
 app = FastAPI(title="BLACKBOX API", docs_url=None, redoc_url=None)
 app.state.bot = None  # set by run.py
+app.add_middleware(GZipMiddleware, minimum_size=1024)
+
+# Background tasks started from request handlers. asyncio only keeps weak references to
+# tasks, so an unreferenced create_task() may be garbage-collected mid-run (audit P1-7).
+_bg_tasks: set[asyncio.Task] = set()
+
+
+def spawn(coro) -> asyncio.Task:
+    task = asyncio.create_task(coro)
+    _bg_tasks.add(task)
+    task.add_done_callback(_bg_tasks.discard)
+    return task
+
+
+CSP = ("default-src 'self'; script-src 'self' https://telegram.org; "
+       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; "
+       "img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; "
+       "form-action 'none'; frame-ancestors 'self' https://web.telegram.org https://*.telegram.org")
+
+
+def client_ip(request: Request) -> str:
+    return request.client.host if request.client else "?"
+
+
+_request_ip: contextvars.ContextVar[str | None] = contextvars.ContextVar("request_ip", default=None)
+
+
+async def audit(user: dict, action: str, payload: dict | None = None) -> None:
+    """Audit-log an action that moves money or changes risk, with the caller's IP (audit P1-26)."""
+    await db.audit(user["id"], action, payload, _request_ip.get())
+
+
+@app.middleware("http")
+async def guard_requests(request: Request, call_next):
+    """Per-IP rate limit for the API and security headers on every response."""
+    path = request.url.path
+    _request_ip.set(client_ip(request))
+    if path.startswith("/api/") and path != "/api/health":
+        try:
+            ratelimit.check("ip", client_ip(request))
+        except HTTPException as exc:
+            return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers)
+    response = await call_next(request)
+    h = response.headers
+    h.setdefault("X-Content-Type-Options", "nosniff")
+    h.setdefault("Referrer-Policy", "no-referrer")
+    h.setdefault("Content-Security-Policy", CSP)
+    h.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    if path.startswith("/api/"):
+        h.setdefault("Cache-Control", "no-store")
+    return response
 
 
 @app.exception_handler(at.TradeError)
@@ -47,7 +101,9 @@ async def exchange_error_handler(_req: Request, exc: ExchangeError):
 
 
 # ---------------------------------------------------------------------- auth
-def verify_init_data(init_data: str, max_age: int = 86400) -> dict:
+def verify_init_data(init_data: str, max_age: int | None = None) -> dict:
+    """Validate Telegram WebApp initData; returns the user dict with ``_auth_date`` added."""
+    max_age = config.INIT_DATA_MAX_AGE if max_age is None else max_age
     if not config.BOT_TOKEN:
         raise HTTPException(503, "BOT_TOKEN is not configured")
     pairs = dict(parse_qsl(init_data, keep_blank_values=True))
@@ -59,12 +115,23 @@ def verify_init_data(init_data: str, max_age: int = 86400) -> dict:
     calc = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(calc, received):
         raise HTTPException(401, "Неверная подпись Telegram")
-    if max_age and time.time() - int(pairs.get("auth_date", "0")) > max_age:
+    try:
+        auth_date = int(pairs.get("auth_date", "0"))
+    except ValueError as exc:
+        raise HTTPException(401, "Некорректная дата авторизации") from exc
+    now = time.time()
+    if auth_date > now + 60:
+        raise HTTPException(401, "Некорректная дата авторизации")
+    if max_age and now - auth_date > max_age:
         raise HTTPException(401, "Сессия Mini App устарела, откройте её заново")
     try:
-        return json.loads(pairs.get("user", "{}"))
+        user = json.loads(pairs.get("user", "{}"))
     except json.JSONDecodeError as exc:
         raise HTTPException(401, "Некорректные данные пользователя") from exc
+    if not isinstance(user, dict):
+        raise HTTPException(401, "Некорректные данные пользователя")
+    user["_auth_date"] = auth_date
+    return user
 
 
 async def current_user(x_telegram_init_data: str = Header(default=""),
@@ -75,19 +142,41 @@ async def current_user(x_telegram_init_data: str = Header(default=""),
         if not uid:
             raise HTTPException(401, "Нет пользователя")
         user, _ = await db.create_user(uid, tg.get("username"), tg.get("first_name"))
+        user["_auth_date"] = tg["_auth_date"]
         return user
     # DEV_MODE lets a raw X-Dev-Uid header impersonate any user — only ever allowed on a
     # local build with no bot token configured, never on a real (production) deployment.
     if config.DEV_MODE and not config.BOT_TOKEN and x_dev_uid.isdigit():
         user, _ = await db.create_user(int(x_dev_uid), "dev", "Developer")
+        user["_auth_date"] = time.time()
         return user
     raise HTTPException(401, "Откройте приложение из Telegram")
+
+
+def require_fresh(user: dict) -> None:
+    """Money / risk actions need a recently opened Mini App, so a leaked initData is not enough."""
+    if time.time() - float(user.get("_auth_date") or 0) > config.SENSITIVE_AUTH_MAX_AGE:
+        raise HTTPException(401, "Для этого действия переоткройте Mini App из бота (защита аккаунта)")
+
+
+def limit(scope: str):
+    """Dependency: per-user rate limit for one class of endpoints."""
+    async def dep(user: dict = Depends(current_user)) -> dict:
+        ratelimit.check(scope, user["id"])
+        return user
+    return dep
+
+
+def limit_ip(scope: str):
+    async def dep(request: Request) -> None:
+        ratelimit.check(scope, client_ip(request))
+    return dep
 
 
 def ping_pin(user_id: int) -> None:
     try:
         from bot.handlers import schedule_pin_update
-        asyncio.create_task(schedule_pin_update(user_id))
+        spawn(schedule_pin_update(user_id))
     except Exception:  # noqa: BLE001 - bot may be disabled
         pass
 
@@ -196,9 +285,28 @@ async def user_payload(user: dict) -> dict:
 
 
 # ---------------------------------------------------------------- endpoints
+def _task_alive(worker) -> bool:
+    task = getattr(worker, "_task", None)
+    return bool(task) and not task.done()
+
+
 @app.get("/api/health")
 async def health():
-    return {"ok": True, "feed": market.source, "time": time.time()}
+    """Liveness for Railway + an operator view. 503 when trading can't be supervised."""
+    checks: dict[str, Any] = {"feed": market.source}
+    try:
+        await db.fetchone("SELECT 1 AS ok")
+        checks["db"] = True
+    except Exception:  # noqa: BLE001
+        checks["db"] = False
+    checks["monitor"] = _task_alive(at.monitor)
+    checks["copy_worker"] = _task_alive(at.copy_worker)
+    checks["bot"] = app.state.bot is not None
+    checks["halted"] = bool(await db.trading_halted()) if checks["db"] else None
+    checks["db_on_volume"] = config.DB_ON_VOLUME or not config.ON_RAILWAY
+    ok = checks["db"] and checks["monitor"]
+    body = {"ok": ok, **checks, "time": time.time()}
+    return body if ok else JSONResponse(body, status_code=503)
 
 
 @app.get("/api/config")
@@ -220,14 +328,17 @@ async def get_user(user: dict = Depends(current_user)):
 
 
 @app.post("/api/user/mode")
-async def set_mode(body: ModeIn, user: dict = Depends(current_user)):
+async def set_mode(body: ModeIn, user: dict = Depends(limit("exchange"))):
     if body.mode not in config.MODES:
         raise HTTPException(400, "Неизвестный режим")
     if at.is_running(user["id"]):
         raise HTTPException(409, "Дождитесь окончания автотрейд-сессии")
     if body.mode != config.MODE_DEMO and not await db.get_api_keys(user["id"], body.mode):
         raise HTTPException(400, f"Сначала подключите API-ключ Bybit {config.MODE_LABELS[body.mode]}")
+    if body.mode == config.MODE_MAINNET:
+        require_fresh(user)
     await db.update_user(user["id"], mode=body.mode)
+    await audit(user, "mode.set", {"from": user["mode"], "to": body.mode})
     if body.mode != config.MODE_DEMO:
         await at.get_balance(await db.get_user(user["id"]), body.mode, refresh=True)
     ping_pin(user["id"])
@@ -235,7 +346,7 @@ async def set_mode(body: ModeIn, user: dict = Depends(current_user)):
 
 
 @app.post("/api/user/settings")
-async def set_settings(body: SettingsIn, user: dict = Depends(current_user)):
+async def set_settings(body: SettingsIn, user: dict = Depends(limit("write"))):
     fields: dict[str, Any] = {}
     if body.lang in ("ru", "en"):
         fields["lang"] = body.lang
@@ -265,7 +376,7 @@ async def set_settings(body: SettingsIn, user: dict = Depends(current_user)):
 
 
 @app.post("/api/balance/refresh")
-async def refresh_balance(user: dict = Depends(current_user)):
+async def refresh_balance(user: dict = Depends(limit("exchange"))):
     out = {"demo": round(float(user["demo_balance"]), 2)}
     for mode in (config.MODE_TESTNET, config.MODE_MAINNET):
         if await db.get_api_keys(user["id"], mode):
@@ -286,13 +397,17 @@ async def risk(user: dict = Depends(current_user)):
 
 
 @app.post("/api/risk/reset-kill")
-async def reset_kill(user: dict = Depends(current_user)):
+async def reset_kill(user: dict = Depends(limit("write"))):
+    if user["mode"] != config.MODE_DEMO:
+        require_fresh(user)
+    rs = await at.risk_state(user, user["mode"])
     await at.reset_kill_switch(user["id"], user["mode"])
+    await audit(user, "kill.reset", {"mode": user["mode"], "drawdown": rs.get("drawdown"), "peak": rs.get("peak")})
     await db.add_notification(user["id"], f"Kill switch сброшен вручную ({config.MODE_LABELS[user['mode']]})", "account")
     return await user_payload(user)
 
 
-@app.get("/api/funding")
+@app.get("/api/funding", dependencies=[Depends(limit_ip("public"))])
 async def funding():
     """Market-neutral scanner: funding carry of each perpetual (long spot + short perp when funding > 0)."""
     rows = await market.funding_rates()
@@ -304,7 +419,7 @@ async def funding():
 
 
 @app.post("/api/demo/reset")
-async def reset_demo(user: dict = Depends(current_user)):
+async def reset_demo(user: dict = Depends(limit("write"))):
     if await db.open_trades(user["id"], config.MODE_DEMO):
         raise HTTPException(400, "Сначала закройте открытые демо-позиции")
     await db.update_user(user["id"], demo_balance=config.DEMO_START_BALANCE)
@@ -315,17 +430,27 @@ async def reset_demo(user: dict = Depends(current_user)):
 
 # --------------------------------------------------------------- API keys
 @app.post("/api/keys")
-async def save_keys(body: KeysIn, user: dict = Depends(current_user)):
+async def save_keys(body: KeysIn, user: dict = Depends(limit("exchange"))):
     if body.mode not in (config.MODE_TESTNET, config.MODE_MAINNET):
         raise HTTPException(400, "Ключи нужны только для TESTNET или MAINNET")
+    require_fresh(user)
     keys = (body.api_key.strip(), body.api_secret.strip())
     info = await md.validate_keys(body.mode, keys)
+    uid = str(info.get("uid") or "")
+    owner = await db.find_key_owner(body.mode, uid) if uid else None
+    if owner is not None and owner != user["id"]:
+        # one Bybit account = one BLACKBOX account: blocks tier/referral bonus farming (audit P1-3)
+        await audit(user, "keys.rejected_uid_taken", {"mode": body.mode, "uid": uid})
+        raise HTTPException(409, "Этот счёт Bybit уже подключён к другому аккаунту. Для бота нужен отдельный "
+                                 "субаккаунт Bybit со своим API-ключом.")
     if info.get("withdraw"):
         raise HTTPException(400, "У ключа включено право Withdraw (вывод средств). В целях безопасности "
                                  "создайте ключ БЕЗ права вывода и попробуйте снова.")
     if info.get("read_only"):
         raise HTTPException(400, "Ключ только для чтения. Нужны права «Чтение и запись» для торговли.")
     await db.save_api_keys(user["id"], body.mode, *keys, info={k: v for k, v in info.items() if k != "balance"})
+    await audit(user, "keys.save", {"mode": body.mode, "uid": uid, "key": keys[0][:4] + "…" + keys[0][-4:],
+                                    "permissions": info.get("permissions")})
     await db.set_real_balance(user["id"], body.mode, info.get("balance", 0))
     await db.add_notification(user["id"], f"🔑 API-ключ Bybit {config.MODE_LABELS[body.mode]} подключён", "account")
     if body.mode == config.MODE_MAINNET:
@@ -334,10 +459,11 @@ async def save_keys(body: KeysIn, user: dict = Depends(current_user)):
 
 
 @app.delete("/api/keys/{mode}")
-async def delete_keys(mode: str, user: dict = Depends(current_user)):
+async def delete_keys(mode: str, user: dict = Depends(limit("write"))):
     if await db.open_trades(user["id"], mode):
         raise HTTPException(400, "Сначала закройте открытые позиции этого счёта")
     await db.delete_api_keys(user["id"], mode)
+    await audit(user, "keys.delete", {"mode": mode})
     if user["mode"] == mode:
         await db.update_user(user["id"], mode=config.MODE_DEMO)
         ping_pin(user["id"])
@@ -345,7 +471,7 @@ async def delete_keys(mode: str, user: dict = Depends(current_user)):
 
 
 @app.get("/api/deposit-networks")
-async def deposit_networks(mode: str = Query(config.MODE_MAINNET), user: dict = Depends(current_user)):
+async def deposit_networks(mode: str = Query(config.MODE_MAINNET), user: dict = Depends(limit("exchange"))):
     """Networks Bybit actually offers for USDT deposits on this account (falls back to the full list)."""
     if mode not in (config.MODE_TESTNET, config.MODE_MAINNET):
         raise HTTPException(400, "Доступно только для счетов Bybit")
@@ -363,7 +489,7 @@ async def deposit_networks(mode: str = Query(config.MODE_MAINNET), user: dict = 
 
 
 @app.get("/api/deposit/funding")
-async def deposit_funding(mode: str = Query(config.MODE_MAINNET), user: dict = Depends(current_user)):
+async def deposit_funding(mode: str = Query(config.MODE_MAINNET), user: dict = Depends(limit("exchange"))):
     """How much USDT is waiting in the Funding wallet (on-chain deposits land there first)."""
     if mode not in (config.MODE_TESTNET, config.MODE_MAINNET):
         raise HTTPException(400, "Доступно только для счетов Bybit")
@@ -375,18 +501,20 @@ async def deposit_funding(mode: str = Query(config.MODE_MAINNET), user: dict = D
 
 
 @app.post("/api/deposit/sync")
-async def deposit_sync(mode: str = Query(config.MODE_MAINNET), user: dict = Depends(current_user)):
+async def deposit_sync(mode: str = Query(config.MODE_MAINNET), user: dict = Depends(limit("exchange"))):
     """Move any deposited USDT from Funding to the Unified Trading account, then refresh the balance."""
     if mode not in (config.MODE_TESTNET, config.MODE_MAINNET):
         raise HTTPException(400, "Доступно только для счетов Bybit")
     keys = await db.get_api_keys(user["id"], mode)
     if not keys:
         raise HTTPException(400, f"Подключите API-ключ Bybit {config.MODE_LABELS[mode]}")
+    require_fresh(user)
     funding = await md.fetch_funding_balance(mode, keys)
     moved = 0.0
     if funding >= 0.01:
         await md.transfer_funding_to_unified(mode, keys, round(funding, 4))
         moved = round(funding, 4)
+        await audit(user, "deposit.sync", {"mode": mode, "amount": moved})
         await db.add_notification(user["id"], f"💸 Переведено {moved:.2f} USDT из Funding в Unified Trading "
                                               f"({config.MODE_LABELS[mode]}) — доступно для торговли", "account")
     balance = await at.get_balance(user, mode, refresh=True)
@@ -396,7 +524,7 @@ async def deposit_sync(mode: str = Query(config.MODE_MAINNET), user: dict = Depe
 
 @app.get("/api/deposit-address")
 async def deposit_address(network: str = Query("TRC20"), mode: str = Query(config.MODE_MAINNET),
-                          user: dict = Depends(current_user)):
+                          user: dict = Depends(limit("exchange"))):
     if mode not in (config.MODE_TESTNET, config.MODE_MAINNET):
         raise HTTPException(400, "Депозит доступен только для счетов Bybit")
     keys = await db.get_api_keys(user["id"], mode)
@@ -416,7 +544,7 @@ async def tickers():
     return {"tickers": await market.tickers(), "feed": market.source}
 
 
-@app.get("/api/candles")
+@app.get("/api/candles", dependencies=[Depends(limit_ip("public"))])
 async def candles(pair: str = Query("BTC/USDT"), tf: str = Query("1m"), limit: int = Query(300, ge=50, le=1000),
                   before: int | None = Query(None, description="unix seconds; return bars ending before this time")):
     if pair not in config.PAIRS:
@@ -434,7 +562,7 @@ async def candles(pair: str = Query("BTC/USDT"), tf: str = Query("1m"), limit: i
     return {"pair": pair, "tf": tf, "candles": rows, "feed": market.source}
 
 
-@app.get("/api/signal")
+@app.get("/api/signal", dependencies=[Depends(limit_ip("public"))])
 async def signal(pair: str = Query("BTC/USDT")):
     if pair not in config.PAIRS:
         raise HTTPException(400, "Неизвестная пара")
@@ -443,18 +571,23 @@ async def signal(pair: str = Query("BTC/USDT")):
 
 # ----------------------------------------------------------------- trading
 @app.post("/api/trade")
-async def place_trade(body: TradeIn, user: dict = Depends(current_user)):
+async def place_trade(body: TradeIn, user: dict = Depends(limit("trade"))):
     level = body.level or user["level"]
     trade = await at.open_trade(user["id"], pair=body.pair, side=body.side.lower(), level_id=level,
                                 expiration=body.expiration or user["expiration"], source="manual",
                                 stake=body.amount)
+    if trade.get("mode") != config.MODE_DEMO:
+        await audit(user, "trade.open", {"trade_id": trade.get("id"), "mode": trade.get("mode"), "pair": body.pair,
+                                         "side": body.side, "stake": body.amount})
     ping_pin(user["id"])
     return {"trade": trade_dict(trade), "user": await user_payload(user)}
 
 
 @app.post("/api/trade/{trade_id}/close")
-async def close_trade(trade_id: int, user: dict = Depends(current_user)):
+async def close_trade(trade_id: int, user: dict = Depends(limit("trade"))):
     trade = await at.close_trade(user["id"], trade_id, "manual")
+    if trade.get("mode") != config.MODE_DEMO:
+        await audit(user, "trade.close", {"trade_id": trade_id, "pnl": trade.get("pnl")})
     return {"trade": trade_dict(trade), "user": await user_payload(user)}
 
 
@@ -472,14 +605,17 @@ async def trades_history(limit: int = Query(30, ge=1, le=200), offset: int = Que
 
 # -------------------------------------------------------------- autotrade
 @app.post("/api/autotrade/start")
-async def autotrade_start(user: dict = Depends(current_user)):
+async def autotrade_start(user: dict = Depends(limit("trade"))):
     bot = app.state.bot
     if bot is None:
         raise HTTPException(503, "Бот не запущен")
     from bot.handlers import launch_autotrade
+    halted = await db.trading_halted()
+    if halted:
+        raise HTTPException(503, f"Торговля временно остановлена: {halted}")
     await at.preflight(await db.get_user(user["id"]))
     chat_id = user.get("chat_id") or user["id"]
-    asyncio.create_task(launch_autotrade(bot, chat_id, user["id"]))
+    spawn(launch_autotrade(bot, chat_id, user["id"]))
     return {"ok": True, "message": "Сессия запускается — следите за ходом в чате с ботом"}
 
 
@@ -489,7 +625,7 @@ async def autotrade_stop(user: dict = Depends(current_user)):
 
 
 @app.post("/api/wheel/spin")
-async def wheel_spin(user: dict = Depends(current_user)):
+async def wheel_spin(user: dict = Depends(limit("write"))):
     res = await at.try_spin(user["id"])
     if not res["ok"]:
         raise HTTPException(429, f"Следующая попытка через {res['wait'] // 3600} ч {(res['wait'] % 3600) // 60} мин")
@@ -525,13 +661,14 @@ async def copytrade_mine(user: dict = Depends(current_user)):
 
 
 @app.post("/api/copytrade/{leader_id}/follow")
-async def follow(leader_id: int, user: dict = Depends(current_user)):
+async def follow(leader_id: int, user: dict = Depends(limit("write"))):
     leader = await db.get_user(leader_id)
     if not leader or not leader["public_profile"]:
         raise HTTPException(404, "Трейдер не найден")
     if leader_id == user["id"]:
         raise HTTPException(400, "Нельзя копировать самого себя")
     await db.follow(user["id"], leader_id)
+    await audit(user, "copy.follow", {"leader_id": leader_id})
     name = leader.get("nickname") or leader.get("username") or leader.get("first_name")
     await db.add_notification(user["id"], f"📋 Вы копируете {name}", "copy")
     return {"ok": True}
@@ -563,11 +700,11 @@ async def support_get(user: dict = Depends(current_user)):
 
 
 @app.post("/api/support")
-async def support_post(body: SupportIn, user: dict = Depends(current_user)):
+async def support_post(body: SupportIn, user: dict = Depends(limit("write"))):
     await db.add_support_message(user["id"], "user", body.text.strip(), body.category)
     try:
         from bot.handlers import notify_admins_support
-        asyncio.create_task(notify_admins_support(user, body.text.strip(), body.category))
+        spawn(notify_admins_support(user, body.text.strip(), body.category))
     except Exception:  # noqa: BLE001
         pass
     return {"messages": await db.support_thread(user["id"])}

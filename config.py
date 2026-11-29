@@ -56,6 +56,10 @@ DEV_MODE = _env_bool("DEV_MODE", False)
 # When Bybit public API is unreachable, DEMO falls back to a synthetic price feed.
 ALLOW_OFFLINE_FEED = _env_bool("ALLOW_OFFLINE_FEED", True)
 LOG_LEVEL = _env("LOG_LEVEL", "INFO")
+# Telegram initData lifetime. A leaked initData is a bearer token for the whole account, so keep
+# it short; money/risk actions (keys, MAINNET, kill reset, transfers) need a fresher one.
+INIT_DATA_MAX_AGE = _env_int("INIT_DATA_MAX_AGE", 4 * 3600)
+SENSITIVE_AUTH_MAX_AGE = _env_int("SENSITIVE_AUTH_MAX_AGE", 15 * 60)
 
 # ----------------------------------------------------------------------- brand
 BRAND = "BLACKBOX"
