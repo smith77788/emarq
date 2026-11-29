@@ -23,17 +23,17 @@ Scope: `services/autotrader.py` (positions, PnL, autotrade cycles), `services/mo
 * **Pre-order barrier** (`_gate_plan` in `open_trade`, DEMO and real): SL/TP on the correct side,
   `qty×entry = notional`, `margin×leverage = notional`, `1 ≤ leverage ≤ MAX_LEVERAGE`,
   `risk_usd = qty×|entry−SL|`, risk ≤ the level's % cap. A violating order is never sent.
-* **Closed trade**: DEMO pnl reproduces from its own fill prices (±1 quant), loss ≤ margin,
+* **Closed trade**: DEMO pnl reproduces from its own fill prices (±0.0001 for legacy 4-dp rows), loss ≤ margin,
   `pnl_pct` matches.
 * **Demo journal**: `balance_after[i] = balance_after[i−1] + applied`; last row = `demo_balance`;
   every closed DEMO trade is settled exactly once (unique `ref`) with `requested = pnl`;
   `requested ≠ applied` only at the 0 floor.
 * Run on any database: `python -m services.invariants` (exit 1 on a violation).
-* CI: `tests/test_financial_invariants.py` runs in the existing `pytest` workflow.
+* CI / release gate: `tests/test_trading_core_money.py` (with `tests/test_financial_invariants.py`).
 
 ## Remaining risks (not fixed here)
 
-* Storage is still SQLite `REAL`. Values are quantized to 0.0001 before writing, so the 1e-6
+* Storage is still SQLite `REAL`. Values are quantized to 1e-8 (Bybit precision) before writing, so the 1e-6
   tolerance holds, but integer micro-units would remove the class of error entirely (needs a
   coordinated migration of `users`, `trades`, `sessions`).
 * Prices/qty (`make_plan`, risk engine, `features/*`) are still float. Sizing tolerances are

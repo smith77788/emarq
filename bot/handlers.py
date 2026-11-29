@@ -13,6 +13,7 @@ from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import (
     BufferedInputFile,
     CallbackQuery,
+    ErrorEvent,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     LabeledPrice,
@@ -167,6 +168,40 @@ async def schedule_pin_update(user_id: int) -> None:
         await asyncio.sleep(1.5)
         await update_pin(user_id)
     _pin_tasks[user_id] = asyncio.create_task(later())
+
+
+# ----------------------------------------------------------------- errors
+ERROR_TEXT = "Что-то пошло не так. Попробуйте ещё раз через минуту — ваши сделки и баланс не затронуты."
+
+
+async def on_error(event: ErrorEvent) -> bool:
+    """Dispatcher-wide error handler: log the failure and always answer the user.
+
+    Without it an exception inside a callback handler leaves the button spinning until Telegram's
+    timeout and a command simply gets no reply. TradeError messages are user-facing by design and
+    are shown as-is; anything else gets a generic text (internal details stay in the log)."""
+    exc = event.exception
+    upd = event.update
+    if isinstance(exc, at.TradeError):
+        text = str(exc) or ERROR_TEXT
+        log.info("handler TradeError on update %s: %s", upd.update_id, exc)
+    else:
+        text = ERROR_TEXT
+        log.error("unhandled error on update %s", upd.update_id, exc_info=exc)
+    cb = upd.callback_query
+    try:
+        if cb:
+            try:
+                await cb.answer(text[:200], show_alert=True)
+            except TelegramBadRequest:
+                # the handler already answered the callback (or it expired): reply in the chat
+                if cb.message:
+                    await cb.message.answer(html.escape(text))
+        elif upd.message:
+            await upd.message.answer(html.escape(text))
+    except Exception:  # noqa: BLE001 — the error handler itself must never raise
+        log.exception("failed to report error to user for update %s", upd.update_id)
+    return True
 
 
 # ----------------------------------------------------------------- texts

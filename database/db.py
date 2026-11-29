@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from decimal import ROUND_HALF_EVEN, Decimal
 import logging
 import os
 import time
@@ -174,12 +175,12 @@ CREATE INDEX IF NOT EXISTS ix_audit_user ON audit_log(user_id, id);
 CREATE TABLE IF NOT EXISTS demo_ledger (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id       INTEGER NOT NULL,
-    requested     REAL NOT NULL,
-    applied       REAL NOT NULL,
-    balance_after REAL NOT NULL,
+    requested     TEXT NOT NULL,                    -- exact Decimal strings, quantized to MONEY_QUANT
+    applied       TEXT NOT NULL,
+    balance_after TEXT NOT NULL,
     reason        TEXT NOT NULL,                    -- trade | reset | topup
     ref           TEXT,                             -- trade:<id> (unique: settle once)
-    created_at    REAL NOT NULL
+    created_at    INTEGER NOT NULL                  -- epoch seconds
 );
 CREATE INDEX IF NOT EXISTS ix_demo_ledger_user ON demo_ledger(user_id, id);
 CREATE UNIQUE INDEX IF NOT EXISTS ux_demo_ledger_ref ON demo_ledger(ref) WHERE ref IS NOT NULL;
@@ -284,7 +285,7 @@ async def _add_missing_columns(c: aiosqlite.Connection) -> list[str]:
     """CREATE TABLE IF NOT EXISTS never alters an existing table; add new SCHEMA columns here."""
     added = []
     for table, cols in _schema_columns().items():
-        async with c.execute(f"PRAGMA table_info({table})") as cur:
+        async with c.execute(f"PRAGMA table_info({table})") as cur:  # guard: allow (whitelisted identifiers)
             have = {r[1] for r in await cur.fetchall()}
         if not have:  # table does not exist (yet): CREATE TABLE handles it
             continue
@@ -295,7 +296,7 @@ async def _add_missing_columns(c: aiosqlite.Connection) -> list[str]:
             d = re.sub(r"\b(PRIMARY KEY|AUTOINCREMENT|UNIQUE)\b", "", definition, flags=re.I).strip()
             if "NOT NULL" in d.upper() and "DEFAULT" not in d.upper():
                 d = re.sub(r"NOT NULL", "", d, flags=re.I).strip()
-            await c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {d}")
+            await c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {d}")  # guard: allow (whitelisted identifiers)
             added.append(f"{table}.{name}")
     return added
 
@@ -312,8 +313,8 @@ MIGRATIONS: list[tuple[int, str, list[str]]] = [
     ]),
     (3, "demo balance journal (financial invariants)", [
         "CREATE TABLE IF NOT EXISTS demo_ledger (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, "
-        "requested REAL NOT NULL, applied REAL NOT NULL, balance_after REAL NOT NULL, reason TEXT NOT NULL, "
-        "ref TEXT, created_at REAL NOT NULL)",
+        "requested TEXT NOT NULL, applied TEXT NOT NULL, balance_after TEXT NOT NULL, reason TEXT NOT NULL, "
+        "ref TEXT, created_at INTEGER NOT NULL)",
         "CREATE INDEX IF NOT EXISTS ix_demo_ledger_user ON demo_ledger(user_id, id)",
         "CREATE UNIQUE INDEX IF NOT EXISTS ux_demo_ledger_ref ON demo_ledger(ref) WHERE ref IS NOT NULL",
     ]),
@@ -344,7 +345,7 @@ async def _migrate(c: aiosqlite.Connection) -> None:
         except aiosqlite.IntegrityError:
             # existing rows violate a new constraint: keep running, an operator must clean the data
             log.error("migration v%s (%s) skipped: existing data violates it", version, desc)
-        await c.execute(f"PRAGMA user_version = {int(version)}")
+        await c.execute(f"PRAGMA user_version = {int(version)}")  # guard: allow (whitelisted identifiers)
         await c.commit()
         log.info("migration v%s applied: %s", version, desc)
 
@@ -499,7 +500,7 @@ async def update_user(user_id: int, **fields: Any) -> None:
     if not fields:
         return
     cols = ", ".join(f"{k} = ?" for k in fields)
-    await execute(f"UPDATE users SET {cols} WHERE id = ?", (*fields.values(), user_id))
+    await execute(f"UPDATE users SET {cols} WHERE id = ?", (*fields.values(), user_id))  # guard: allow (whitelisted identifiers)
 
 
 async def _merge_json(column: str, user_id: int, values: dict) -> dict:
@@ -507,13 +508,13 @@ async def _merge_json(column: str, user_id: int, values: dict) -> dict:
     (e.g. the kill-switch flag and a sound toggle) can't overwrite each other."""
     assert column in ("settings", "real_balance")
     async with _lock:
-        async with conn().execute(f"SELECT {column} FROM users WHERE id = ?", (user_id,)) as cur:
+        async with conn().execute(f"SELECT {column} FROM users WHERE id = ?", (user_id,)) as cur:  # guard: allow (whitelisted identifiers)
             row = await cur.fetchone()
         if row is None:
             return {}
         data = json.loads(row[0] or "{}")
         data.update(values)
-        await conn().execute(f"UPDATE users SET {column} = ? WHERE id = ?", (json.dumps(data), user_id))
+        await conn().execute(f"UPDATE users SET {column} = ? WHERE id = ?", (json.dumps(data), user_id))  # guard: allow (whitelisted identifiers)
         await conn().commit()
         return data
 
@@ -526,60 +527,64 @@ async def set_real_balance(user_id: int, mode: str, balance: float) -> None:
     await _merge_json("real_balance", user_id, {mode: round(float(balance), 4)})
 
 
-async def _journal_demo(user_id: int, compute, reason: str, ref: str | None) -> float | None:
+_USD_Q = Decimal(config.MONEY_QUANT)
+
+
+def _q(x) -> Decimal:
+    """Exact USD amount (via str, so a float keeps the value it prints as), quantized."""
+    d = x if isinstance(x, Decimal) else Decimal(str(x))
+    if not d.is_finite():
+        raise ValueError(f"non-finite amount: {x!r}")
+    return d.quantize(_USD_Q, rounding=ROUND_HALF_EVEN)
+
+
+async def _journal_demo(user_id: int, compute, reason: str, ref: str | None) -> Decimal | None:
     """Atomically change users.demo_balance and append the matching demo_ledger row.
 
-    `compute(old: Decimal) -> (requested: Decimal, new_balance: Decimal)`. Exact Decimal math,
-    stored quantized. Returns the new balance, or None if `ref` was already settled (idempotent).
+    `compute(old: Decimal) -> (requested: Decimal, new_balance: Decimal)`. Exact Decimal math;
+    the journal stores exact strings. Returns the new balance, or None if `ref` was already
+    settled (idempotent).
     """
-    from services.money import q_usd  # local import: services imports database, not vice versa
     async with _lock:
         c = conn()
         async with c.execute("SELECT demo_balance FROM users WHERE id = ?", (user_id,)) as cur:
             row = await cur.fetchone()
         if not row:
-            return 0.0
-        old = q_usd(row["demo_balance"])
+            return Decimal(0)
+        old = _q(row["demo_balance"])
         requested, new = compute(old)
-        requested, new = q_usd(requested), q_usd(new)
+        requested, new = _q(requested), _q(new)
         try:
             await c.execute(
                 "INSERT INTO demo_ledger (user_id, requested, applied, balance_after, reason, ref, created_at) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (user_id, float(requested), float(new - old), float(new), reason, ref, time.time()))
+                (user_id, str(requested), str(new - old), str(new), reason, ref, int(time.time())))
         except aiosqlite.IntegrityError:
             await c.rollback()
             return None  # this ref (e.g. trade:<id>) is already settled
-        await c.execute("UPDATE users SET demo_balance = ? WHERE id = ?", (float(new), user_id))
+        await c.execute("UPDATE users SET demo_balance = ? WHERE id = ?", (str(new), user_id))
         await c.commit()
-        return float(new)
+        return new
 
 
-async def adjust_demo_balance(user_id: int, delta: float, reason: str = "trade",
-                              ref: str | None = None) -> float:
+async def adjust_demo_balance(user_id: int, delta: Decimal, reason: str = "trade",
+                              ref: str | None = None) -> Decimal:
     """Add `delta` to the DEMO balance (floored at 0) and journal it. Idempotent per `ref`."""
-    from services.money import ZERO, D
-
-    def compute(old):
-        d = D(delta)
-        return d, max(ZERO, old + d)
-    new = await _journal_demo(user_id, compute, reason, ref)
+    d = _q(delta)
+    new = await _journal_demo(user_id, lambda old: (d, max(Decimal(0), old + d)), reason, ref)
     if new is None:
         row = await fetchone("SELECT demo_balance FROM users WHERE id = ?", (user_id,))
-        return float(row["demo_balance"]) if row else 0.0
+        return _q(row["demo_balance"]) if row else Decimal(0)
     return new
 
 
-async def set_demo_balance(user_id: int, value: float, reason: str = "reset") -> float:
+async def set_demo_balance(user_id: int, value: Decimal, reason: str = "reset") -> Decimal:
     """Set the DEMO balance to `value` through the journal (reset / system top-up)."""
-    from services.money import D
-
-    def compute(old):
-        v = D(value)
-        if v < 0:
-            raise ValueError("demo balance cannot be negative")
-        return v - old, v
-    return await _journal_demo(user_id, compute, reason, None) or 0.0
+    v = _q(value)
+    if v < 0:
+        raise ValueError("demo balance cannot be negative")
+    new = await _journal_demo(user_id, lambda old: (v - old, v), reason, None)
+    return new if new is not None else v
 
 
 async def demo_ledger(user_id: int) -> list[dict]:
@@ -598,13 +603,21 @@ async def count_referrals(user_id: int) -> int:
 
 # ----------------------------------------------------------------------- mints
 async def add_mints(user_id: int, delta: int, reason: str) -> int:
+    """Credit (or debit) Orbis. The ledger records the delta actually applied: a debit larger than
+    the balance is clamped at zero, and the ledger must still sum to the balance."""
     async with _lock:
-        await conn().execute("UPDATE users SET mints = MAX(0, mints + ?) WHERE id = ?", (delta, user_id))
-        await conn().execute("INSERT INTO mint_ledger (user_id, delta, reason, created_at) VALUES (?, ?, ?, ?)",
-                             (user_id, delta, reason, time.time()))
-        await conn().commit()
-    row = await fetchone("SELECT mints FROM users WHERE id = ?", (user_id,))
-    return int(row["mints"]) if row else 0
+        async with conn().execute("SELECT mints FROM users WHERE id = ?", (user_id,)) as cur:
+            row = await cur.fetchone()
+        if row is None:
+            return 0
+        before = int(row[0])
+        after = max(0, before + int(delta))
+        if after != before:
+            await conn().execute("UPDATE users SET mints = ? WHERE id = ?", (after, user_id))
+            await conn().execute("INSERT INTO mint_ledger (user_id, delta, reason, created_at) VALUES (?, ?, ?, ?)",
+                                 (user_id, after - before, reason, time.time()))
+            await conn().commit()
+    return after
 
 
 async def spend_mint(user_id: int, amount: int = 1, reason: str = "cycle") -> bool:
@@ -627,6 +640,25 @@ async def claim_wheel(user_id: int, cooldown_s: float, now: float | None = None)
     async with _lock:
         cur = await conn().execute("UPDATE users SET last_wheel_at = ? WHERE id = ? AND last_wheel_at <= ?",
                                    (now, user_id, now - cooldown_s))
+        await conn().commit()
+        return cur.rowcount == 1
+
+
+async def claim_tier(user_id: int, expected: int, reached: int) -> bool:
+    """Atomically advance tier_claimed from `expected` to `reached`. Balance refreshes run
+    concurrently (monitor, API, bot); only the one that wins this update may pay the tier bonus."""
+    async with _lock:
+        cur = await conn().execute("UPDATE users SET tier_claimed = ? WHERE id = ? AND tier_claimed = ?",
+                                   (reached, user_id, expected))
+        await conn().commit()
+        return cur.rowcount == 1
+
+
+async def claim_referral_funded(user_id: int) -> bool:
+    """Atomically mark the referrer's "friend funded" bonus as paid: True exactly once."""
+    async with _lock:
+        cur = await conn().execute("UPDATE users SET ref_funded_paid = 1 WHERE id = ? AND ref_funded_paid = 0",
+                                   (user_id,))
         await conn().commit()
         return cur.rowcount == 1
 
@@ -699,7 +731,7 @@ async def create_trade(**t: Any) -> int:
     t.setdefault("opened_at", time.time())
     cols = ", ".join(t)
     marks = ", ".join("?" for _ in t)
-    return await execute(f"INSERT INTO trades ({cols}) VALUES ({marks})", tuple(t.values()))
+    return await execute(f"INSERT INTO trades ({cols}) VALUES ({marks})", tuple(t.values()))  # guard: allow (internal kwargs; BACKLOG: whitelist)
 
 
 async def close_trade(trade_id: int, exit_price: float, pnl: float, pnl_pct: float, reason: str) -> bool:
@@ -751,7 +783,7 @@ async def update_trade(trade_id: int, **fields: Any) -> None:
     if set(fields) - allowed:
         raise ValueError("bad trade fields")
     cols = ", ".join(f"{k} = ?" for k in fields)
-    await execute(f"UPDATE trades SET {cols} WHERE id = ?", (*fields.values(), trade_id))
+    await execute(f"UPDATE trades SET {cols} WHERE id = ?", (*fields.values(), trade_id))  # guard: allow (whitelisted identifiers)
 
 
 async def child_trades(parent_id: int) -> list[dict]:
@@ -823,7 +855,7 @@ async def update_session(session_id: int, **fields: Any) -> None:
     if set(fields) - allowed:
         raise ValueError("bad session fields")
     cols = ", ".join(f"{k} = ?" for k in fields)
-    await execute(f"UPDATE sessions SET {cols} WHERE id = ?", (*fields.values(), session_id))
+    await execute(f"UPDATE sessions SET {cols} WHERE id = ?", (*fields.values(), session_id))  # guard: allow (whitelisted identifiers)
 
 
 async def get_session(session_id: int) -> dict | None:

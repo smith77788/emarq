@@ -18,9 +18,12 @@ from decimal import Decimal
 import config
 from services import money
 
-# A REAL column round-trips a 4-dp USD amount with error << 1e-6; anything larger is a real
-# discrepancy, not representation noise.
+# A REAL column round-trips a 1e-8-quantized USD amount (< 1e7) with error << 1e-6; anything
+# larger is a real discrepancy, not representation noise.
 TOL = Decimal("0.000001")
+# Trades closed before services/money.py stored pnl as round(float, 4): recomputation of those
+# can differ by up to one 4-dp unit.
+LEGACY_TOL = Decimal("0.0001")
 
 
 def check_plan(side: str, entry: float, tp: float, sl: float, qty: float, notional: float, margin: float,
@@ -76,7 +79,7 @@ def check_closed_trade(t: dict, fee_rate: float) -> list[str]:
                 p.append(f"сделка {tid}: ликвидация должна стоить ровно маржу {stake}, а pnl = {pnl}")
         else:
             expect = money.pnl_breakdown(t["side"], t["entry"], t["exit_price"], t["qty"], fee_rate)[2]
-            if abs(expect - pnl) > money.USD_QUANT:  # one quant: half-even vs legacy round()
+            if abs(expect - pnl) > LEGACY_TOL:
                 p.append(f"сделка {tid}: pnl {pnl} ≠ пересчёт {expect}")
         if stake > 0 and pnl < -money.q_usd(stake) - TOL:
             p.append(f"сделка {tid}: убыток {pnl} больше изолированной маржи {stake}")

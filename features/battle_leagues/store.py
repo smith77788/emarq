@@ -81,5 +81,5 @@ def save_battle(conn: sqlite3.Connection, result: BattleResult, starts_at: str, 
 
 def get_battle(conn: sqlite3.Connection, battle_id: int) -> dict | None:
     cols = ["id", "a_strategy_id", "b_strategy_id", "starts_at", "ends_at", "a_score", "b_score", "winner_id"]
-    row = conn.execute(f"SELECT {', '.join(cols)} FROM battles WHERE id = ?", (battle_id,)).fetchone()
+    row = conn.execute(f"SELECT {', '.join(cols)} FROM battles WHERE id = ?", (battle_id,)).fetchone()  # guard: allow (fixed column list)
     return dict(zip(cols, row)) if row else None

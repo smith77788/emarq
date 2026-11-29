@@ -6,15 +6,21 @@ the balance, so the two can never drift apart. Prices and quantities arrive as f
 exchange / market feed; they are converted through ``str()`` so the decimal value is the one
 the float prints as (not its binary expansion).
 
-Storage is still SQLite REAL (a separate migration to integer micro-units is tracked in
+Trade columns are still SQLite REAL (demo_ledger stores exact TEXT) (a separate migration to integer micro-units is tracked in
 docs/TRADING_CORE.md); values written are already quantized to ``USD_QUANT`` so a REAL holds
 them exactly enough for the 1e-6 ledger tolerance used by services/invariants.py.
 """
 from __future__ import annotations
 
 from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
+from typing import Union
 
-USD_QUANT = Decimal("0.0001")      # 1/100 of a cent: stored precision of every USD amount
+import config
+
+USD_QUANT = Decimal(config.MONEY_QUANT)  # 1e-8 USDT: Bybit's settlement precision
+# Any numeric input (exchange floats, config, DB values). Functions taking Num convert it with D()
+# on entry and compute in Decimal; it does not mean float arithmetic.
+Num = Union[Decimal, int, float, str]
 PCT_QUANT = Decimal("0.01")
 ZERO = Decimal(0)
 
@@ -61,6 +67,15 @@ def pnl_breakdown(side: str, entry, exit_price, qty, fee_rate) -> tuple[Decimal,
     raw_gross = (x - e) * q * sign
     raw_fees = (e + x) * q * f
     return q_usd(raw_gross), q_usd(raw_fees), q_usd(raw_gross - raw_fees)
+
+
+def net_pnl(side: str, entry, exit_price, qty, fee_rate) -> Decimal:
+    """Exact (unquantized) net PnL; quantize once at the storage boundary with q_usd()."""
+    if side not in ("buy", "sell"):
+        raise MoneyError(f"bad side: {side!r}")
+    e, x, q, f = D(entry), D(exit_price), D(qty), D(fee_rate)
+    sign = 1 if side == "buy" else -1
+    return (x - e) * q * sign - (e + x) * q * f
 
 
 def pnl_pct(pnl, stake) -> float:

@@ -1,208 +1,164 @@
-"""Financial invariants of the trading core (services/money.py, services/invariants.py).
+"""Release barrier for deposit-protection invariants.
 
-These are release gates: CI fails if a change lets PnL drift from the balance, lets a plan
-exceed its risk cap, or fabricates a trade result.
+These tests encode the non-negotiable ceilings from README "Защита депозита". Tightening a limit keeps them
+green; loosening one fails CI on purpose. Changing a ceiling here requires the owner's written approval
+and an entry in docs/ENGINEERING_STATE.md.
 """
-import asyncio
-from decimal import Decimal
+import math
+import random
 
 import pytest
 
 import config
-from database import db
-from services import autotrader as at
-from services import invariants as inv
-from services import money
+from services.autotrader import TradeError, make_plan, pnl_of, stop_distance, trade_risk
 
-FEE = at.TAKER_FEE
-
-
-# ------------------------------------------------------------------ pure money math
-def test_pnl_is_exact_decimal_not_binary_float():
-    # 0.1 + 0.2 style: the float formula gives 0.30000000000000004-like noise.
-    gross, fees, net = money.pnl_breakdown("buy", 0.1, 0.3, 3, 0)
-    assert gross == Decimal("0.6000") and fees == 0 and net == Decimal("0.6000")
-    assert 0.3 - 0.1 != 0.2  # the float formula's binary noise
-    assert at.pnl_of("buy", 0.1, 0.3, 3) == float(money.pnl_breakdown("buy", 0.1, 0.3, 3, FEE)[2])
-
-
-def test_pnl_sell_mirrors_buy_and_fees_always_cost():
-    b = money.pnl_breakdown("buy", 100, 110, 2, FEE)
-    s = money.pnl_breakdown("sell", 110, 100, 2, FEE)
-    assert b[0] == s[0] == Decimal("20.0000")
-    assert b[1] == s[1] > 0
-    assert money.pnl_breakdown("buy", 100, 100, 1, FEE)[2] < 0  # flat trade loses the fees
+# ------------------------------------------------------------------ hard ceilings
+CEILINGS = {
+    "MAX_RISK_PCT": 1.0,          # risk per trade, % of deposit
+    "MAX_LEVERAGE": 5,
+    "MAX_OPEN_RISK_PCT": 5.0,     # sum of open risk
+    "MAX_OPEN_POSITIONS": 5,
+    "MANUAL_MAX_STAKE_PCT": 20.0,
+    "DAILY_LOSS_LIMIT_PCT": 3.0,
+    "DRAWDOWN_HALVE_PCT": 10.0,
+    "KILL_SWITCH_PCT": 20.0,
+    "CORRELATION_LIMIT": 0.8,
+}
+FLOORS = {
+    "MIN_REWARD_RISK": 2.0,
+    "MIN_ORDER_USD": 5.0,
+}
 
 
-@pytest.mark.parametrize("bad", [float("nan"), float("inf"), -float("inf"), "abc"])
-def test_non_finite_money_is_rejected(bad):
-    with pytest.raises(money.MoneyError):
-        money.D(bad)
+@pytest.mark.parametrize("name,ceiling", CEILINGS.items())
+def test_risk_limit_never_loosened(name, ceiling):
+    assert getattr(config, name) <= ceiling, f"{name} loosened above {ceiling}"
 
 
-def test_money_total_is_exact():
-    assert money.total([0.1] * 10) == Decimal("1.0")
-    assert money.total([0.1, 0.2]) == Decimal("0.3")
-    assert 0.1 + 0.2 != 0.3  # the float bug this guards against
+@pytest.mark.parametrize("name,floor", FLOORS.items())
+def test_safety_floor_never_lowered(name, floor):
+    assert getattr(config, name) >= floor, f"{name} lowered below {floor}"
 
 
-# ------------------------------------------------------------------ demo fill model
-def test_stop_gap_fills_at_observed_price_not_at_stop():
-    # price gapped from above 100 straight to 95: the stop cannot fill at 100
-    fill = at.demo_stop_fill("buy", 100.0, 95.0)
-    assert fill == pytest.approx(95.0 * (1 - config.SLIPPAGE_BPS / 10000))
-    assert at.demo_stop_fill("sell", 100.0, 106.0) == pytest.approx(106.0 * (1 + config.SLIPPAGE_BPS / 10000))
-    # touch without gap: still pays stop-market slippage
-    assert at.demo_stop_fill("buy", 100.0, 100.0) < 100.0
+def test_drawdown_ladder_is_ordered():
+    assert 0 < config.DAILY_LOSS_LIMIT_PCT < config.DRAWDOWN_HALVE_PCT < config.KILL_SWITCH_PCT
 
 
-def test_breakeven_stop_out_is_not_labelled_take_profit():
-    trade = {"entry": 100.0, "tp": 110.0, "sl": 100.12}  # stop moved to breakeven + fees
-    assert at.exit_reason(trade, 100.12) == "sl"
-    assert at.exit_reason(trade, 109.9) == "tp"
+@pytest.mark.parametrize("level", config.LEVELS, ids=lambda lv: lv.code)
+def test_every_level_within_caps(level):
+    assert 0 < level.risk_pct <= config.MAX_RISK_PCT
+    assert 1 <= level.leverage <= config.MAX_LEVERAGE
+    assert level.sl_pct > 0 and level.tp_pct > 0
 
 
-# ------------------------------------------------------------------ plan barrier
-def test_every_generated_plan_satisfies_the_invariants(levels):
-    for lv in levels:
-        for price in (0.0123, 1.5, 97.3, 64_000.0):
-            for atr in (None, price * 0.002, price * 0.05):
-                for side in ("buy", "sell"):
-                    for bal in (600.0, 10_000.0, 250_000.0):
-                        for mult in (1.0, 0.5):
-                            try:
-                                plan = at.make_plan("BTC/USDT", side, price, bal, lv, None, atr, mult)
-                            except at.TradeError:
-                                continue
-                            cap = min(lv.risk_pct, config.MAX_RISK_PCT) * mult
-                            assert inv.check_plan(plan.side, plan.entry, plan.tp, plan.sl, plan.qty,
-                                                  plan.notional, plan.margin, plan.leverage, plan.risk_usd,
-                                                  bal, cap) == []
+def test_levels_risk_is_monotonic():
+    risks = [lv.risk_pct for lv in config.LEVELS]
+    assert risks == sorted(risks)
 
 
-def _ok_plan(**over):
-    base = dict(side="buy", entry=100.0, tp=104.0, sl=98.0, qty=2.5, notional=250.0, margin=50.0,
-                leverage=5, risk_usd=5.0, balance=1000.0, risk_pct_cap=1.0)
-    base.update(over)
-    return base
+def test_trading_is_not_halted_by_default_but_halt_flag_exists():
+    assert hasattr(config, "TRADING_HALTED")
 
 
-def test_plan_barrier_accepts_a_valid_plan():
-    assert inv.check_plan(**_ok_plan()) == []
+# -------------------------------------------------------- property-based sizing
+def _random_cases(n=3000, seed=20261129):
+    rnd = random.Random(seed)
+    for _ in range(n):
+        yield (
+            rnd.choice(config.LEVELS),
+            rnd.choice(("buy", "sell")),
+            10 ** rnd.uniform(-4, 5),                 # price 0.0001 .. 100k
+            10 ** rnd.uniform(0, 6),                  # balance 1 .. 1M
+            rnd.choice((None, 0.0)) if rnd.random() < 0.3 else 10 ** rnd.uniform(-6, 4),  # atr
+            rnd.choice((1.0, 0.5)),                   # risk multiplier after drawdown
+        )
 
 
-@pytest.mark.parametrize("over, needle", [
-    ({"sl": 101.0}, "SL < entry"),
-    ({"side": "sell"}, "TP < entry"),
-    ({"leverage": config.MAX_LEVERAGE + 1, "margin": 250.0 / (config.MAX_LEVERAGE + 1)}, "плечо"),
-    ({"qty": 6.0, "notional": 600.0, "margin": 120.0, "risk_usd": 12.0}, "превышает лимит"),
-    ({"risk_usd": 1.0}, "risk_usd"),
-    ({"margin": 10.0}, "маржа × плечо"),
-    ({"qty": float("nan")}, "нечисловое"),
-])
-def test_plan_barrier_rejects_violations(over, needle):
-    problems = inv.check_plan(**_ok_plan(**over))
-    assert any(needle in p for p in problems), problems
+def test_auto_plan_never_exceeds_risk_budget_or_leverage():
+    checked = 0
+    for level, side, price, balance, atr, mult in _random_cases():
+        try:
+            plan = make_plan("BTC/USDT", side, price, balance, level, atr=atr, risk_mult=mult)
+        except TradeError:
+            continue  # refusing is always safe
+        checked += 1
+        budget = balance * min(level.risk_pct, config.MAX_RISK_PCT) / 100 * mult
+        loss_at_stop = abs(plan.entry - plan.sl) * plan.qty
+        assert loss_at_stop <= budget * (1 + 1e-9), (level.code, price, balance, atr)
+        assert plan.leverage <= config.MAX_LEVERAGE
+        assert plan.notional <= balance * plan.leverage * (1 + 1e-9)
+        assert plan.margin <= balance * (1 + 1e-9)
+        assert plan.notional >= config.MIN_ORDER_USD
+        assert all(math.isfinite(v) and v > 0 for v in (plan.tp, plan.sl, plan.qty, plan.margin))
+        if side == "buy":
+            assert plan.sl < plan.entry < plan.tp
+        else:
+            assert plan.tp < plan.entry < plan.sl
+        rr = abs(plan.tp - plan.entry) / abs(plan.entry - plan.sl)
+        assert rr >= config.MIN_REWARD_RISK - 1e-9
+    assert checked > 1000, "property test exercised too few valid plans"
 
 
-# ------------------------------------------------------------------ ledger: end-to-end
-async def _user(database, uid):
-    await database.create_user(uid, "t", "T")
-    return await database.get_user(uid)
+def test_manual_stake_never_exceeds_caps():
+    rnd = random.Random(7)
+    for _ in range(2000):
+        level = rnd.choice(config.LEVELS)
+        balance = 10 ** rnd.uniform(1, 5)
+        stake = balance * rnd.uniform(0, 0.4)
+        try:
+            plan = make_plan("ETH/USDT", "buy", 2000.0, balance, level, stake=stake)
+        except TradeError:
+            continue
+        assert plan.margin <= balance * config.MANUAL_MAX_STAKE_PCT / 100 * (1 + 1e-9)
+        budget = balance * min(level.risk_pct, config.MAX_RISK_PCT) / 100
+        assert plan.risk_usd <= budget * 1.0001 * (1 + 1e-9)
 
 
-async def test_demo_close_settles_exactly_once_and_audits_clean(database):
-    await _user(database, 71001)
-    trade = await at.open_trade(71001, pair="BTC/USDT", side="buy", level_id=1, expiration="15m",
+def test_stop_distance_is_bounded_for_any_atr():
+    for level in config.LEVELS:
+        base = level.sl_pct / 100
+        for atr in (None, 0.0, 1e-9, 1.0, 1e9):
+            d = stop_distance(level, 100.0, atr)
+            assert base * 0.5 - 1e-12 <= d <= base * 2 + 1e-12
+
+
+# --------------------------------------------------------------- PnL conservation
+def test_round_trip_always_pays_fees():
+    rnd = random.Random(11)
+    for _ in range(1000):
+        p, q = 10 ** rnd.uniform(-3, 5), 10 ** rnd.uniform(-4, 3)
+        assert pnl_of("buy", p, p, q) < 0
+        assert pnl_of("sell", p, p, q) < 0
+
+
+def test_long_and_short_are_mirror_images_before_fees():
+    rnd = random.Random(13)
+    for _ in range(1000):
+        e, x, q = 10 ** rnd.uniform(0, 5), 10 ** rnd.uniform(0, 5), rnd.uniform(0.001, 10)
+        fees = pnl_of("buy", e, e, q) / 2 + pnl_of("buy", x, x, q) / 2  # each = -(2*price*q*fee)/2
+        assert pnl_of("buy", e, x, q) + pnl_of("sell", e, x, q) == pytest.approx(2 * fees, rel=1e-9, abs=1e-9)
+
+
+def test_open_risk_is_never_negative():
+    for side, entry, sl in (("buy", 100, 105), ("sell", 100, 95), ("buy", 100, 95), ("sell", 100, 105)):
+        assert trade_risk({"side": side, "entry": entry, "sl": sl, "qty": 1.0}) >= 0
+
+
+# ---------------------------------------------------------------- ledger audit tool
+def test_ledger_audit_fee_matches_engine():
+    from services import autotrader
+    from tools import ledger_audit
+    assert ledger_audit.TAKER_FEE == autotrader.TAKER_FEE
+
+
+@pytest.mark.asyncio
+async def test_ledger_audit_is_clean_after_demo_round_trip(database):
+    from services import autotrader as at
+    from tools import ledger_audit
+    await database.create_user(9101, "t", "T")
+    trade = await at.open_trade(9101, pair="BTC/USDT", side="buy", level_id=1, expiration="15m",
                                 source="manual", stake=50)
-    closed = await at.close_trade(71001, trade["id"])
-    u = await db.get_user(71001)
-    assert Decimal(str(u["demo_balance"])) == money.q_usd(config.DEMO_START_BALANCE) + money.D(closed["pnl"])
-    rows = await db.demo_ledger(71001)
-    assert [r["ref"] for r in rows] == [f"trade:{trade['id']}"]
-    assert rows[0]["requested"] == closed["pnl"]
-    # a second settlement of the same trade is a no-op
-    await db.adjust_demo_balance(71001, closed["pnl"], "trade", f"trade:{trade['id']}")
-    assert (await db.get_user(71001))["demo_balance"] == u["demo_balance"]
-    assert await inv.audit_user(db, 71001, FEE) == []
-
-
-async def test_gap_through_stop_is_capped_at_isolated_margin(database):
-    await _user(database, 71002)
-    trade = await at.open_trade(71002, pair="BTC/USDT", side="buy", level_id=1, expiration="15m",
-                                source="manual", stake=50)
-    crash = trade["entry"] * 0.5  # -50% with 2-5x leverage would lose more than the margin
-    closed = await at.finalize_trade(trade, crash, "sl")
-    assert closed["close_reason"] == "liquidation"
-    assert closed["pnl"] == -money.usd(trade["stake"])
-    assert closed["pnl_pct"] == -100.0
-    assert await inv.audit_user(db, 71002, FEE) == []
-
-
-async def test_reset_and_topup_go_through_the_journal(database):
-    await _user(database, 71003)
-    await db.adjust_demo_balance(71003, -1234.5678, "trade", "trade:manual-test")
-    await db.set_demo_balance(71003, config.DEMO_START_BALANCE, "reset")
-    assert (await db.get_user(71003))["demo_balance"] == config.DEMO_START_BALANCE
-    rows = await db.demo_ledger(71003)
-    assert [r["reason"] for r in rows] == ["trade", "reset"]
-    assert inv.check_demo_ledger(71003, config.DEMO_START_BALANCE, rows, []) == []
-
-
-async def test_loss_below_zero_is_clamped_and_explained(database):
-    await _user(database, 71004)
-    await db.adjust_demo_balance(71004, -(config.DEMO_START_BALANCE + 500), "trade", "trade:x")
-    rows = await db.demo_ledger(71004)
-    assert rows[-1]["balance_after"] == 0
-    assert rows[-1]["applied"] == -config.DEMO_START_BALANCE
-    assert rows[-1]["requested"] == -(config.DEMO_START_BALANCE + 500)
-    assert inv.check_demo_ledger(71004, 0.0, rows, []) == []
-
-
-async def test_concurrent_settlements_do_not_lose_money(database):
-    await _user(database, 71005)
-    deltas = [round((-1) ** i * (i * 1.1111), 4) for i in range(1, 41)]
-    await asyncio.gather(*(db.adjust_demo_balance(71005, d, "trade", f"trade:c{i}")
-                           for i, d in enumerate(deltas)))
-    bal = (await db.get_user(71005))["demo_balance"]
-    assert money.D(bal) == money.q_usd(config.DEMO_START_BALANCE) + money.total(deltas)
-    assert inv.check_demo_ledger(71005, bal, await db.demo_ledger(71005), []) == []
-
-
-async def test_audit_detects_tampering(database):
-    await _user(database, 71006)
-    trade = await at.open_trade(71006, pair="ETH/USDT", side="sell", level_id=1, expiration="15m",
-                                source="manual", stake=30)
-    await at.close_trade(71006, trade["id"])
-    assert await inv.audit_user(db, 71006, FEE) == []
-    # balance edited outside the journal
-    await db.execute("UPDATE users SET demo_balance = demo_balance + 1 WHERE id = ?", (71006,))
-    assert any("demo_balance" in p for p in await inv.audit_user(db, 71006, FEE))
-    await db.execute("UPDATE users SET demo_balance = demo_balance - 1 WHERE id = ?", (71006,))
-    # trade result edited after settlement
-    await db.execute("UPDATE trades SET pnl = pnl + 5 WHERE id = ?", (trade["id"],))
-    problems = await inv.audit_user(db, 71006, FEE)
-    assert any("пересчёт" in p for p in problems)
-    assert any("проведено" in p for p in problems)
-
-
-async def test_audit_all_on_fresh_db_is_clean(database):
-    assert await inv.audit_all(db, FEE) == []
-
-
-# ------------------------------------------------------------------ real positions
-async def test_real_position_without_keys_is_not_closed_with_fake_pnl(database, monkeypatch):
-    await _user(database, 71007)
-    alerts = []
-
-    async def capture(msg):
-        alerts.append(msg)
-    monkeypatch.setattr(at, "on_alert", capture)
-    tid = await db.create_trade(user_id=71007, mode=config.MODE_TESTNET, pair="BTC/USDT", side="buy",
-                                status="open", stake=20.0, qty=0.001, leverage=5, entry=60000.0,
-                                tp=62000.0, sl=59000.0, source="manual", expires_at=None)
-    t = await db.get_trade(tid)
-    await at.monitor._check_real(t, 0)
-    await at.monitor._check_real(t, 0)
-    assert (await db.get_trade(tid))["status"] == "open"
-    assert len(alerts) == 1 and "API-ключи удалены" in alerts[0]
+    await at.close_trade(9101, trade["id"])
+    errors, warns = ledger_audit.audit(config.DATABASE_PATH)
+    assert errors == []
+    assert not [w for w in warns if w.startswith("trade ")], warns
