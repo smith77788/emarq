@@ -1,4 +1,10 @@
-"""Inline, reply and WebApp keyboards."""
+"""Inline, reply and WebApp keyboards.
+
+Buttons are coloured with the Bot API 9.4 ``style`` field (primary = blue, success = green,
+danger = red) and carry an icon. The icon is a Telegram Premium custom emoji when its id is
+configured in ``PREMIUM_EMOJI`` (env, JSON {"rocket": "5368...", ...}); otherwise a regular
+emoji is put in front of the text.
+"""
 from __future__ import annotations
 
 from urllib.parse import quote
@@ -7,6 +13,8 @@ from aiogram.types import (
     CopyTextButton,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
+    KeyboardButton,
+    ReplyKeyboardMarkup,
     WebAppInfo,
 )
 
@@ -14,6 +22,36 @@ import config
 
 BYBIT_WITHDRAW_URL = "https://www.bybit.com/user/assets/withdraw"
 BYBIT_API_URL = "https://www.bybit.com/app/user/api-management"
+
+PRIMARY, SUCCESS, DANGER = "primary", "success", "danger"
+
+# Icon keys -> fallback emoji. Premium ids for the same keys come from config.PREMIUM_EMOJI.
+ICONS = {
+    "rocket": "🚀", "home": "🏠", "card": "💳", "user": "👤", "faq": "❓", "wallet": "💼",
+    "coin": config.UNIT_EMOJI, "trophy": "🏆", "wheel": "🎰", "gift": "🎁", "friends": "🤝",
+    "back": "◀️", "stop": "⛔", "next": "⏭", "chart": "📊", "history": "🧾", "settings": "⚙️",
+    "refresh": "🔄", "withdraw": "💸", "bank": "🏦", "key": "🔑", "share": "📣", "copy": "📋",
+    "lock": "🔒", "check": "✅", "clock": "⏳", "lang": "🌐", "star": "⭐", "target": "🎯",
+    "fire": "🔥", "diamond": "💎", "demo": "🎮", "live": "💰", "platform": "📱", "bell": "🔔",
+}
+
+
+def _icon_text(text: str, icon: str | None) -> tuple[str, str | None]:
+    if not icon:
+        return text, None
+    eid = config.PREMIUM_EMOJI.get(icon)
+    if eid:
+        return text, eid
+    return f"{ICONS.get(icon, '')} {text}".strip(), None
+
+
+def btn(text: str, icon: str | None = None, style: str | None = None, **kw) -> InlineKeyboardButton:
+    text, eid = _icon_text(text, icon)
+    if eid:
+        kw["icon_custom_emoji_id"] = eid
+    if style and config.BUTTON_STYLES:
+        kw["style"] = style
+    return InlineKeyboardButton(text=text, **kw)
 
 
 def webapp_enabled() -> bool:
@@ -25,10 +63,11 @@ def webapp_url(tab: str | None = None) -> str:
     return f"{config.WEBAPP_URL}/?tab={tab}" if tab else f"{config.WEBAPP_URL}/"
 
 
-def _webapp_btn(text: str, tab: str | None = None, fallback: str = "menu:webapp_off") -> InlineKeyboardButton:
+def _webapp_btn(text: str, tab: str | None = None, fallback: str = "menu:webapp_off",
+                icon: str | None = None, style: str | None = None) -> InlineKeyboardButton:
     if webapp_enabled():
-        return InlineKeyboardButton(text=text, web_app=WebAppInfo(url=webapp_url(tab)))
-    return InlineKeyboardButton(text=text, callback_data=fallback)
+        return btn(text, icon, style, web_app=WebAppInfo(url=webapp_url(tab)))
+    return btn(text, icon, style, callback_data=fallback)
 
 
 def _rows(*rows: list[InlineKeyboardButton]) -> InlineKeyboardMarkup:
@@ -39,99 +78,135 @@ def mode_suffix(mode: str) -> str:
     return config.MODE_LABELS.get(mode, "DEMO")
 
 
+def _back(text: str = "Главное меню", data: str = "menu:main") -> InlineKeyboardButton:
+    return btn(text, "back", callback_data=data)
+
+
+# ----------------------------------------------------------- reply keyboard
+# Labels must match the F.text handlers in bot/handlers.py (they compare the visible text).
+REPLY_AUTOTRADE = "🚀 Запустить АВТОТРЕЙД"
+REPLY_MENU = "🏠 Главное меню"
+REPLY_DEPOSIT = "💳 Пополнить"
+REPLY_ACCOUNT = "👤 Мой аккаунт"
+REPLY_FAQ = "❓ FAQ"
+
+
+def _rbtn(text: str, style: str | None = None) -> KeyboardButton:
+    kw = {"style": style} if style and config.BUTTON_STYLES else {}
+    return KeyboardButton(text=text, **kw)
+
+
+def reply_menu(mode: str) -> ReplyKeyboardMarkup:
+    """Persistent bottom menu, like the reference: always one tap from the key actions."""
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [_rbtn(f"{REPLY_AUTOTRADE} {mode_suffix(mode)}", SUCCESS)],
+            [_rbtn(REPLY_MENU)],
+            [_rbtn(REPLY_DEPOSIT, PRIMARY), _rbtn(REPLY_ACCOUNT)],
+            [_rbtn(REPLY_FAQ)],
+        ],
+        resize_keyboard=True, is_persistent=True, input_field_placeholder="Выбери действие 👇",
+    )
+
+
 # ----------------------------------------------------------------- main menu
 def main_menu(mode: str) -> InlineKeyboardMarkup:
     return _rows(
-        [InlineKeyboardButton(text=f"Запустить автотрейд · {mode_suffix(mode)}", callback_data="auto:start")],
-        [_webapp_btn("Пополнить / API", "wallet", "deposit"),
-         InlineKeyboardButton(text="Мой аккаунт", callback_data="account")],
-        [InlineKeyboardButton(text=config.UNIT_TITLE, callback_data="mints"),
-         InlineKeyboardButton(text="Уровни", callback_data="levels")],
-        [InlineKeyboardButton(text="Колесо Фортуны", callback_data="wheel"),
-         InlineKeyboardButton(text="FAQ", callback_data="faq")],
-        [InlineKeyboardButton(text="Пригласить друзей", callback_data="invite")],
+        [btn(f"Запустить автотрейд · {mode_suffix(mode)}", "rocket", SUCCESS, callback_data="auto:start")],
+        [_webapp_btn("Пополнить", "wallet", "deposit", icon="card", style=PRIMARY),
+         btn("Мой аккаунт", "user", callback_data="account")],
+        [btn(config.UNIT_TITLE, "coin", callback_data="mints"),
+         btn("Уровни", "trophy", callback_data="levels")],
+        [btn("Колесо Фортуны", "wheel", callback_data="wheel"),
+         btn("FAQ", "faq", callback_data="faq")],
+        [btn("Пригласить друзей", "gift", callback_data="invite")],
     )
 
 
 def back_main() -> InlineKeyboardMarkup:
-    return _rows([InlineKeyboardButton(text="← Главное меню", callback_data="menu:main")])
+    return _rows([_back()])
 
 
 # -------------------------------------------------------------- session flow
 def signal_kb(code: str) -> InlineKeyboardMarkup:
-    return _rows([InlineKeyboardButton(text="Копировать код", copy_text=CopyTextButton(text=code[:256]))])
+    return _rows([btn("Копировать код", "copy", copy_text=CopyTextButton(text=code[:256]))])
 
 
 def stop_kb() -> InlineKeyboardMarkup:
-    return _rows([InlineKeyboardButton(text="Остановить", callback_data="auto:stop")])
+    return _rows([btn("Остановить", "stop", DANGER, callback_data="auto:stop")])
 
 
 def after_session(mode: str, next_level: bool) -> InlineKeyboardMarkup:
-    first = (InlineKeyboardButton(text="Следующий уровень", callback_data="auto:next") if next_level
-             else InlineKeyboardButton(text=f"Запустить ещё · {mode_suffix(mode)}", callback_data="auto:start"))
-    connect = [_webapp_btn("Подключить Bybit", "wallet", "deposit")] if mode == config.MODE_DEMO else []
+    first = (btn("Следующий уровень", "next", SUCCESS, callback_data="auto:next") if next_level
+             else btn(f"Запустить ещё · {mode_suffix(mode)}", "rocket", SUCCESS, callback_data="auto:start"))
+    connect = ([_webapp_btn("Подключить Bybit", "wallet", "deposit", icon="wallet", style=PRIMARY)]
+               if mode == config.MODE_DEMO else [])
     return _rows(
         [first],
         connect,
-        [_webapp_btn("Открыть платформу", "trade"), InlineKeyboardButton(text="FAQ", callback_data="faq")],
-        [InlineKeyboardButton(text="← Главное меню", callback_data="menu:main")],
+        [_webapp_btn("Открыть платформу", "trade", icon="platform", style=PRIMARY),
+         btn("FAQ", "faq", callback_data="faq")],
+        [_back()],
     )
 
 
 def no_mints() -> InlineKeyboardMarkup:
     return _rows(
-        [InlineKeyboardButton(text=f"Пополнить {config.UNIT_TITLE}", callback_data="mints:buy")],
-        [InlineKeyboardButton(text="Колесо Фортуны", callback_data="wheel"),
-         InlineKeyboardButton(text="Пригласить друзей", callback_data="invite")],
+        [btn(f"Пополнить {config.UNIT_TITLE}", "star", SUCCESS, callback_data="mints:buy")],
+        [btn("Колесо Фортуны", "wheel", callback_data="wheel"),
+         btn("Пригласить друзей", "gift", callback_data="invite")],
     )
 
 
 # ------------------------------------------------------------------ account
 def account_kb(mode: str) -> InlineKeyboardMarkup:
     return _rows(
-        [_webapp_btn("Пополнить", "wallet", "deposit")],
-        [InlineKeyboardButton(text="Вывести", callback_data="withdraw"),
-         InlineKeyboardButton(text="Настройки", callback_data="settings")],
-        [InlineKeyboardButton(text="Обновить", callback_data="account:refresh"),
-         InlineKeyboardButton(text=f"Счёт · {mode_suffix(mode)}", callback_data="modes")],
-        [InlineKeyboardButton(text="← Главное меню", callback_data="menu:main")],
+        [_webapp_btn("Пополнить", "wallet", "deposit", icon="card", style=SUCCESS)],
+        [btn("Вывести", "withdraw", callback_data="withdraw"),
+         btn("Настройки", "settings", callback_data="settings")],
+        [btn("Обновить", "refresh", callback_data="account:refresh"),
+         btn(f"Счёт · {mode_suffix(mode)}", "demo" if mode == config.MODE_DEMO else "live", PRIMARY,
+             callback_data="modes")],
+        [_back()],
     )
 
 
 def modes_kb(current: str, has_keys: dict) -> InlineKeyboardMarkup:
     rows = []
     for mode in config.MODES:
-        mark = "● " if mode == current else ""
-        lock = "" if mode == config.MODE_DEMO or has_keys.get(mode) else " 🔒"
+        active = mode == current
+        locked = not (mode == config.MODE_DEMO or has_keys.get(mode))
         label = {"demo": "DEMO ($10,000)", "testnet": "BYBIT TESTNET", "mainnet": "BYBIT MAINNET"}[mode]
-        rows.append([InlineKeyboardButton(text=f"{mark}{label}{lock}", callback_data=f"mode:{mode}")])
-    rows.append([_webapp_btn("Подключить API Bybit", "wallet", "deposit")])
-    rows.append([InlineKeyboardButton(text="← Назад", callback_data="account")])
+        icon = "check" if active else ("lock" if locked else ("demo" if mode == config.MODE_DEMO else "live"))
+        rows.append([btn(label, icon, SUCCESS if active else None, callback_data=f"mode:{mode}")])
+    rows.append([_webapp_btn("Подключить API Bybit", "wallet", "deposit", icon="key", style=PRIMARY)])
+    rows.append([_back("Назад", "account")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def settings_kb() -> InlineKeyboardMarkup:
     return _rows(
-        [InlineKeyboardButton(text="Стратегия автотрейдинга", callback_data="levels")],
-        [InlineKeyboardButton(text="Экспирация", callback_data="settings:exp"),
-         InlineKeyboardButton(text="Язык", callback_data="settings:lang")],
-        [_webapp_btn("Тема и уведомления", "settings", "settings")],
-        [InlineKeyboardButton(text="← Назад", callback_data="account")],
+        [btn("Стратегия автотрейдинга", "target", callback_data="levels")],
+        [btn("Экспирация", "clock", callback_data="settings:exp"),
+         btn("Язык", "lang", callback_data="settings:lang")],
+        [_webapp_btn("Тема и уведомления", "settings", "settings", icon="bell")],
+        [_back("Назад", "account")],
     )
 
 
 def expiration_kb(current: str) -> InlineKeyboardMarkup:
-    btns = [InlineKeyboardButton(text=("● " if k == current else "") + k, callback_data=f"exp:{k}")
+    btns = [btn(k, "check" if k == current else None, SUCCESS if k == current else None, callback_data=f"exp:{k}")
             for k in config.EXPIRATIONS]
-    return InlineKeyboardMarkup(inline_keyboard=[btns[:3], btns[3:],
-                                                 [InlineKeyboardButton(text="← Назад", callback_data="settings")]])
+    return InlineKeyboardMarkup(inline_keyboard=[btns[:3], btns[3:], [_back("Назад", "settings")]])
 
 
 def lang_kb(current: str) -> InlineKeyboardMarkup:
     return _rows(
-        [InlineKeyboardButton(text=("● " if current == "ru" else "") + "Русский", callback_data="lang:ru"),
-         InlineKeyboardButton(text=("● " if current == "en" else "") + "English", callback_data="lang:en")],
-        [InlineKeyboardButton(text="← Назад", callback_data="settings")],
+        [btn("Русский", "check" if current == "ru" else None, SUCCESS if current == "ru" else None,
+             callback_data="lang:ru"),
+         btn("English", "check" if current == "en" else None, SUCCESS if current == "en" else None,
+             callback_data="lang:en")],
+        [_back("Назад", "settings")],
     )
 
 
@@ -139,134 +214,89 @@ def levels_kb(selected: int, unlocked: int) -> InlineKeyboardMarkup:
     rows = []
     for lv in config.LEVELS:
         if lv.id <= unlocked:
-            mark = "● " if lv.id == selected else ""
-            rows.append([InlineKeyboardButton(text=f"{mark}{lv.id}. {lv.name} · риск {lv.risk_pct:g}%",
-                                              callback_data=f"level:{lv.id}")])
+            active = lv.id == selected
+            rows.append([btn(f"{lv.id}. {lv.name} · риск {lv.risk_pct:g}%", "check" if active else None,
+                             SUCCESS if active else None, callback_data=f"level:{lv.id}")])
         else:
-            rows.append([InlineKeyboardButton(text=f"🔒 {lv.id}. {lv.name}", callback_data=f"level:{lv.id}")])
-    rows.append([InlineKeyboardButton(text="← Главное меню", callback_data="menu:main")])
+            rows.append([btn(f"{lv.id}. {lv.name} · от ${lv.min_deposit:,.0f}", "lock", callback_data=f"level:{lv.id}")])
+    rows.append([_back()])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def mints_kb() -> InlineKeyboardMarkup:
     return _rows(
-        [InlineKeyboardButton(text=f"Пополнить {config.UNIT_TITLE}", callback_data="mints:buy")],
-        [InlineKeyboardButton(text="Колесо Фортуны", callback_data="wheel"),
-         InlineKeyboardButton(text="Пригласить друзей", callback_data="invite")],
-        [InlineKeyboardButton(text="← Главное меню", callback_data="menu:main")],
+        [btn(f"Пополнить {config.UNIT_TITLE}", "star", SUCCESS, callback_data="mints:buy")],
+        [btn("Колесо Фортуны", "wheel", callback_data="wheel"),
+         btn("Пригласить друзей", "gift", callback_data="invite")],
+        [_back()],
     )
 
 
 def packages_kb() -> InlineKeyboardMarkup:
     rows = []
-    for p in config.MINT_PACKAGES:
+    for i, p in enumerate(config.MINT_PACKAGES):
         bonus = f" +{p['bonus']} бонус" if p["bonus"] else ""
-        rows.append([InlineKeyboardButton(text=f"{config.units(p['mints'])}{bonus} — {p['stars']} ⭐",
-                                          callback_data=f"buy:{p['id']}")])
-    rows.append([InlineKeyboardButton(text="← Назад", callback_data="mints")])
+        rows.append([btn(f"{config.units(p['mints'])}{bonus} — {p['stars']} ⭐", "diamond" if i else "coin",
+                         SUCCESS if i == 1 else None, callback_data=f"buy:{p['id']}")])
+    rows.append([_back("Назад", "mints")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def wheel_kb(can_spin: bool) -> InlineKeyboardMarkup:
-    first = (InlineKeyboardButton(text="Крутить", callback_data="wheel:spin") if can_spin
-             else InlineKeyboardButton(text="Приходите позже", callback_data="wheel"))
-    return _rows([first], [InlineKeyboardButton(text="← Главное меню", callback_data="menu:main")])
+    first = (btn("Крутить", "wheel", SUCCESS, callback_data="wheel:spin") if can_spin
+             else btn("Приходите позже", "clock", callback_data="wheel"))
+    return _rows([first], [_back()])
 
 
 def deposit_kb() -> InlineKeyboardMarkup:
     return _rows(
-        [_webapp_btn("Пополнить на платформе", "wallet", "deposit:addr")],
-        [InlineKeyboardButton(text="Адрес депозита здесь", callback_data="deposit:addr")],
-        [InlineKeyboardButton(text="Где взять API-ключи", url=BYBIT_API_URL)],
-        [InlineKeyboardButton(text="← Главное меню", callback_data="menu:main")],
+        [_webapp_btn("Пополнить на платформе", "wallet", "deposit:addr", icon="platform", style=SUCCESS)],
+        [btn("Адрес депозита здесь", "bank", SUCCESS, callback_data="deposit:addr")],
+        [btn("Где взять API-ключи", "key", PRIMARY, url=BYBIT_API_URL)],
+        [_back()],
     )
 
 
 def networks_kb() -> InlineKeyboardMarkup:
-    rows = [[InlineKeyboardButton(text=v["label"], callback_data=f"deposit:net:{k}")]
+    rows = [[btn(v["label"], "coin", PRIMARY, callback_data=f"deposit:net:{k}")]
             for k, v in config.DEPOSIT_NETWORKS.items()]
-    rows.append([InlineKeyboardButton(text="← Назад", callback_data="deposit")])
+    rows.append([_back("Назад", "deposit")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def deposit_sync_kb() -> InlineKeyboardMarkup:
     return _rows(
-        [InlineKeyboardButton(text="Зачислить на торговый счёт", callback_data="deposit:sync")],
-        [InlineKeyboardButton(text="Мой аккаунт", callback_data="account")],
-        [InlineKeyboardButton(text="← Главное меню", callback_data="menu:main")],
+        [btn("Зачислить на торговый счёт", "withdraw", SUCCESS, callback_data="deposit:sync")],
+        [btn("Мой аккаунт", "user", callback_data="account")],
+        [_back()],
     )
 
 
 def withdraw_kb() -> InlineKeyboardMarkup:
     return _rows(
-        [InlineKeyboardButton(text="Вывести на Bybit", url=BYBIT_WITHDRAW_URL)],
-        [InlineKeyboardButton(text="← Главное меню", callback_data="menu:main")],
+        [btn("Вывести на Bybit", "withdraw", SUCCESS, url=BYBIT_WITHDRAW_URL)],
+        [_back()],
     )
 
 
 def invite_kb(link: str) -> InlineKeyboardMarkup:
     share = f"https://t.me/share/url?url={link}&text=" + quote(f"{config.BRAND} — автотрейд, который записывает каждую сделку. Без обещаний прибыли.")
     return _rows(
-        [InlineKeyboardButton(text="Поделиться ссылкой", url=share)],
-        [InlineKeyboardButton(text="Скопировать ссылку", copy_text=CopyTextButton(text=link))],
-        [InlineKeyboardButton(text="← Главное меню", callback_data="menu:main")],
+        [btn("Поделиться ссылкой", "share", SUCCESS, url=share)],
+        [btn("Скопировать ссылку", "copy", PRIMARY, copy_text=CopyTextButton(text=link))],
+        [_back()],
     )
 
 
 def faq_kb(items: list[tuple[str, str]]) -> InlineKeyboardMarkup:
-    rows = [[InlineKeyboardButton(text=q, callback_data=f"faq:{i}")] for i, (q, _a) in enumerate(items)]
-    rows.append([InlineKeyboardButton(text="← Главное меню", callback_data="menu:main")])
+    rows = [[btn(q, callback_data=f"faq:{i}")] for i, (q, _a) in enumerate(items)]
+    rows.append([_back()])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def faq_back() -> InlineKeyboardMarkup:
-    return _rows([InlineKeyboardButton(text="← К вопросам", callback_data="faq")],
-                 [InlineKeyboardButton(text="← Главное меню", callback_data="menu:main")])
+    return _rows([_back("К вопросам", "faq")], [_back()])
 
 
 def trade_closed_kb() -> InlineKeyboardMarkup:
-    return _rows([_webapp_btn("Открыть историю", "history")])
-
-
-# ------------------------------------------------------------ warm-up funnel
-def welcome_kb() -> InlineKeyboardMarkup:
-    return _rows(
-        [InlineKeyboardButton(text="▶ Смотреть разминку", callback_data="auto:start")],
-        [_webapp_btn("Открыть платформу", "trade"), InlineKeyboardButton(text="Как это работает", callback_data="faq")],
-    )
-
-
-def returning_kb(next_level: int | None) -> InlineKeyboardMarkup:
-    first = (InlineKeyboardButton(text=f"▶ Продолжить · уровень {next_level}", callback_data="auto:start")
-             if next_level else InlineKeyboardButton(text="Запустить ещё · DEMO", callback_data="auto:start"))
-    return _rows(
-        [first],
-        [_webapp_btn("Подключить Bybit", "wallet", "deposit")],
-        [InlineKeyboardButton(text="← Главное меню", callback_data="menu:main")],
-    )
-
-
-def funnel_final() -> InlineKeyboardMarkup:
-    return _rows(
-        [InlineKeyboardButton(text="Забрать награду", callback_data="funnel:reward")],
-        [InlineKeyboardButton(text="Продолжить на демо", callback_data="auto:start")],
-    )
-
-
-def funnel_reward() -> InlineKeyboardMarkup:
-    rows = [
-        [_webapp_btn("Подключить Bybit", "wallet", "deposit")],
-        [InlineKeyboardButton(text="Уровни по депозиту", callback_data="levels")],
-    ]
-    if config.SUPPORT_USERNAME:
-        rows.append([InlineKeyboardButton(text="Написать менеджеру", url=f"https://t.me/{config.SUPPORT_USERNAME}")])
-    rows.append([InlineKeyboardButton(text="Продолжить на демо", callback_data="auto:start")])
-    return _rows(*rows)
-
-
-def funnel_remind() -> InlineKeyboardMarkup:
-    return _rows(
-        [_webapp_btn("Подключить Bybit", "wallet", "deposit")],
-        [InlineKeyboardButton(text="Что я получу", callback_data="funnel:reward"),
-         InlineKeyboardButton(text="Не напоминать", callback_data="funnel:off")],
-    )
+    return _rows([_webapp_btn("Открыть историю", "history", icon="history", style=PRIMARY)])

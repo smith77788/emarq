@@ -221,11 +221,11 @@ class OfflineFeed:
     _SIGMA = 0.00011       # per-sqrt-second volatility (≈ 0.5% per hour for BTC)
 
     @staticmethod
-    def _rand(pair: str, octave: int, idx: int) -> float:
+    def _rand(pair: str, octave: int, idx: int):  # unitless noise in [-1, 1), not money
         h = hashlib.blake2b(f"{pair}|{octave}|{idx}".encode(), digest_size=4).digest()
         return int.from_bytes(h, "big") / 0xFFFFFFFF * 2 - 1
 
-    def _vol_scale(self, pair: str) -> float:
+    def _vol_scale(self, pair: str):  # unitless multiplier, not money
         h = hashlib.sha256(pair.encode()).digest()
         return 0.8 + h[0] / 255 * 0.9  # alts wiggle more than BTC
 
@@ -273,7 +273,8 @@ class MarketData:
         self._offline = OfflineFeed()
         self._tickers: dict[str, dict] = {}
         self._tickers_ts = 0.0
-        self._ohlcv_cache: dict[tuple[str, str, int], tuple[float, list]] = {}
+        self._ohlcv_cache: dict[tuple, tuple[float, list]] = {}
+        self._frame_cache: dict[tuple, tuple[list, pd.DataFrame]] = {}
         self._lock = asyncio.Lock()
         self._live_ok: bool | None = None
         self._last_live_try = 0.0
@@ -292,10 +293,24 @@ class MarketData:
         if self._public is not None:
             await self._public.close()
             self._public = None
+        await close_private_clients()
 
     def _should_try_live(self) -> bool:
         # After a failure, retry the live API at most once a minute.
         return self._live_ok is not False or time.time() - self._last_live_try > 60
+
+    async def live_feed_ok(self) -> bool:
+        """True only if the real Bybit public feed is reachable right now. Forces a fresh probe
+        (bypassing the offline-backoff and the 1s cache) so real-money trading is never gated on
+        a stale flag. Used to refuse real trades when prices would otherwise be synthetic."""
+        self._live_ok = None
+        self._last_live_try = 0.0
+        self._tickers_ts = 0.0
+        try:
+            await self.tickers()
+        except ExchangeError:
+            return False
+        return self._live_ok is True
 
     def _fail(self, exc: Exception) -> None:
         if self._live_ok is not False:
@@ -365,7 +380,22 @@ class MarketData:
 
     async def frame(self, pair: str, timeframe: str = "5m", limit: int = 250,
                     end_ts: float | None = None) -> pd.DataFrame:
-        return add_indicators(ohlcv_to_df(await self.ohlcv(pair, timeframe, limit, end_ts=end_ts)))
+        """Candles + indicators. Indicators are recomputed only when the candle data changed
+        (audit P1-22): a scan of 15 pairs used to redo RSI/MACD/ATR on 1000 bars for every
+        session, copy-worker tick and /api/signal call, blocking the event loop each time."""
+        rows = await self.ohlcv(pair, timeframe, limit, end_ts=end_ts)
+        key = (pair, timeframe, limit, end_ts)
+        hit = self._frame_cache.get(key)
+        if hit is not None and hit[0] is rows:
+            return hit[1]
+        if len(rows) >= 500:  # heavy: keep the loop (position monitor, API) responsive
+            df = await asyncio.to_thread(lambda: add_indicators(ohlcv_to_df(rows)))
+        else:
+            df = add_indicators(ohlcv_to_df(rows))
+        if len(self._frame_cache) > 400:
+            self._frame_cache.clear()
+        self._frame_cache[key] = (rows, df)
+        return df
 
     async def analyze(self, pair: str) -> Signal:
         regime_df = await self.frame(pair, config.REGIME_TIMEFRAME, 250)
@@ -425,7 +455,56 @@ market = MarketData()
 
 
 # ------------------------------------------------------------- private client
+# Bybit bans by IP and every user's traffic leaves from the same Railway IP. A fresh ccxt
+# client per call re-downloads the whole market list (several requests, megabytes of JSON)
+# on every load_markets() — the position monitor did that every 3 s per open real trade
+# (audit P1-21). Markets are now loaded once per mode and shared; private clients are pooled.
+MARKETS_TTL = 3600.0
+CLIENT_IDLE_TTL = 600.0
+CLIENT_POOL_MAX = 500
+
+
+class _MarketsCache:
+    def __init__(self) -> None:
+        self._data: dict[str, tuple[float, dict, dict | None]] = {}
+        self._locks: dict[str, asyncio.Lock] = {}
+
+    def get(self, mode: str) -> tuple[dict, dict | None] | None:
+        hit = self._data.get(mode)
+        return (hit[1], hit[2]) if hit else None
+
+    def fresh(self, mode: str) -> bool:
+        hit = self._data.get(mode)
+        return bool(hit) and time.time() - hit[0] < MARKETS_TTL
+
+    def put(self, mode: str, markets: dict, currencies: dict | None) -> None:
+        if markets:
+            self._data[mode] = (time.time(), markets, currencies)
+
+    async def ensure(self, mode: str, ex: ccxt.bybit) -> None:
+        """Give ``ex`` the shared market list, loading it through ``ex`` only when stale."""
+        if not self.fresh(mode):
+            lock = self._locks.setdefault(mode, asyncio.Lock())
+            async with lock:
+                if not self.fresh(mode):
+                    await ex.load_markets(reload=True)
+                    self.put(mode, ex.markets, getattr(ex, "currencies", None))
+                    ex._bb_markets_ts = self._data[mode][0] if mode in self._data else 0
+                    return
+        hit = self._data.get(mode)
+        if hit and getattr(ex, "_bb_markets_ts", None) != hit[0]:
+            ex.set_markets(hit[1], hit[2])
+            ex._bb_markets_ts = hit[0]
+
+    def clear(self) -> None:
+        self._data.clear()
+
+
+markets_cache = _MarketsCache()
+
+
 def private_client(mode: str, api_key: str, api_secret: str) -> ccxt.bybit:
+    """A NEW client the caller owns (and must close). Prefer _with_client, which pools."""
     ex = ccxt.bybit({
         "apiKey": api_key,
         "secret": api_secret,
@@ -434,14 +513,84 @@ def private_client(mode: str, api_key: str, api_secret: str) -> ccxt.bybit:
     })
     if mode == config.MODE_TESTNET:
         ex.set_sandbox_mode(True)
+    hit = markets_cache._data.get(mode)
+    if hit:
+        ex.set_markets(hit[1], hit[2])
+        ex._bb_markets_ts = hit[0]
     return ex
 
 
-async def _with_client(mode: str, keys: tuple[str, str], fn):
-    ex = private_client(mode, *keys)
+def _pool_key(mode: str, keys: tuple[str, str]) -> tuple[str, str, str]:
+    # the secret is part of the identity (a rotated secret must get a new client) but is
+    # only kept as a digest in the key
+    return mode, keys[0], hashlib.sha256(keys[1].encode()).hexdigest()
+
+
+class _ClientPool:
+    def __init__(self) -> None:
+        self._clients: dict[tuple[str, str, str], tuple[ccxt.bybit, float]] = {}
+
+    def get(self, mode: str, keys: tuple[str, str]) -> ccxt.bybit:
+        k = _pool_key(mode, keys)
+        hit = self._clients.get(k)
+        if hit:
+            self._clients[k] = (hit[0], time.time())
+            return hit[0]
+        self._evict()
+        ex = private_client(mode, *keys)
+        self._clients[k] = (ex, time.time())
+        return ex
+
+    def _evict(self) -> None:
+        now = time.time()
+        idle = [k for k, (_ex, ts) in self._clients.items() if now - ts > CLIENT_IDLE_TTL]
+        if len(self._clients) - len(idle) >= CLIENT_POOL_MAX:
+            idle += sorted((k for k in self._clients if k not in idle),
+                           key=lambda k: self._clients[k][1])[: len(self._clients) // 4 or 1]
+        for k in idle:
+            ex, _ = self._clients.pop(k)
+            _close_later(ex)
+
+    def drop(self, mode: str, keys: tuple[str, str]) -> None:
+        hit = self._clients.pop(_pool_key(mode, keys), None)
+        if hit:
+            _close_later(hit[0])
+
+    def __len__(self) -> int:
+        return len(self._clients)
+
+    async def close(self) -> None:
+        clients = [ex for ex, _ in self._clients.values()]
+        self._clients.clear()
+        await asyncio.gather(*(ex.close() for ex in clients), return_exceptions=True)
+
+
+_closing: set[asyncio.Task] = set()
+
+
+def _close_later(ex: ccxt.bybit) -> None:
     try:
+        task = asyncio.get_running_loop().create_task(ex.close())
+    except RuntimeError:
+        return
+    _closing.add(task)
+    task.add_done_callback(_closing.discard)
+
+
+client_pool = _ClientPool()
+
+
+async def close_private_clients() -> None:
+    await client_pool.close()
+
+
+async def _with_client(mode: str, keys: tuple[str, str], fn):
+    ex = client_pool.get(mode, keys)
+    try:
+        await markets_cache.ensure(mode, ex)
         return await fn(ex)
     except ccxt.AuthenticationError as exc:
+        client_pool.drop(mode, keys)  # revoked / rotated key: never reuse this client
         raise ExchangeError("Неверный API ключ или секрет (или ключ создан для другой сети).") from exc
     except ccxt.PermissionDenied as exc:
         raise ExchangeError("У ключа недостаточно прав (нужна торговля деривативами / Unified Trading).") from exc
@@ -451,8 +600,6 @@ async def _with_client(mode: str, keys: tuple[str, str], fn):
         raise ExchangeError("Bybit не отвечает. Проверьте соединение и попробуйте ещё раз.") from exc
     except ccxt.ExchangeError as exc:
         raise ExchangeError(f"Ошибка Bybit: {str(exc)[:180]}") from exc
-    finally:
-        await ex.close()
 
 
 def _usdt_from_balance(bal: dict) -> float:
@@ -539,15 +686,61 @@ async def available_deposit_networks(mode: str, keys: tuple[str, str]) -> list[d
     return await _with_client(mode, keys, run)
 
 
+# Bybit names one chain in several ways (chain code, chainType, display label); ccxt maps
+# them through its own table. Match on every alias so a naming change on either side does
+# not turn into "network was not found".
+_CHAIN_ALIASES = {
+    "TRC20": {"TRC20", "TRX", "TRON"},
+    "BEP20": {"BEP20", "BSC", "BEP20(BSC)", "BNB SMART CHAIN"},
+    "TON": {"TON"},
+    "ARBITRUM": {"ARBITRUM", "ARBI", "ARBONE", "ARBITRUM ONE", "ARBITRUMONE"},
+}
+
+
+_CHAIN_CODES = {"TRC20": ("TRX", "TRC20"), "BEP20": ("BSC", "BEP20"), "TON": ("TON",),
+                "ARBITRUM": ("ARBI", "ARBITRUM")}
+
+
+def _pick_chain(chains: list[dict], network: str) -> dict | None:
+    aliases = _CHAIN_ALIASES.get(network, {network})
+    for c in chains:
+        names = {str(c.get(k) or "").upper().strip() for k in ("chain", "chainType")}
+        if names & aliases and c.get("addressDeposit"):
+            return c
+    return None
+
+
 async def fetch_deposit_address(mode: str, keys: tuple[str, str], network: str) -> dict:
     net = config.DEPOSIT_NETWORKS.get(network)
     if not net:
         raise ExchangeError("Неизвестная сеть")
 
     async def run(ex):
-        addr = await ex.fetch_deposit_address("USDT", {"network": net["ccxt"]})
-        return {"address": addr.get("address"), "tag": addr.get("tag"), "network": network,
-                "label": net["label"]}
+        # One raw call returns every USDT chain of the account; no dependency on ccxt's
+        # currency/network tables (empty when markets came from the shared public cache).
+        resp = await ex.privateGetV5AssetDepositQueryAddress({"coin": "USDT"})
+        chains = ((resp or {}).get("result") or {}).get("chains") or []
+        hit = _pick_chain(chains, network)
+        if not hit:
+            # Some accounts list only chains whose address was already generated; asking for
+            # the chain explicitly (Bybit wants the coin-info "chain" code) creates it.
+            for code in _CHAIN_CODES.get(network, ()):
+                try:
+                    resp = await ex.privateGetV5AssetDepositQueryAddress({"coin": "USDT", "chainType": code})
+                except ccxt.ExchangeError as exc:
+                    log.info("deposit address %s/%s: %s", network, code, exc)
+                    continue
+                hit = _pick_chain(((resp or {}).get("result") or {}).get("chains") or [], network)
+                if hit:
+                    break
+        if not hit:
+            log.info("deposit chains for %s: %s", network,
+                     [(c.get("chain"), c.get("chainType")) for c in chains])
+            raise ExchangeError(f"Bybit пока не выдал адрес USDT в сети {net['label']}. "
+                                "Выберите другую сеть или создайте адрес в приложении Bybit "
+                                "(Активы → Депозит → USDT) и повторите.")
+        tag = hit.get("tagDeposit") or None
+        return {"address": hit["addressDeposit"], "tag": tag, "network": network, "label": net["label"]}
     return await _with_client(mode, keys, run)
 
 

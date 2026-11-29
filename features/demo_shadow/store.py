@@ -80,6 +80,6 @@ def next_for_lesson(conn: sqlite3.Connection, user_id: int) -> dict | None:
 def get_trade(conn: sqlite3.Connection, user_id: int, trade_id: int) -> dict | None:
     cols = ["id", "signal_id", "pair", "direction", "entry", "exit", "sl", "tp", "size_usd",
             "fee_usd", "pnl_usd", "outcome", "opened_at", "closed_at", "user_action"]
-    row = conn.execute(f"SELECT {', '.join(cols)} FROM shadow_trades WHERE id = ? AND user_id = ?",
+    row = conn.execute(f"SELECT {', '.join(cols)} FROM shadow_trades WHERE id = ? AND user_id = ?",  # guard: allow (fixed column list)
                        (trade_id, user_id)).fetchone()
     return dict(zip(cols, row)) if row else None

@@ -28,6 +28,26 @@ def _env_bool(name: str, default: bool = False) -> bool:
 
 # --------------------------------------------------------------------------- env
 BOT_TOKEN = _env("BOT_TOKEN")
+
+# Coloured buttons (Bot API 9.4 "style"). Old Telegram clients just show them grey.
+BUTTON_STYLES = _env_bool("BUTTON_STYLES", True)
+
+
+def _premium_emoji() -> dict[str, str]:
+    """PREMIUM_EMOJI='{"rocket": "5368324170671202286", ...}' — custom emoji ids for button icons.
+    Telegram shows them only if the bot owner has Telegram Premium; leave empty otherwise."""
+    import json
+    raw = _env("PREMIUM_EMOJI")
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+        return {str(k): str(v) for k, v in data.items() if str(v).isdigit()}
+    except (ValueError, AttributeError):
+        return {}
+
+
+PREMIUM_EMOJI = _premium_emoji()
 # On Railway the public domain and the volume path are provided automatically.
 _RAILWAY_DOMAIN = _env("RAILWAY_PUBLIC_DOMAIN")
 _RAILWAY_VOLUME = _env("RAILWAY_VOLUME_MOUNT_PATH")
@@ -56,20 +76,24 @@ DEV_MODE = _env_bool("DEV_MODE", False)
 # When Bybit public API is unreachable, DEMO falls back to a synthetic price feed.
 ALLOW_OFFLINE_FEED = _env_bool("ALLOW_OFFLINE_FEED", True)
 LOG_LEVEL = _env("LOG_LEVEL", "INFO")
+# Telegram initData lifetime. A leaked initData is a bearer token for the whole account, so keep
+# it short; money/risk actions (keys, MAINNET, kill reset, transfers) need a fresher one.
+INIT_DATA_MAX_AGE = _env_int("INIT_DATA_MAX_AGE", 4 * 3600)
+SENSITIVE_AUTH_MAX_AGE = _env_int("SENSITIVE_AUTH_MAX_AGE", 15 * 60)
 
 # ----------------------------------------------------------------------- brand
 BRAND = "BLACKBOX"
 SLOGAN = "Записывает всё. Не врёт никогда."
-COLORS = {  # see docs/BRAND.md; "accent" is the brand colour, "up"/"red" are PnL colours only
-    "bg": "#0d0e10",
-    "card": "#18191d",
-    "accent": "#ff7a1a",
-    "on_accent": "#0d0e10",
-    "up": "#2ee59d",
-    "red": "#ff4d6d",
-    "text": "#eceef1",
-    "muted": "#8d929b",
-    "gold": "#f5c451",
+COLORS = {  # mint theme per docs/DESIGN-SPEC.md §5; "accent" is the brand mint, "up"/"red" are PnL
+    "bg": "#0b0e13",        # deep near-black with a green undertone
+    "card": "#141615",
+    "accent": "#7ef3af",    # mint key light / brand accent (no orange anywhere)
+    "on_accent": "#0e3b24", # dark text on a mint fill
+    "up": "#78f0a9",        # profit / positive
+    "red": "#ff6b7a",       # loss / negative
+    "text": "#e6e8eb",
+    "muted": "#9ca2a0",
+    "gold": "#f5c451",      # money only
 }
 
 # Internal unit that pays for autotrade cycles: Orbis (1 Orbis = 1 cycle). Code, DB columns and
@@ -183,6 +207,15 @@ REFERRAL_FUNDED_BONUS = 250     # friend connected a funded real account (>= BEG
 STREAK_SESSIONS = 3             # profitable sessions in a row ...
 STREAK_BONUS = 10               # ... give this many units
 WHEEL_COOLDOWN_HOURS = 24
+# One-time gift when the real (MAINNET) account first reaches the BEGINNER tier ($20).
+FIRST_DEPOSIT_BONUS = _env_int("FIRST_DEPOSIT_BONUS", 100)
+# Warm-up funnel (bot/funnel.py): reminders that lead from /start to a demo run, then to a
+# real deposit and the first real session. Set FUNNEL_ENABLED=0 to switch it off.
+FUNNEL_ENABLED = _env_bool("FUNNEL_ENABLED", True)
+FUNNEL_TICK_S = _env_int("FUNNEL_TICK_S", 600)
+FUNNEL_MIN_GAP_H = _env_int("FUNNEL_MIN_GAP_H", 12)        # at most one reminder per this many hours
+FUNNEL_TZ = _env("FUNNEL_TZ", "Europe/Moscow")             # used when the user has no own timezone
+FUNNEL_QUIET_HOURS = (23, 9)                               # no reminders at night (local time)
 WHEEL_SECTORS = [1, 2, 1, 3, 1, 2, 5, 1, 2, 4]  # weighted by repetition
 
 # Unit packages purchasable with Telegram Stars (XTR). Units are not money and cannot be withdrawn.
@@ -193,11 +226,14 @@ MINT_PACKAGES = [
 ]
 
 # ------------------------------------------------------------------- deposits
+# "chain" is the chainType Bybit expects in get-deposit-address / query-coin-info. It must match
+# exactly what the exchange accepts (see the error list Bybit returns: TRC20, BEP20, TON,
+# ARBITRUM, ...). The earlier values ("TRX", "BSC", "ARBONE") were rejected by Bybit.
 DEPOSIT_NETWORKS = {
-    "TRC20": {"label": "USDT TRC20 (Tron)", "ccxt": "TRX"},
-    "BEP20": {"label": "USDT BEP20 (BSC)", "ccxt": "BSC"},
+    "TRC20": {"label": "USDT TRC20 (Tron)", "ccxt": "TRC20"},
+    "BEP20": {"label": "USDT BEP20 (BSC)", "ccxt": "BEP20"},
     "TON": {"label": "USDT TON", "ccxt": "TON"},
-    "ARBITRUM": {"label": "USDT Arbitrum One", "ccxt": "ARBONE"},
+    "ARBITRUM": {"label": "USDT Arbitrum One", "ccxt": "ARBITRUM"},
 }
 
 # ---------------------------------------------------------------- copytrading

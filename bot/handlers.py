@@ -13,18 +13,17 @@ from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import (
     BufferedInputFile,
     CallbackQuery,
+    ErrorEvent,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     LabeledPrice,
     MenuButtonWebApp,
     Message,
     PreCheckoutQuery,
-    ReplyKeyboardRemove,
     WebAppInfo,
 )
 
 import config
-from bot import funnel
 from bot import keyboards as kb
 from database import db
 from features import integration
@@ -171,14 +170,63 @@ async def schedule_pin_update(user_id: int) -> None:
     _pin_tasks[user_id] = asyncio.create_task(later())
 
 
+# ----------------------------------------------------------------- errors
+ERROR_TEXT = "Что-то пошло не так. Попробуйте ещё раз через минуту — ваши сделки и баланс не затронуты."
+
+
+async def on_error(event: ErrorEvent) -> bool:
+    """Dispatcher-wide error handler: log the failure and always answer the user.
+
+    Without it an exception inside a callback handler leaves the button spinning until Telegram's
+    timeout and a command simply gets no reply. TradeError messages are user-facing by design and
+    are shown as-is; anything else gets a generic text (internal details stay in the log)."""
+    exc = event.exception
+    upd = event.update
+    if isinstance(exc, at.TradeError):
+        text = str(exc) or ERROR_TEXT
+        log.info("handler TradeError on update %s: %s", upd.update_id, exc)
+    else:
+        text = ERROR_TEXT
+        log.error("unhandled error on update %s", upd.update_id, exc_info=exc)
+    cb = upd.callback_query
+    try:
+        if cb:
+            try:
+                await cb.answer(text[:200], show_alert=True)
+            except TelegramBadRequest:
+                # the handler already answered the callback (or it expired): reply in the chat
+                if cb.message:
+                    await cb.message.answer(html.escape(text))
+        elif upd.message:
+            await upd.message.answer(html.escape(text))
+    except Exception:  # noqa: BLE001 — the error handler itself must never raise
+        log.exception("failed to report error to user for update %s", upd.update_id)
+    return True
+
+
 # ----------------------------------------------------------------- texts
+WELCOME = (
+    "◼ <b>BLACKBOX</b>\n<i>Записывает всё. Не врёт никогда.</i>\n\n"
+    "Бот сам сканирует рынок Bybit и открывает сделки со стоп-лоссом на бирже. "
+    "Начни с разминки на демо-счёте: котировки реальные, деньги виртуальные.\n\n"
+    "<blockquote>5 уровней разминки · по 3–5 циклов\n"
+    "1 Orbis = 1 цикл · у тебя {units}\n"
+    "Демо-баланс {balance}\n"
+    "+{ref} Orbis за друга · "
+    f"+{config.FIRST_DEPOSIT_BONUS} Orbis к первому депозиту\n"
+    "Каждая сделка, в плюс и в минус, остаётся в журнале</blockquote>\n\n"
+    "<i>Торговля с плечом рискованна, прибыль не гарантируется.</i>\n\n"
+    "Запускаем уровень {level}."
+)
+
 FAQ: list[tuple[str, str]] = [
     ("🟠 Что такое Orbis?",
      "Orbis — внутренняя единица BLACKBOX. <b>1 Orbis = 1 цикл автотрейда</b> (скан рынка + одна сделка "
      "с TP/SL). Нет сетапа — Orbis возвращается. Копирование одной сделки трейдера тоже стоит 1 Orbis.\n\n"
      f"Где взять: регистрация — {config.MINTS_ON_REGISTER}, Колесо Фортуны — раз в сутки, "
      f"друг по ссылке — +{config.REFERRAL_JOIN_BONUS}, друг подключил реальный счёт — "
-     f"+{config.REFERRAL_FUNDED_BONUS}, {config.STREAK_SESSIONS} прибыльные сессии подряд — "
+     f"+{config.REFERRAL_FUNDED_BONUS}, первый депозит на MAINNET — +{config.FIRST_DEPOSIT_BONUS}, "
+     f"{config.STREAK_SESSIONS} прибыльные сессии подряд — "
      f"+{config.STREAK_BONUS}, пакеты за Telegram Stars.\n\nOrbis — не деньги и не криптовалюта: их нельзя вывести, продать или обменять."),
     ("🎮 Чем отличаются DEMO, TESTNET и MAINNET?",
      "<b>DEMO</b> — виртуальные $10,000, реальные котировки Bybit, сделки симулируются (с учётом комиссии).\n"
@@ -261,11 +309,11 @@ async def send_main_menu(target: Message, user: dict) -> None:
     unlocked = await at.unlocked_levels(user)
     lv = config.get_level(min(user["level"], unlocked))
     bal = await at.get_balance(user)
-    text = (f"<b>Главное меню</b>\n\n"
-            f"Счёт — <b>{mode_label(user)}</b> · {money(bal)}\n"
-            f"Стратегия — <b>{lv.title}</b> · {user['expiration']}\n"
-            f"{config.UNIT_TITLE} — <b>{user['mints']}</b>\n\n"
-            "Помощь — раздел «Поддержка» в Mini App или FAQ.")
+    text = (f"🏠 <b>Главное меню</b>\n\n"
+            f"<blockquote>💼 Счёт: <b>{mode_label(user)}</b> · <b>{money(bal)}</b>\n"
+            f"🎯 Стратегия: <b>{lv.title}</b> · ⏳ {user['expiration']}\n"
+            f"{config.UNIT_EMOJI} {config.UNIT_TITLE}: <b>{user['mints']}</b></blockquote>\n\n"
+            "💬 Помощь — раздел «Поддержка» в Mini App или FAQ.")
     await target.answer(text, reply_markup=kb.main_menu(user["mode"]))
 
 
@@ -285,16 +333,15 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
 
     if created:
         lv = config.LEVELS[0]
-        banner = charts.level_banner(lv, 0, user["expiration"], mode_label(user))
-        await message.answer("Запускаю BLACKBOX…", reply_markup=ReplyKeyboardRemove())
-        await message.answer_photo(
-            BufferedInputFile(banner, "level1.png"), caption=funnel.welcome_text(user), reply_markup=kb.welcome_kb())
-    elif user["mode"] == config.MODE_DEMO and not await funnel.has_real_account(u.id):
-        passed = int(user.get("demo_progress") or 0)
-        nxt = passed + 1 if passed < len(config.LEVELS) else None
-        await message.answer(
-            await funnel.returning_text(user, e(u.first_name or "трейдер"), await at.get_balance(user)),
-            reply_markup=kb.returning_kb(nxt))
+        welcome = WELCOME.format(units=config.units(user["mints"]), ref=config.REFERRAL_JOIN_BONUS,
+                                 balance=money(user["demo_balance"]), level=1)
+        try:
+            banner = await asyncio.to_thread(charts.level_banner, lv, 0, user["expiration"], mode_label(user))
+            await message.answer_photo(BufferedInputFile(banner, "level1.png"), caption=welcome,
+                                       reply_markup=kb.main_menu(user["mode"]))
+        except Exception:  # noqa: BLE001 — the welcome must arrive even if the banner can't be drawn
+            log.exception("welcome banner failed")
+            await message.answer(welcome, reply_markup=kb.main_menu(user["mode"]))
     else:
         await message.answer(
             f"<b>С возвращением, {e(u.first_name or 'трейдер')}.</b>\n\n"
@@ -302,11 +349,13 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
             f"{mode_label(user)}</blockquote>",
             reply_markup=kb.main_menu(user["mode"]),
         )
+    await message.answer("📲 Меню всегда под рукой — кнопки внизу экрана 👇",
+                         reply_markup=kb.reply_menu(user["mode"]))
     await update_pin(u.id)
 
 
 @router.message(Command("menu"))
-@router.message(F.text == "🏠 Главное меню")
+@router.message(F.text == kb.REPLY_MENU)
 async def cmd_menu(message: Message) -> None:
     user = await ensure_user(message)
     await send_main_menu(message, user)
@@ -352,7 +401,7 @@ async def account_text(user: dict, refresh: bool = False) -> str:
     return "\n".join(lines)
 
 
-@router.message(F.text == "👤 Мой аккаунт")
+@router.message(F.text == kb.REPLY_ACCOUNT)
 @router.message(Command("account"))
 async def msg_account(message: Message) -> None:
     user = await ensure_user(message)
@@ -645,7 +694,7 @@ async def cb_invite(cb: CallbackQuery) -> None:
 
 
 # ----------------------------------------------------------------------- FAQ
-@router.message(F.text == "❓ FAQ")
+@router.message(F.text == kb.REPLY_FAQ)
 @router.message(Command("faq"))
 async def msg_faq(message: Message) -> None:
     await message.answer("❓ <b>FAQ</b>\n\nВыбери вопрос 👇", reply_markup=kb.faq_kb(FAQ))
@@ -667,7 +716,7 @@ async def cb_faq_item(cb: CallbackQuery) -> None:
 
 
 # ------------------------------------------------------------ deposit/withdraw
-@router.message(F.text == "💳 Пополнить")
+@router.message(F.text == kb.REPLY_DEPOSIT)
 async def msg_deposit(message: Message) -> None:
     await ensure_user(message)
     await message.answer(_deposit_text(), reply_markup=kb.deposit_kb())
@@ -716,7 +765,11 @@ async def cb_deposit_net(cb: CallbackQuery) -> None:
         if cb.message:
             await cb.message.answer(f"⚠️ {e(str(exc))}")
         return
-    qr = charts.qr_png(addr["address"])
+    try:
+        qr = await asyncio.to_thread(charts.qr_png, addr["address"])
+    except Exception:  # noqa: BLE001 — still give the address even if the QR cannot be drawn
+        log.exception("deposit QR render failed")
+        qr = None
     caption = (f"🏦 <b>Депозит {e(addr['label'])}</b> · {config.MODE_LABELS[mode]}\n\n"
                f"Адрес твоего счёта Bybit:\n<code>{e(addr['address'])}</code>\n"
                + (f"Memo/Tag: <code>{e(addr['tag'])}</code>\n" if addr.get("tag") else "")
@@ -724,8 +777,11 @@ async def cb_deposit_net(cb: CallbackQuery) -> None:
                  "💡 Депозит приходит в кошелёк <b>Funding</b> на Bybit. После зачисления нажми "
                  "«💸 Зачислить на торговый счёт» — средства перейдут в Unified Trading, откуда торгует бот.")
     if cb.message:
-        await cb.message.answer_photo(BufferedInputFile(qr, "deposit.png"), caption=caption,
-                                      reply_markup=kb.deposit_sync_kb())
+        if qr:
+            await cb.message.answer_photo(BufferedInputFile(qr, "deposit.png"), caption=caption,
+                                          reply_markup=kb.deposit_sync_kb())
+        else:
+            await cb.message.answer(caption, reply_markup=kb.deposit_sync_kb())
 
 
 @router.callback_query(F.data == "deposit:sync")
@@ -903,19 +959,15 @@ class TelegramSessionUI:
                       f"был {lv.risk_pct:g}% депозита.</i>")
         if s["streak_bonus"]:
             extra += f"\nСерия из {config.STREAK_SESSIONS} прибыльных сессий: +{config.units(s['streak_bonus'])}"
-        finale = s["level_passed"] and lv.id >= len(config.LEVELS) and s["mode"] == config.MODE_DEMO
         if s["level_passed"] and lv.id < len(config.LEVELS):
             nxt = config.get_level(lv.id + 1)
             extra += f"\nОткрыт уровень {nxt.id}: <b>{nxt.name}</b>"
             await db.update_user(self.user["id"], level=nxt.id)
-        elif finale:
-            extra += funnel.finale_extra()
-            await funnel.start(self.user["id"])
         elif s["level_passed"]:
-            extra += "\n<b>Все уровни пройдены.</b>"
+            extra += ("\n<b>Все 5 уровней пройдены.</b> Ты видел, как бот работает на реальных котировках: "
+                      "и прибыльные циклы, и стопы. Дальше можно продолжать на демо или подключить свой счёт Bybit.")
         caption = f"{head}\n\n{table}\n{profit}{extra}"
-        markup = (kb.funnel_final() if finale else
-                  kb.after_session(s["mode"], s["level_passed"] and lv.id < len(config.LEVELS)))
+        markup = kb.after_session(s["mode"], s["level_passed"] and lv.id < len(config.LEVELS))
         # Тихий режим (#11): итог сессии — важное событие (в calm приходит без звука, в digest — в сводку).
         do_send, silent = integration.decide_delivery(self.user["id"], "session_summary", "important")
         if not do_send:
@@ -939,7 +991,7 @@ class TelegramSessionUI:
         await self._send(f"⚠️ {e(message)}", reply_markup=markup)
 
 
-async def launch_autotrade(bot: Bot, chat_id: int, user_id: int) -> None:
+async def _launch_autotrade(bot: Bot, chat_id: int, user_id: int) -> None:
     user = await db.get_user(user_id)
     if not user:
         return
@@ -950,18 +1002,23 @@ async def launch_autotrade(bot: Bot, chat_id: int, user_id: int) -> None:
         await bot.send_message(chat_id, f"⚠️ {e(str(exc))}", reply_markup=markup)
         return
     stake_hint = (await at.get_balance(user)) * level.risk_pct / 100  # money at risk, not margin
-    banner = await asyncio.to_thread(charts.level_banner, level, stake_hint, user["expiration"], mode_label(user))
-    await bot.send_photo(
-        chat_id, BufferedInputFile(banner, f"level{level.id}.png"),
-        caption=(f"<b>Уровень {level.id} из {len(config.LEVELS)} · {level.name}</b>\n{level.tagline}\n\n"
-                 f"<blockquote>Риск на сделку {level.risk_pct:g}% (~{money(stake_hint)})\n"
-                 f"Стоп / цель 1,5 ATR / от 2R\n"
-                 f"Плечо до {level.leverage}x\n"
-                 f"Экспирация {user['expiration']}\n"
-                 f"Циклов {level.cycles} · 1 Orbis за цикл</blockquote>\n"
-                 + ("<i>Демо-счёт: реальные котировки Bybit, виртуальные деньги.</i>"
-                    if user["mode"] == config.MODE_DEMO else
-                    f"<i>Реальные ордера на Bybit {mode_label(user)} с биржевыми TP/SL.</i>")))
+    caption = (f"<b>Уровень {level.id} из {len(config.LEVELS)} · {level.name}</b>\n{level.tagline}\n\n"
+               f"<blockquote>Риск на сделку {level.risk_pct:g}% (~{money(stake_hint)})\n"
+               f"Стоп / цель 1,5 ATR / от 2R\n"
+               f"Плечо до {level.leverage}x\n"
+               f"Экспирация {user['expiration']}\n"
+               f"Циклов {level.cycles} · 1 Orbis за цикл</blockquote>\n"
+               + ("<i>Демо-счёт: реальные котировки Bybit, виртуальные деньги.</i>"
+                  if user["mode"] == config.MODE_DEMO else
+                  f"<i>Реальные ордера на Bybit {mode_label(user)} с биржевыми TP/SL.</i>"))
+    # The banner is decoration: a render or upload failure must never block the session itself.
+    try:
+        banner = await asyncio.to_thread(charts.level_banner, level, stake_hint, user["expiration"],
+                                         mode_label(user))
+        await bot.send_photo(chat_id, BufferedInputFile(banner, f"level{level.id}.png"), caption=caption)
+    except Exception:  # noqa: BLE001
+        log.exception("level banner failed for user %s", user_id)
+        await bot.send_message(chat_id, caption)
     ui = TelegramSessionUI(bot, chat_id, user)
     try:
         await at.start_session(user_id, ui)
@@ -970,27 +1027,24 @@ async def launch_autotrade(bot: Bot, chat_id: int, user_id: int) -> None:
     await schedule_pin_update(user_id)
 
 
-@router.callback_query(F.data == "funnel:reward")
-async def cb_funnel_reward(cb: CallbackQuery) -> None:
-    user = await ensure_user(cb)
-    await cb.answer()
-    if cb.message:
-        await cb.message.answer(await funnel.reward_text(user["id"]), reply_markup=kb.funnel_reward())
-
-
-@router.callback_query(F.data == "funnel:off")
-async def cb_funnel_off(cb: CallbackQuery) -> None:
-    user = await ensure_user(cb)
-    await funnel.stop(user["id"])
-    await cb.answer("Больше не напоминаем")
-    if cb.message:
+async def launch_autotrade(bot: Bot, chat_id: int, user_id: int) -> None:
+    """Wrapper that guarantees the user always gets a reply: a silent exception (e.g. a failed
+    banner render) used to leave the button with zero reaction. Never fail silently."""
+    try:
+        await _launch_autotrade(bot, chat_id, user_id)
+    except Exception:  # noqa: BLE001 — a command must answer, even on an unexpected error
+        log.exception("launch_autotrade failed for user %s", user_id)
         try:
-            await cb.message.edit_reply_markup(reply_markup=None)
-        except TelegramBadRequest:
-            pass
+            await bot.send_message(
+                chat_id,
+                "⚠️ Не удалось запустить автотрейд из-за внутренней ошибки. Мы уже разбираемся — "
+                "попробуйте ещё раз через минуту.",
+                reply_markup=kb.back_main())
+        except Exception:  # noqa: BLE001 — never let the error handler itself raise
+            log.exception("failed to notify user %s about launch_autotrade error", user_id)
 
 
-@router.message(F.text.startswith("🚀 Запустить АВТОТРЕЙД"))
+@router.message(F.text.startswith(kb.REPLY_AUTOTRADE))
 @router.message(Command("autotrade"))
 async def msg_autotrade(message: Message, bot: Bot) -> None:
     user = await ensure_user(message)

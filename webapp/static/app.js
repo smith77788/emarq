@@ -659,7 +659,7 @@
         $("#depositBox").innerHTML = '<div class="spinner"></div>';
         try {
           const a = await api(`/api/deposit-address?network=${net}&mode=${mode}`);
-          $("#depositBox").innerHTML = `<img class="qr" src="${a.qr}" alt="QR"><div class="addr" id="addrText">${esc(a.address)}</div>
+          $("#depositBox").innerHTML = `${a.qr ? `<img class="qr" src="${a.qr}" alt="QR">` : ""}<div class="addr" id="addrText">${esc(a.address)}</div>
             ${a.tag ? `<div class="kv"><span>Memo / Tag</span><b>${esc(a.tag)}</b></div>` : ""}
             <button class="btn ghost wide" id="copyAddr">${ic('copy')} Скопировать адрес</button>
             <div class="warn">Отправляйте только USDT в сети ${esc(a.label)}. Адрес принадлежит вашему счёту Bybit ${mode.toUpperCase()}.</div>`;

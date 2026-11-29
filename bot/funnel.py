@@ -1,174 +1,233 @@
-"""Honest warm-up funnel: from the DEMO warm-up to the user's own Bybit account.
+"""Warm-up funnel delivery: gathers facts, picks the step (services/funnel.py), sends it.
 
-Rules (owner, 29.11): no profit promises, losses are shown as plainly as profits, no invented
-numbers or social proof. Everything we show comes from the user's own journal or from config.
-
-State lives in ``users.settings``:
-- ``funnel``: {"at": <ts when all 5 demo levels were passed>, "n": <reminders sent>}
-- ``funnel_off``: true when the user pressed «Не напоминать».
-Reminders: +1h, +24h, +72h after the last level, at most 3, silent, only while the user has no
-MAINNET API key.
+Tone follows the brand ("Записывает всё. Не врёт никогда."): progress, gifts and clear next
+steps — no invented social proof and no promises of profit.
 """
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import time
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
-from aiogram import Bot
+from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup
 
 import config
 from bot import keyboards as kb
+from bot.keyboards import PRIMARY, SUCCESS, btn
 from database import db
+from services import funnel
 
 log = logging.getLogger(__name__)
+router = Router(name="funnel")
 
-REMIND_AFTER = (3600, 86400, 3 * 86400)
-TICK_S = 600
-
-
-def _money(v: float, sign: bool = False) -> str:
-    s = f"${abs(v):,.2f}"
-    if sign:
-        return ("+" if v >= 0 else "−") + s
-    return ("−" if v < 0 else "") + s
+U = config.units
 
 
-async def demo_stats(user_id: int, since: float = 0) -> dict:
-    row = await db.fetchone(
-        "SELECT COUNT(*) AS n, SUM(CASE WHEN pnl > 0 THEN 1 ELSE 0 END) AS wins, "
-        "SUM(CASE WHEN pnl <= 0 THEN 1 ELSE 0 END) AS losses, COALESCE(SUM(pnl), 0) AS pnl, "
-        "COALESCE(MIN(pnl), 0) AS worst FROM trades "
-        "WHERE user_id = ? AND mode = ? AND status = 'closed' AND closed_at >= ?",
-        (user_id, config.MODE_DEMO, since))
-    row = row or {}
-    return {k: (row.get(k) or 0) for k in ("n", "wins", "losses", "pnl", "worst")}
+def _kb(*rows) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[list(r) for r in rows] + [
+        [btn("Не напоминать", "bell", callback_data="funnel:off")]])
 
 
-async def has_real_account(user_id: int) -> bool:
-    try:
-        return bool(await db.get_api_keys(user_id, config.MODE_MAINNET))
-    except Exception:  # noqa: BLE001
-        return False
+def _start_btn(text: str = "Запустить автотрейд DEMO"):
+    return btn(text, "rocket", SUCCESS, callback_data="auto:start")
 
 
-def tiers_block() -> str:
-    rows = "\n".join(f"{lv.tier} · от ${lv.min_deposit:,.0f} · +{lv.tier_bonus} Orbis" for lv in config.LEVELS)
-    return f"<blockquote>{rows}</blockquote>"
+def _deposit_btn(text: str = "Пополнить счёт"):
+    return kb._webapp_btn(text, "wallet", "deposit", icon="card", style=SUCCESS)
 
 
-def welcome_text(user: dict) -> str:
-    return (
-        "◼ <b>BLACKBOX</b>\n<i>Записывает всё. Не врёт никогда.</i>\n\n"
-        "Бот сам сканирует рынок Bybit и открывает сделки со стоп-лоссом на бирже. "
-        "Начни с разминки на демо-счёте: котировки реальные, деньги виртуальные.\n\n"
-        f"<blockquote>5 уровней разминки · по 3–5 циклов\n"
-        f"1 Orbis = 1 цикл · у тебя {config.units(user['mints'])}\n"
-        f"Демо-баланс {_money(user['demo_balance'])}\n"
-        "Каждая сделка, в плюс и в минус, остаётся в журнале</blockquote>\n\n"
-        "<i>Торговля с плечом рискованна, прибыль не гарантируется.</i>"
-    )
-
-
-async def returning_text(user: dict, first_name: str, balance: float) -> str:
-    passed = int(user.get("demo_progress") or 0)
+def render(step: str, user: dict, facts: funnel.Facts) -> tuple[str, InlineKeyboardMarkup]:
     total = len(config.LEVELS)
-    track = "✓" * passed + "○" * (total - passed)
-    if passed < total:
-        nxt = config.get_level(passed + 1)
-        tail = f"Следующий шаг: уровень {nxt.id}, {nxt.name}."
-    else:
-        tail = "Разминка пройдена. Можно продолжать на демо или подключить свой счёт Bybit."
-    return (f"<b>С возвращением, {first_name}.</b>\n\n"
-            f"<blockquote>Разминка {track} · {passed}/{total}\n"
-            f"Orbis {user['mints']} · демо {_money(balance)}</blockquote>\n\n{tail}")
+    bar = funnel.progress_bar(facts.demo_progress, total)
+    gift = U(config.FIRST_DEPOSIT_BONUS)
+    first_tier = f"${config.LEVELS[0].min_deposit:,.0f}"
+    name = (user.get("first_name") or "").strip()
+    hi = f", {name}" if name else ""
+    if step == "start_demo":
+        return (f"🎮 <b>Демо-счёт $10 000 уже ждёт тебя{hi}</b>\n\n"
+                "Один тап — и бот сам просканирует 15 пар Bybit, найдёт сетап и откроет сделку "
+                "с тейк-профитом и стоп-лоссом. Деньги виртуальные, котировки — настоящие.\n\n"
+                f"<blockquote>{config.UNIT_EMOJI} На счету: <b>{U(user['mints'])}</b> — 1 Orbis = 1 цикл\n"
+                f"🏆 Уровни: {bar} 0/{total}</blockquote>\n\n"
+                "Жми 👇", _kb([_start_btn()]))
+    if step == "start_demo_24h":
+        return ("⏳ <b>Твои Orbis всё ещё не потрачены</b>\n\n"
+                f"У тебя <b>{U(user['mints'])}</b> и $10 000 на демо. Пройди первый уровень — "
+                "это 3 цикла и пара минут, а каждая сделка запишется в журнал: видно всё, "
+                "и прибыльные, и убыточные.\n\n"
+                "🎰 Кстати, Колесо Фортуны раз в сутки даёт бонусные Orbis.",
+                _kb([_start_btn("Пройти уровень 1")], [btn("Колесо Фортуны", "wheel", callback_data="wheel")]))
+    if step == "next_level":
+        nxt = config.get_level(facts.demo_progress + 1)
+        return (f"🎯 <b>Уровень {nxt.id} из {total}: {nxt.title}</b>\n\n"
+                f"{nxt.tagline}\n\n"
+                f"<blockquote>🏆 Прогресс: {bar} {facts.demo_progress}/{total}\n"
+                f"{config.UNIT_EMOJI} На счету: <b>{U(user['mints'])}</b></blockquote>\n\n"
+                "Продолжим с того места, где остановился?",
+                _kb([_start_btn(f"Пройти уровень {nxt.id}")]))
+    if step == "go_real":
+        return (f"🏆 <b>Пройдено уровней: {facts.demo_progress} из {total}</b>\n{bar}\n\n"
+                "Ты уже видел, как бот работает на демо. Когда будешь готов — подключи свой счёт Bybit: "
+                "бот торгует по API-ключу <b>без права вывода</b>, деньги остаются у тебя.\n\n"
+                f"<blockquote>🎁 <b>+{gift}</b> к первому депозиту от {first_tier}\n"
+                f"🔐 Вывод и контроль — только у тебя\n"
+                f"🛡 Риск 0,5–1% на сделку, биржевые стопы</blockquote>\n\n"
+                "⚠️ <i>Торговля с плечом рискованна, прибыль не гарантируется.</i>",
+                _kb([_deposit_btn("Подключить Bybit и пополнить")], [_start_btn("Ещё уровень на демо")]))
+    if step == "demo_complete":
+        demo = float(user["demo_balance"])
+        diff = demo - config.DEMO_START_BALANCE
+        sign = "+" if diff >= 0 else "−"
+        return ("🎉 <b>ПОЗДРАВЛЯЮ!</b>\n\n"
+                f"Ты прошёл <b>все {total} уровней</b> демо — весь плейбук BLACKBOX 👑\n\n"
+                f"<blockquote>💰 Демо-баланс: $10,000 → <b>${demo:,.2f}</b> ({sign}${abs(diff):,.2f})\n"
+                f"{config.UNIT_EMOJI} На счету: <b>{U(user['mints'])}</b>\n"
+                f"🎁 <b>+{gift}</b> ждут твой первый депозит</blockquote>\n\n"
+                "Без хайпа — ты сам видел каждую сделку. Следующий шаг — твой счёт Bybit.\n\n"
+                "<b>Забрать бонус — 3 шага:</b>\n"
+                "1️⃣ Подключи API-ключ Bybit (без права вывода)\n"
+                "2️⃣ Получи личный адрес депозита USDT\n"
+                f"3️⃣ Пополни от {first_tier} — бонус придёт автоматически",
+                _kb([_deposit_btn("Забрать бонус")], [btn("FAQ", "faq", callback_data="faq")]))
+    if step == "deposit_step":
+        return ("⏳ <b>Остался один шаг — пополнение</b>\n\n"
+                f"API-ключ подключён ✅. Пополни счёт Bybit от {first_tier} — бот откроет уровень "
+                f"BEGINNER, а ты получишь <b>+{gift}</b> к первому депозиту.\n\n"
+                "<blockquote>💳 Выбери сеть (TRC20, BEP20, TON, Arbitrum) — бот покажет личный адрес и QR.\n"
+                "💸 После зачисления нажми «Зачислить на торговый счёт».</blockquote>",
+                _kb([btn("Получить адрес депозита", "bank", SUCCESS, callback_data="deposit:addr")],
+                    [kb._webapp_btn("Открыть платформу", "wallet", "deposit", icon="platform", style=PRIMARY)]))
+    if step == "first_real_trade":
+        return ("🚀 <b>Счёт пополнен — можно стартовать</b>\n\n"
+                f"На MAINNET: <b>${facts.real_balance:,.2f}</b>. Переключи счёт на MAINNET и запусти первую "
+                "сессию: реальные ордера на Bybit с биржевыми TP/SL.\n\n"
+                "⚠️ <i>Начни с уровня 1 — минимальный риск на сделку.</i>",
+                _kb([btn("Переключить на MAINNET", "live", SUCCESS, callback_data="mode:mainnet")],
+                    [btn("Мой аккаунт", "user", callback_data="account")]))
+    raise ValueError(step)
 
 
-def finale_extra() -> str:
-    return ("\n\n<b>Все 5 уровней пройдены.</b> Ты видел, как бот работает на реальных котировках: "
-            "и прибыльные циклы, и стопы. Для реального счёта есть награда.")
+def first_deposit_text(balance: float) -> tuple[str, InlineKeyboardMarkup]:
+    return ("🎁 <b>Первый депозит получен!</b>\n\n"
+            f"<blockquote>💰 На MAINNET: <b>${balance:,.2f}</b>\n"
+            f"{config.UNIT_EMOJI} Бонус: <b>+{U(config.FIRST_DEPOSIT_BONUS)}</b> уже на счету</blockquote>\n\n"
+            "Переключи счёт на MAINNET и запусти первую сессию 👇",
+            InlineKeyboardMarkup(inline_keyboard=[
+                [btn("Переключить на MAINNET", "live", SUCCESS, callback_data="mode:mainnet")],
+                [kb._back()]]))
 
 
-async def reward_text(user_id: int) -> str:
-    s = await demo_stats(user_id)
-    journal = (f"Твоя разминка: {s['n']} сделок, {s['wins']} в плюс, {s['losses']} в минус, "
-               f"итог {_money(s['pnl'], True)} на виртуальных деньгах."
-               if s["n"] else "Журнал разминки пока пуст.")
-    return (
-        "<b>Награда за разминку</b>\n\n"
-        f"{journal} Это запись прошлого, а не обещание будущей прибыли.\n\n"
-        "Бонус Orbis начисляется один раз, когда баланс твоего счёта Bybit впервые достигает уровня:\n"
-        f"{tiers_block()}\n\n"
-        "<b>Три шага до реальной торговли</b>\n"
-        "1. Счёт на Bybit, если его ещё нет.\n"
-        "2. API-ключ без права вывода. Бот проверяет это при сохранении.\n"
-        "3. Пополнение от $20 на свой счёт. Деньги остаются у тебя, бот их не хранит.\n\n"
-        f"<i>Защита: риск 0,5–1% на сделку, дневной стоп −{config.DAILY_LOSS_LIMIT_PCT:g}%, "
-        f"kill switch при просадке −{config.KILL_SWITCH_PCT:g}%. Убытки возможны.</i>"
+# ------------------------------------------------------------------ facts
+def _local_hour(user: dict, now: float) -> int:
+    tz = user.get("timezone") or "UTC"
+    if tz == "UTC":
+        tz = config.FUNNEL_TZ
+    try:
+        return datetime.fromtimestamp(now, ZoneInfo(tz)).hour
+    except Exception:  # noqa: BLE001 — unknown tz name
+        return datetime.fromtimestamp(now, ZoneInfo(config.FUNNEL_TZ)).hour
+
+
+async def gather(user: dict, now: float) -> funnel.Facts:
+    rows = await db.fetchall(
+        "SELECT mode, COUNT(*) AS n, MAX(COALESCE(finished_at, created_at)) AS last, "
+        "SUM(status = 'running') AS running FROM sessions WHERE user_id = ? GROUP BY mode", (user["id"],))
+    by_mode = {r["mode"]: r for r in rows}
+    demo = by_mode.get(config.MODE_DEMO, {})
+    real = by_mode.get(config.MODE_MAINNET, {})
+    last = max([float(r["last"] or 0) for r in rows] or [0.0]) or float(user["created_at"])
+    keys = await db.api_key_status(user["id"])
+    api = keys.get(config.MODE_MAINNET)
+    st = user.get("settings") or {}
+    sent_at = float(st.get("funnel_last") or 0)
+    return funnel.Facts(
+        age_s=now - float(user["created_at"]),
+        demo_sessions=int(demo.get("n") or 0),
+        real_sessions=int(real.get("n") or 0),
+        demo_progress=int(user["demo_progress"]),
+        has_real_api=bool(api),
+        api_age_s=(now - float(api["created_at"])) if api else 0.0,
+        real_balance=float((user.get("real_balance") or {}).get(config.MODE_MAINNET, 0) or 0),
+        idle_s=now - last,
+        running=any(int(r["running"] or 0) for r in rows),
+        sent=set(st.get("funnel_sent") or []),
+        since_last_sent_s=(now - sent_at) if sent_at else 1e12,
+        opted_out=bool(st.get("funnel_off")),
     )
 
 
-async def reminder_text(user_id: int, n: int) -> str:
-    if n == 0:
-        return ("Демо-разминка пройдена, бонус за подключение ждёт.\n\n"
-                f"Начать можно с $20 на своём счёте Bybit: это уровень BEGINNER и +{config.LEVELS[0].tier_bonus} Orbis. "
-                "Ключ создаётся без права вывода, средства не покидают твой счёт.")
-    if n == 1:
-        s = await demo_stats(user_id)
-        worst = f" Самая неудачная сделка: {_money(s['worst'], True)}." if s["n"] and s["worst"] < 0 else ""
-        return ("Частый вопрос перед подключением: что будет, если бот уйдёт в минус?\n\n"
-                f"<blockquote>Риск на сделку 0,5–1% депозита\nСтоп-лосс стоит на бирже\n"
-                f"Дневной стоп −{config.DAILY_LOSS_LIMIT_PCT:g}%\n"
-                f"Kill switch −{config.KILL_SWITCH_PCT:g}% от пика</blockquote>\n\n"
-                f"Убытки бывают, но их размер ограничен заранее.{worst}")
-    return ("Последнее напоминание, дальше молчим.\n\n"
-            "Демо остаётся бесплатным: можно продолжать разминку сколько угодно. "
-            "Если решишь торговать на своём счёте, кнопка ниже.")
+async def _mark_sent(user: dict, step: str, now: float) -> None:
+    sent = list((user.get("settings") or {}).get("funnel_sent") or [])
+    if step not in sent:
+        sent.append(step)
+    await db.update_settings(user["id"], funnel_sent=sent, funnel_last=now)
 
 
-async def start(user_id: int) -> None:
-    """Called when all 5 demo levels are passed."""
-    user = await db.get_user(user_id)
-    if not user or (user.get("settings") or {}).get("funnel"):
-        return
-    await db.update_settings(user_id, funnel={"at": time.time(), "n": 0})
-
-
-async def stop(user_id: int) -> None:
-    await db.update_settings(user_id, funnel_off=True)
-
-
-async def tick(bot: Bot) -> int:
-    rows = await db.fetchall(
-        "SELECT id, chat_id, settings FROM users WHERE id > 0 AND chat_id IS NOT NULL "
-        "AND settings LIKE '%\"funnel\"%'")
+async def tick(bot: Bot, now: float | None = None) -> int:
+    """One pass over candidates. Returns how many reminders were sent."""
+    now = now or time.time()
+    users = await db.fetchall(
+        "SELECT id FROM users WHERE is_system = 0 AND chat_id IS NOT NULL AND created_at > ?",
+        (now - 30 * 24 * 3600,))
     sent = 0
-    now = time.time()
-    for r in rows:
-        st = json.loads(r.get("settings") or "{}")
-        f = st.get("funnel") or {}
-        n = int(f.get("n") or 0)
-        if st.get("funnel_off") or n >= len(REMIND_AFTER) or now - float(f.get("at") or now) < REMIND_AFTER[n]:
+    for row in users:
+        user = await db.get_user(row["id"])
+        if not user:
             continue
-        if await has_real_account(r["id"]):
-            await db.update_settings(r["id"], funnel={**f, "n": len(REMIND_AFTER)})
-            continue
-        await db.update_settings(r["id"], funnel={**f, "n": n + 1})
         try:
-            await bot.send_message(r["chat_id"], await reminder_text(r["id"], n), reply_markup=kb.funnel_remind(),
-                                   disable_notification=True)
+            facts = await gather(user, now)
+            step = funnel.next_step(facts, _local_hour(user, now))
+            if not step:
+                continue
+            text, markup = render(step, user, facts)
+            await _mark_sent(user, step, now)  # before sending: never repeat on a crash/retry
+            await bot.send_message(user["chat_id"], text, reply_markup=markup)
             sent += 1
-        except (TelegramBadRequest, TelegramForbiddenError) as exc:
-            log.info("funnel reminder to %s failed: %s", r["id"], exc)
+        except TelegramForbiddenError:
+            await db.update_settings(user["id"], funnel_off=True)  # user blocked the bot
+        except TelegramBadRequest as exc:
+            log.info("funnel send to %s failed: %s", user["id"], exc)
+        except Exception:  # noqa: BLE001 — one bad user must not stop the loop
+            log.exception("funnel tick failed for %s", user["id"])
+        await asyncio.sleep(0.05)  # stay far below Telegram's 30 msg/s
     return sent
 
 
-async def scheduler(bot: Bot) -> None:
+async def run_forever(bot: Bot) -> None:
+    if not config.FUNNEL_ENABLED:
+        await asyncio.Event().wait()  # idle forever: run.py treats a finished task as a stop
+    await asyncio.sleep(60)
     while True:
         try:
             await tick(bot)
-        except Exception:  # noqa: BLE001 — scheduler must not die
-            log.exception("funnel tick failed")
-        await asyncio.sleep(TICK_S)
+        except Exception:  # noqa: BLE001
+            log.exception("funnel loop failed")
+        await asyncio.sleep(config.FUNNEL_TICK_S)
+
+
+def make_first_deposit_hook(bot: Bot):
+    async def hook(user_id: int, balance: float) -> None:
+        user = await db.get_user(user_id)
+        if not user or not user.get("chat_id"):
+            return
+        text, markup = first_deposit_text(balance)
+        try:
+            await bot.send_message(user["chat_id"], text, reply_markup=markup)
+        except (TelegramBadRequest, TelegramForbiddenError) as exc:
+            log.info("first deposit message to %s failed: %s", user_id, exc)
+    return hook
+
+
+@router.callback_query(F.data == "funnel:off")
+async def cb_funnel_off(cb: CallbackQuery) -> None:
+    await db.update_settings(cb.from_user.id, funnel_off=True)
+    await cb.answer("Готово — напоминаний больше не будет.", show_alert=True)
+    if cb.message:
+        try:
+            await cb.message.edit_reply_markup(reply_markup=None)
+        except TelegramBadRequest:
+            pass

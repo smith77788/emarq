@@ -59,7 +59,8 @@ def onest(size: int, weight: int = 800) -> ImageFont.FreeTypeFont:
 
 @lru_cache(maxsize=64)
 def mono(size: int, weight: int = 700) -> ImageFont.FreeTypeFont:
-    return ImageFont.truetype(str(FONTS / f"JetBrainsMono-{weight}.ttf"), size * S)
+    name = {500: "Medium", 600: "SemiBold", 700: "Bold", 800: "ExtraBold"}[weight]
+    return ImageFont.truetype(str(FONTS / f"JetBrainsMono-{name}.ttf"), size * S)
 
 
 def tw(text: str, f: ImageFont.FreeTypeFont, track: float = 0.0) -> float:

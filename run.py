@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import signal
 
 import uvicorn
@@ -96,7 +97,7 @@ async def _backup_scheduler() -> None:
             log.exception("database backup failed")
 
 
-async def main() -> None:
+async def main() -> int:
     await db.init_db()
     await db.mark_stale_sessions()
     # must run before any feature hook, so a halt is never "reduced" into a smaller order
@@ -116,11 +117,15 @@ async def main() -> None:
     bot: Bot | None = None
     dp: Dispatcher | None = None
     if config.BOT_TOKEN:
-        from bot.handlers import router, setup
+        from bot import funnel
+        from bot.handlers import on_error, router, setup
 
         bot = Bot(config.BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
         dp = Dispatcher()
+        dp.include_router(funnel.router)
         dp.include_router(router)
+        dp.errors.register(on_error)
+        autotrader.on_first_deposit = funnel.make_first_deposit_hook(bot)
         await setup(bot)
         app.state.bot = bot
     else:
@@ -158,16 +163,19 @@ async def main() -> None:
             dp.start_polling(bot, handle_signals=False, allowed_updates=dp.resolve_used_update_types()),
             name="bot"))
         tasks.append(asyncio.create_task(_digest_scheduler(bot), name="digest"))
-        from bot import funnel
-        tasks.append(asyncio.create_task(funnel.scheduler(bot), name="funnel"))
+        tasks.append(asyncio.create_task(funnel.run_forever(bot), name="funnel"))
     tasks.append(asyncio.create_task(_shadow_scanner(), name="shadow"))
     tasks.append(asyncio.create_task(_backup_scheduler(), name="backup"))
     log.info("BLACKBOX started: http://%s:%s  (Mini App URL: %s)", config.HOST, config.PORT, config.WEBAPP_URL)
 
     waiter = asyncio.create_task(stop.wait())
     done, _ = await asyncio.wait([waiter, *tasks], return_when=asyncio.FIRST_COMPLETED)
+    # A core task (web or bot) ending on its own is a crash, not a clean stop: report a
+    # non-zero exit so Railway's restartPolicy=ON_FAILURE actually restarts the service.
+    crashed = False
     for t in done:
         if t is not waiter and t.exception():
+            crashed = True
             log.error("task %s crashed: %r", t.get_name(), t.exception())
 
     log.info("Shutting down…")
@@ -177,17 +185,26 @@ async def main() -> None:
     await autotrader.monitor.stop()
     await autotrader.copy_worker.stop()
     for t in tasks:  # background loops (digest, shadow) don't self-terminate
-        if t.get_name() in ("digest", "shadow", "backup"):
+        if t.get_name() in ("digest", "shadow", "backup", "funnel"):
             t.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
     if bot:
         await bot.session.close()
     await market.close()
     await db.close_db()
+    return 1 if crashed else 0
 
 
 if __name__ == "__main__":
+    exit_code = 0
     try:
-        asyncio.run(main())
+        exit_code = asyncio.run(main()) or 0
     except KeyboardInterrupt:
         pass
+    except BaseException:  # noqa: BLE001 — a crash on startup must exit non-zero, never hang
+        log.exception("fatal error during startup/runtime")
+        exit_code = 1
+    # Force process exit: a lingering ccxt/aiohttp session or background thread can otherwise
+    # keep the interpreter alive after a fatal error, so Railway never sees the service die and
+    # never restarts it. os._exit guarantees the container stops and the restart policy fires.
+    os._exit(exit_code)
