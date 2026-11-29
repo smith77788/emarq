@@ -1,157 +1,103 @@
-# Архитектура BLACKBOX
+# Architecture
 
-> Владелец документа: тред «Архитектор». Состояние на ветке `railway`, коммит `57be089`, 29.11.2026.
-> Всё ниже сверено с кодом; то, что не проверено, помечено «не проверено».
-> Правила зависимостей из раздела 3 исполняются тестом `tests/test_architecture.py`, а не только описаны.
+Compact map for agents. Details live in code; read only the module you change.
 
-## 1. Что это за система
+## Runtime
 
-Telegram-бот (aiogram 3) и Telegram Mini App (FastAPI + SPA без сборки) для автотрейдинга USDT-перпетуалами Bybit.
-Три режима счёта: `demo` (виртуальный баланс на реальных котировках), `testnet`, `mainnet` (ключ пользователя без права
-вывода). Внутренняя единица Orbis (колонка `mints`) покупается за Telegram Stars и тратится на циклы автотрейда.
+`run.py` is the composition root: one process runs FastAPI (Mini App + REST, port `$PORT`), the aiogram bot
+(long polling), the position monitor, the copytrading worker, backup and digest schedulers.
+Deploy: Railway, branch `railway`, **one replica** (long polling + SQLite on volume `/data`).
 
-Внешние зависимости:
+## Layers and allowed imports (enforced by `tools/guard.py`)
 
-| Система | Как используется | Где в коде |
+| Layer | Path | May import |
 |---|---|---|
-| Bybit (ccxt 4.5.94) | котировки, свечи, баланс, ордера, TP/SL, адрес депозита, перевод Funding → Unified | `services/market_data.py` |
-| Telegram Bot API | long polling, Stars-платежи, рассылки, закреп | `bot/`, `run.py` |
-| Telegram WebApp | подпись `initData` (HMAC-SHA256) для каждого запроса Mini App | `webapp/api.py` |
-| SQLite на volume Railway | единственное хранилище | `database/db.py`, `features/*/store.py` |
+| config | `config.py` | stdlib only |
+| database | `database/db.py` (SQLite, Fernet key encryption, CRUD) | config |
+| services | `services/` (exchange via ccxt, risk engine, autotrader, backtest, charts) | config, database |
+| bot | `bot/` (aiogram handlers, keyboards) | config, database, services, features |
+| webapp | `webapp/` (FastAPI API, initData auth, rate limit, static SPA) | config, database, services, features |
+| features | `features/*` (pure domain: risk-of-ruin, track record, quiet mode, ...) | stdlib + features |
+| adapter | `features/integration.py` | config, database, services, features (+ `bot` exception) |
+| root | `run.py` | anything |
 
-Вывод средств: в коде нет интеграции с внешним сервисом вывода. Деньги остаются на Bybit-счёте пользователя, вывод
-он делает сам на Bybit. Упоминание BinoDex в репозитории есть только как визуальный референс (`docs/DESIGN-SPEC.md`).
-Если «вывод через Binodex» является требованием, это новая интеграция, см. BACKLOG ARCH-9.
+Reviewed exceptions are point entries `(file, layer)` in `DEP_EXCEPTIONS` (`tools/guard.py`); `features/integration.py` may import config, database, services, features, plus `bot` as an exception. An entry no longer used in code fails the guard (ratchet). Add one only with an ADR below.
 
-## 2. Процесс и рантайм
+## Extension points
 
-Один процесс `python run.py`, одна реплика Railway (`railway.json`: `numReplicas: 1`). В одном event loop работают:
+- `services.autotrader.pre_order_hooks`: `async (state, order) -> {"action": allow|reduce|halt, ...}` before every order.
+- `services.autotrader.trade_closed_listeners`: `async (trade)` after close (`pnl`, `risk_usd`, `r_multiple`).
+- `bot.handlers.signal_card_extras`: `(signal, plan_info) -> html`.
+See `docs/INTEGRATION.md`.
 
-| Задача | Что делает | Период |
-|---|---|---|
-| `web` | uvicorn + FastAPI: REST API (57 маршрутов) и статика Mini App | постоянно |
-| `bot` | aiogram long polling | постоянно |
-| `PositionMonitor` | закрытие DEMO по TP/SL/экспирации, сверка реальных позиций, безубыток | цикл монитора |
-| `reconcile_positions` | pending-ордера по `orderLinkId`, позиции-сироты на бирже | на старте и раз в `RECONCILE_INTERVAL_S` |
-| `CopyWorker` | копитрейдинг | цикл воркера |
-| `digest` | дайджест тихого режима (#11) | 60 с |
-| `funnel` | прогревающая воронка до депозита | свой цикл |
-| `shadow` | демо-тень реальных сигналов (#9) | 300 с |
-| `backup` | копия SQLite + `integrity_check` | `BACKUP_INTERVAL`, по умолчанию 3600 с |
+## Money
 
-Следствия, которые надо держать в голове:
-- **Любой блокирующий вызов останавливает всё сразу**: бот, API, монитор позиций. Сейчас в горячем пути ордера есть
-  синхронный `sqlite3` с `busy_timeout=5000` (`features/integration.py::_feature_conn`, вызывается из `pre_order_guard`).
-  См. BACKLOG ARCH-2.
-- Масштабирование только вертикальное. Вторая реплика запустит второй polling и второй монитор позиций по тем же
-  реальным счетам. Rate limiter (`webapp/ratelimit.py`) и блокировки на пользователя (`autotrader._user_locks`) живут
-  в памяти процесса и на две реплики не распространяются.
-- Падение `web` или `bot` завершает процесс с ненулевым кодом, Railway перезапускает его (`ON_FAILURE`, до 10 раз).
+- Current state: prices, sizes and PnL are `float`; SQLite columns are `REAL`. This is known debt.
+- Rule: new financial code uses `Decimal` (quantized at the exchange's tick/step) or integer minor units.
+- Enforcement: `tools/money_float_baseline.json` counts `float()` calls, `float` annotations and `REAL` columns per
+  financial module. CI fails if a count grows; after migrating code, lower it with `python tools/guard.py --update-baseline`.
+- Deposit-protection ceilings (risk/trade 1%, leverage 5x, open risk 5%, daily stop 3%, kill switch 20%, TP >= 2R)
+  are release barriers in `tests/test_financial_invariants.py`.
 
-## 3. Слои и правила зависимостей
+## Accounts and funds
 
-```
-                run.py  (composition root: собирает всё, регистрирует хуки)
-            ┌──────┴───────────────┐
-          bot/                  webapp/            ← представление: Telegram и Mini App
-            └──────┬───────────────┘
-                   │      features/integration.py  ← единственный адаптер фич к платформе
-                   │            │         │
-                services/  ◄────┘         └──► features/<пакет>/  ← чистые доменные модули фич
-                   │                              (risk_of_ruin, track_record, news_autostop, …)
-               database/
-                   │
-                config.py
-```
+- Non-custodial: users' Bybit API keys must not have Withdraw rights (checked on save, fail-closed).
+- MAINNET never trades on the synthetic offline feed. A global halt (`TRADING_HALTED`, `/halt`) blocks new trades.
+- Withdrawals happen only on Bybit. A Binodex withdrawal integration is **not implemented**; any withdrawal code is a
+  real-funds operation and needs explicit owner authorization (the guard flags `.withdraw(` calls).
 
-| Слой | Может импортировать | Не должен |
-|---|---|---|
-| `config` | ничего внутреннего | всё |
-| `database` | `config` | сервисы, UI, фичи |
-| `services` | `config`, `database` | `bot`, `webapp`, `features`. Фичи подключаются хуками: `pre_order_hooks`, `trade_closed_listeners`, `on_alert`, `on_first_deposit` |
-| `features/<пакет>` | stdlib, другие пакеты `features` | любую платформу. Доступ к данным только через переданный `sqlite3.Connection` |
-| `features/integration.py` | `config`, `database`, `services`, `features` | `bot`, `webapp` |
-| `bot`, `webapp` | `config`, `database`, `services`, `features` | друг друга |
-| `run` | всё | — |
+## Enforcement map
 
-Существующие нарушения (зафиксированы в `KNOWN_VIOLATIONS`, список может только сокращаться):
-- `webapp/api.py → bot.handlers`: `launch_autotrade`, `schedule_pin_update`, `bot_username`, `notify_admins_support`.
-  Запуск автотрейда живёт в слое бота, поэтому Mini App зависит от бота.
-- `features/integration.py → bot.handlers`: регистрация `signal_card_extras`.
+| Rule | Mechanism |
+|---|---|
+| Secrets never committed | `tools/guard.py` (pre-commit, CI), `.claude/hooks/pre_edit.py`, settings `deny` |
+| Dangerous code (withdraw, eval, shell, TLS off, f-string SQL) | `tools/guard.py` |
+| Layer boundaries | `tools/guard.py` |
+| No new float money | money-float ratchet in `tools/guard.py` |
+| Risk ceilings, sizing, PnL fees | `tests/test_financial_invariants.py` (property-based) |
+| No push to main / force push / prod deploy / `--no-verify` | `.claude/hooks/pre_bash.py` |
+| Barrier files change only with human confirmation | `.claude/hooks/pre_edit.py` (`ask`) |
+| Stored ledger consistency (closed trades, stops, PnL recompute, sessions, Orbis) | `tools/ledger_audit.py` on a DB copy |
+| Release | `tools/release_gate.py` (pre-push to `railway`, CI) |
 
-Тест падает, если появилось новое нарушение, и если старое исправлено, но строка в `KNOWN_VIOLATIONS` осталась.
+## Runtime hazards
 
-## 4. Модули и ответственность
+All background work shares one asyncio loop with the bot and the API: position monitor, reconciliation
+(`RECONCILE_INTERVAL_S`, 60 s), copy worker, digest (60 s), funnel, shadow scanner (300 s), backup (`BACKUP_INTERVAL`).
+- Any blocking call stalls everything at once. `features/integration.py::_feature_conn` opens a synchronous `sqlite3`
+  connection with `busy_timeout=5000` and is called from the async `pre_order_guard` (ARCH-2).
+- Per-user locks (`autotrader._user_locks`) and rate limits (`webapp/ratelimit.py`) are in-process memory: a second
+  replica would double the polling and the position monitor on the same real accounts (ARCH-6).
 
-| Модуль | Строк | Ответственность | Замечание |
+## Architectural risks
+
+| ID | Risk | Evidence | Priority |
 |---|---|---|---|
-| `config.py` | 241 | env, уровни, риск-лимиты, экономика Orbis, бренд | смешаны настройки окружения и продуктовые константы |
-| `database/db.py` | 909 | схема, миграции (`PRAGMA user_version` + авто-`ADD COLUMN`), Fernet, весь CRUD, бэкап | одна общая `aiosqlite`-коннекция под `asyncio.Lock` |
-| `services/market_data.py` | 871 | ccxt, индикаторы, сигналы, офлайн-фид, пул приватных клиентов, ордера | данные рынка и исполнение в одном модуле |
-| `services/autotrader.py` | 1106 | риск-движок, `open_trade`, монитор, сверка, сессии, копитрейд, Колесо Фортуны | ядро исполнения смешано с геймификацией |
-| `services/backtest.py` | 237 | бэктест, walk-forward, Монте-Карло | |
-| `services/chart_generator.py`, `render.py` | 696 | PNG-карточки, графики, QR | |
-| `services/funnel.py`, `bot/funnel.py` | 317 | воронка до депозита | |
-| `bot/handlers.py` | 1195 | команды, сессии, платежи Stars, поддержка, закреп | содержит бизнес-логику запуска автотрейда |
-| `webapp/api.py` | 1007 | 57 маршрутов, auth по `initData`, rate limit | роутеры не разделены |
-| `features/` | ~4700 | 10 фич-дифференциаторов из `docs/ROADMAP.md` | свои таблицы в той же SQLite, синхронный `sqlite3` |
-| `webapp/static` | 130 КБ | SPA: `app.js` 72 КБ, `chart.js`, `styles.css`, lightweight-charts | без сборки и без тестов |
+| ARCH-1 | Money is `float` / `REAL` end to end; no `Decimal` anywhere in runtime code | ratchet baseline in `tools/money_float_baseline.json` | P0 |
+| ARCH-2 | Blocking `sqlite3` on the async order path; two write stacks on one DB file | `features/integration.py::_feature_conn` | P0 |
+| ARCH-4 | Feature risk guards fail **open**: an exception returns `allow`, MAINNET included | `features/integration.py` `pre_order_guard`, `news_guard_halt` | P0 |
+| ARCH-3 | Business logic in the UI layer (`launch_autotrade` in `bot/handlers.py`), hence `webapp -> bot` | ADR-002 | P1 |
+| ARCH-5 | PNG rendering and pandas work run on the event loop next to the position monitor | `services/chart_generator.py`, `render.py` | P1 |
+| ARCH-6 | In-memory locks / rate limits block a second replica and zero-downtime deploys | see Runtime hazards | P1 |
+| ARCH-7 | God modules: `bot/handlers.py`, `services/autotrader.py`, `webapp/api.py`, `database/db.py` (900-1200 lines) | `wc -l` | P2 |
+| ARCH-8 | Two schema systems: `db.py` (`PRAGMA user_version`) and `integration.init_feature_schemas()` | `database/db.py`, `features/integration.py` | P2 |
 
-## 5. Ключевые потоки
+## Target architecture (incremental, each step keeps the system working)
 
-**Открытие реальной сделки** (`services/autotrader.py::open_trade`):
-1. блокировка `(user_id, mode)`;
-2. проверки уровня, лимита позиций, дубля по паре, живого фида для MAINNET;
-3. план: размер = депозит × риск / |вход − стоп|, стоп 1.5 ATR(1h), тейк ≥ 2R, плечо по уровню;
-4. `pre_order_hooks` по порядку: `_halt_guard` (глобальный стоп) → `pre_order_guard` (#7 новости, #2 risk-of-ruin);
-5. запись сделки `pending` с `orderLinkId` → ордер на Bybit с TP/SL → `open`;
-6. при потере ответа: поиск ордера по `orderLinkId`; фоновая сверка добирает остальное.
+1. Money: a `Money`/`Decimal` type at the exchange boundary (prices, qty by instrument precision, `closedPnl`), then PnL,
+   daily stop, kill switch, sizing, reports. Storage in integer minor units or decimal `TEXT`, migrated with a sum check.
+2. Fail-closed guards in `testnet`/`mainnet`: a guard exception halts the order and alerts via `autotrader.on_alert`;
+   `demo` may stay fail-open.
+3. One data-access stack: feature calls from async code go through `asyncio.to_thread` first, then an async repository
+   over the `db.py` connection; one migration chain.
+4. A service layer without UI: `services/session.py` (start/stop autotrade) and a notifier port `services/notify.py`
+   implemented by the bot. Both `DEP_EXCEPTIONS` entries disappear.
+5. When load requires it: a separate `executor` process (monitor, reconciliation, orders), Postgres, DB-level locks
+   (conditions in `docs/AUDIT.md` P2-1).
 
-**Закрытие**: монитор видит `size == 0` или срабатывает экспирация → `closedPnl` с биржи → `trade_closed_listeners`
-(трек-рекорд #8, статистика #2).
+## ADRs
 
-**Деньги пользователя**: депозит приходит на Bybit Funding, `POST /api/deposit/sync` переводит его в Unified.
-Платформа деньги не держит. Orbis начисляются за Stars атомарно и идемпотентно по `charge_id`.
-
-## 6. Данные
-
-Один файл SQLite. Таблицы платформы: `users, api_keys, sessions, trades, copy_follows, notifications, support_messages,
-payments, app_state, audit_log, mint_ledger`. Таблицы фич создаются `integration.init_feature_schemas()` в том же файле.
-
-Деньги хранятся как `REAL` и считаются во `float` по всей цепочке: баланс, `stake`, `qty`, `entry`, `pnl`, risk.
-`Decimal` в коде не используется ни разу. Это противоречит правилу «No floating-point monetary calculations»
-инженерной конституции и является самым крупным архитектурным долгом в части финансовой корректности (ARCH-1).
-
-## 7. Архитектурные риски
-
-| ID | Риск | Почему важно | Приоритет |
-|---|---|---|---|
-| ARCH-1 | Деньги во `float`/`REAL` | ошибки округления в PnL, дневном стопе, kill switch, сайзинге; расхождения с биржей | P0 |
-| ARCH-2 | Синхронный `sqlite3` в async-пути ордера | блокирует весь процесс до 5 с; гонка двух стеков записи в один файл | P0 |
-| ARCH-4 | Риск-guard фич работает fail-open | исключение в `pre_order_guard` или `news_guard_halt` даёт `allow` для реальных денег | P0 |
-| ARCH-3 | Слой UI содержит бизнес-логику, `webapp → bot` | нельзя вынести бота или API в отдельный процесс; логика дублируется | P1 |
-| ARCH-5 | Один процесс на всё | долгий рендер PNG или запрос к бирже тормозит монитор позиций | P1 |
-| ARCH-6 | Состояние в памяти (локи, rate limit, сессии) | блокирует вторую реплику и zero-downtime деплой | P1 |
-| ARCH-7 | Модули-«боги» по 900–1200 строк | высокая цена изменения, конфликты параллельных тредов | P2 |
-| ARCH-8 | Две системы схем (платформа и фичи) | нет единой версии схемы и единого отката | P2 |
-
-Подробности, владельцы и критерии готовности: `docs/BACKLOG.md`. Технический аудит находок P0/P1/P2: `docs/AUDIT.md`.
-
-## 8. Целевая архитектура
-
-Без переписывания, шагами, каждый из которых оставляет систему рабочей:
-
-1. **Деньги**: тип `Money` на `Decimal` в `services/`, хранение в целых минимальных единицах или `TEXT`-decimal,
-   округление по шагу инструмента с биржи. Сначала граница с биржей и PnL, потом сайзинг и отчёты.
-2. **Fail-closed для реальных режимов**: ошибка любого guard'а в `testnet`/`mainnet` блокирует сделку, в `demo` разрешает.
-3. **Единый доступ к данным**: фичи получают async-репозиторий или работают через `asyncio.to_thread`; одна точка миграций.
-4. **Сервисный слой без UI**: `services/session.py` (запуск/останов автотрейда), `services/notify.py` (порт уведомлений,
-   который реализует бот). `bot` и `webapp` становятся тонкими адаптерами, нарушения из раздела 3 исчезают.
-5. **Разделение процессов** (когда появится нагрузка): `executor` (монитор, сверка, ордера) отдельно от `web+bot`,
-   общая база Postgres, блокировки в базе. Условия перехода описаны в `docs/AUDIT.md`, P2-1.
-
-## 9. Как менять архитектуру
-
-- Новая зависимость между слоями сначала правится в разделе 3 и в `ALLOWED` теста, в том же PR.
-- Хук в `services/` предпочтительнее импорта вверх.
-- Решения, которые меняют слои, хранение денег или процессную модель, записываются в этот документ с датой.
+- ADR-001 (2026-11-29): rules live in executable checks first, text second. A rule without a check is marked
+  "unenforced" in `docs/ENGINEERING_STATE.md`.
+- ADR-002 (2026-11-29): `webapp/api.py` lazily imports `bot.handlers` helpers (pin update, bot username, autotrade
+  launch, admin notify). Accepted for now; target is an event/notifier interface in `services/`.

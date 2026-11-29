@@ -1,83 +1,68 @@
-# Бэклог до «реального пользовательского идеала»
+# Backlog
 
-> Владелец: тред «Архитектор». Сводит в одно место находки `docs/AUDIT.md` (P0/P1/P2) и архитектурный долг
-> из `docs/ARCHITECTURE.md` (ARCH-*). У каждой задачи есть владелец-тред, чтобы параллельные треды не дублировали работу.
-> Статусы на коммите `57be089` (29.11.2026) проверены чтением кода; где не проверено, так и написано.
+Source of truth for open engineering work. Items come from `docs/AUDIT.md` (IDs kept) and `docs/ROADMAP.md`.
+Status legend: **open** · **test-covered** (a regression test exists; behaviour not re-audited) · **done**.
+Statuses were derived on 2026-11-29 from test names in `tests/`; anything not backed by a test is "open".
 
-Приоритеты конституции: Security > Financial correctness > Data integrity > Reliability > Functionality > Performance > UX > Cost.
+## P0 — blockers before real money
 
-## Критерий «можно заводить реальные деньги»
+| ID | Item | Status | Evidence |
+|---|---|---|---|
+| P0-1 | Synthetic feed must never drive MAINNET | test-covered (partial) | `tests/test_safety.py`; `ALLOW_OFFLINE_FEED` defaults to `True` (`config.py:77`), Railway value not verified, TESTNET not guarded |
+| P0-2 | Double-click races bypass risk limits | test-covered (partial) | `test_same_pair_same_side_refused`, `_user_locks` |
+| P0-3 | Order idempotency, orphan positions | test-covered | `tests/test_idempotency.py` |
+| P0-4 | Withdraw-permission check fails closed | test-covered | `test_validate_keys_rejects_when_permissions_unreadable` |
+| P0-5 | Expiration vs ATR stop drains fees | open | `EXPIRATIONS` 1m-4h and `DEFAULT_EXPIRATION="15m"` for all modes (`config.py:175-176`) |
+| P0-6 | Encryption key must not live next to DB | test-covered | `test_production_refuses_missing_encryption_key` |
+| P0-7 | DB must be on a volume | test-covered | `test_production_refuses_database_off_volume` |
+| P0-8 | Backups | test-covered (partial) | `test_backup_is_consistent_and_rotated`; default target is `<db dir>/backups` on the same volume (`database/db.py:361`), no off-site copy or restore drill |
+| P0-9 | Global kill switch | test-covered | `test_halt_blocks_new_trades`, `test_halted_platform_refuses_autotrade_start` |
+| P0-10 | Copytrading moves DEMO trades onto real accounts | open | — |
+| P0-11 | Rate limiting | test-covered | `test_exchange_endpoints_are_rate_limited_per_user` |
+| P0-12 | Trading edge not proven (backtest on real data, forward test) | open | — |
 
-Все строки раздела 1 в статусе «готово», плюс доказанное преимущество стратегии (P0-12) на форвард-тесте.
-До этого MAINNET только для белого списка с лимитом депозита. Заявлять готовность к продакшену без этого нельзя.
+## Architecture debt (ARCH, see `docs/ARCHITECTURE.md`)
 
-## 1. Блокеры реальных денег (P0)
-
-| ID | Задача | Статус по коду | Владелец | Критерий готовности |
+| ID | Item | Status | Owner | Done when |
 |---|---|---|---|---|
-| P0-1 | Не торговать по синтетическому фиду | Частично. MAINNET проверяет `market.source` (`autotrader.py:399,648,706,796`). `ALLOW_OFFLINE_FEED` по умолчанию `True` (`config.py:77`), значение в Railway не проверено | Trading, DevOps | `ALLOW_OFFLINE_FEED=0` в проде подтверждён, тест на TESTNET-ветку |
-| P0-2 | Гонки при открытии сделки | Частично. Есть `_user_lock(user_id, mode)` (`autotrader.py:756`). Уникального частичного индекса на открытую позицию по паре нет | Trading, Backend | индекс `ux_open_real` + тест на параллельные `POST /api/trade` |
-| P0-3 | Идемпотентность ордеров | Готово: `pending` + `orderLinkId`, поиск по ID, сверка на старте и раз в 60 с | Trading | тест с фейковой биржей на потерю ответа есть (`tests/test_idempotency.py`) |
-| P0-4 | Ключ с правом Withdraw | Fail-closed при ошибке проверки готово. Белый список прав не проверен | Security | принимаются только Contract Order/Position и Wallet AccountTransfer |
-| P0-5 | Экспирация 1m–15m против стопа ATR(1h) | **Открыто.** `EXPIRATIONS` 1m…4h, `DEFAULT_EXPIRATION="15m"` (`config.py:175-176`) для всех режимов | Trading | для реальных режимов экспирация ≥ горизонта сигнала, подтверждено бэктестом |
-| P0-6 | Ключ шифрования рядом с базой | Готово: без `ENCRYPTION_KEY` на Railway процесс падает (`db.py:191`) | Security | — |
-| P0-7 | База без volume | Готово: без volume на Railway процесс падает (`db.py:_check_storage`) | DevOps | — |
-| P0-8 | Бэкапы | Частично: ежечасная копия с `integrity_check`, но на тот же volume | DevOps | копия вне volume (S3/R2), проверенное восстановление |
-| P0-9 | Глобальный аварийный стоп | Готово: `TRADING_HALTED` / `/halt`, `_halt_guard` первым в хуках | Trading | — |
-| P0-10 | Копитрейд DEMO-лидеров на реальные счета | Не проверено: `mirror_to_followers` открывает в режиме подписчика | Trading | реальный подписчик копирует только верифицированного реального лидера |
-| P0-11 | Rate limiting | Готово в памяти процесса (`webapp/ratelimit.py`) | Backend | — (на 2+ реплики см. ARCH-6) |
-| P0-12 | Преимущество стратегии не доказано | **Открыто** | Trading, Finance | бэктест на реальных данных с комиссиями + форвард-тест на TESTNET |
-| ARCH-1 | Деньги во `float`/`REAL` | **Открыто.** `Decimal` в коде не используется | Finance, Trading, Backend | см. раздел 2 |
-| ARCH-2 | Синхронный `sqlite3` в async-пути ордера | **Открыто** (`features/integration.py::_feature_conn` из `pre_order_guard`) | Backend | ни одного блокирующего I/O в event loop; тест с медленной базой не блокирует API |
-| ARCH-4 | Guard фич fail-open | **Открыто** (`features/integration.py`: `pre_order_guard`, `news_guard_halt`) | Trading, Security | в `testnet`/`mainnet` исключение guard'а = `halt`; тест на это |
+| ARCH-4 | Feature guards fail closed in real modes | open | Trading, Security | guard exception in testnet/mainnet = `halt` + alert; regression test |
+| ARCH-2 | No blocking I/O on the event loop | open | Backend | feature DB calls via `asyncio.to_thread`/async repo; test with a slow DB does not stall the API |
+| ARCH-1 | Money in `Decimal` / minor units | open | Finance, Trading | invariant test "sum of trade PnL = balance change ± fees"; baseline lowered per module |
+| ARCH-3 | Autotrade launch and notifications move to `services/` | open | Backend | both `DEP_EXCEPTIONS` entries deleted |
+| ARCH-5 | Rendering and pandas off the event loop | open | Backend | `asyncio.to_thread`/process pool for `chart_generator`, `render` |
+| ARCH-6 | Locks and rate limits outside process memory | open | Backend, DevOps | DB/Redis-backed; only then `numReplicas > 1` |
+| ARCH-7 | Split god modules | open | Backend | after ARCH-3; FastAPI/aiogram routers per domain, autotrader split into risk/execution/monitor/copytrade/gamification |
+| ARCH-8 | One migration chain for platform and features | open | Backend | feature schemas under `PRAGMA user_version` migrations |
 
-## 2. Архитектурный долг (ARCH)
+Order of work: ARCH-4, P0-5, P0-2 (DB index), P0-1 (verify Railway), ARCH-2 step 1 → P0-8 off-site, ARCH-3, ARCH-5 →
+ARCH-1, P0-12, P0-10 → MAINNET whitelist → ARCH-6/7/8.
 
-**ARCH-1. Деньги без float.** Ввести `Money`/`Decimal` на границе с биржей (цены, qty по `precision` инструмента,
-`closedPnl`), затем PnL, дневной стоп, kill switch, сайзинг, отчёты. Хранение: целые минимальные единицы или decimal в
-`TEXT`, миграция с пересчётом и сверкой сумм. Исполняемая проверка: тест-инвариант «сумма PnL сделок = изменение баланса
-± комиссии» и запрет новых `REAL`-колонок для денег в схеме.
+## P1 — before public MAINNET
 
-**ARCH-2. Один стек доступа к данным.** Фичи сейчас открывают свой `sqlite3` к тому же файлу. Шаг 1: обернуть вызовы
-фич из async-кода в `asyncio.to_thread`. Шаг 2: дать фичам async-репозиторий поверх общей коннекции `db.py`.
+- Open: P1-1 DEV_MODE guard, P1-7 fire-and-forget tasks, P1-8 kill/daily stop with open positions and deposits,
+  P1-9 real fills (`avgPrice`, `cumExecQty`, `cumExecFee`), P1-10 slippage limits, P1-11 isolated margin + IP-bound keys,
+  P1-12 dedicated sub-account, P1-13 decrypt errors silently stop the monitor, P1-14 TESTNET uses MAINNET prices,
+  P1-15 graceful shutdown, P1-17 region check, P1-18 legal review, P1-20 `features/` fail-closed + async storage,
+  P1-22 indicator caching, P1-23 matplotlib thread safety, P1-25 alerts/metrics, P1-26 money audit log,
+  P1-27 runbook and rollback, P1-28 fake-exchange tests for every P0.
+- Test-covered: P1-2 initData freshness, P1-3 one Bybit UID per account, P1-4 atomic Orbis economy,
+  P1-5 JSON lost updates, P1-6 security headers, P1-16 pinned dependencies, P1-19 schema version + column adds (partial),
+  P1-21 client pool, P1-24 health reports components.
 
-**ARCH-3. Бизнес-логика из UI в services.** `launch_autotrade` и рассылки из `bot/handlers.py` → `services/session.py`
-и порт `services/notify.py`. После этого из `KNOWN_VIOLATIONS` в `tests/test_architecture.py` уходят обе строки.
+## P2 — mature product
 
-**ARCH-4. Fail-closed guard для реальных режимов.** Сейчас правило «guard не должен ронять сессию» реализовано как
-«разрешить сделку». Для реальных денег правильно отказать в сделке и оповестить оператора через `on_alert`.
+P2-1 Postgres readiness · **P2-2 money in Decimal / minor units** (ratchet in `tools/guard.py`) · P2-3 separate
+execution process · P2-4 frontend weight · P2-5 external uptime · P2-6 structured logs · P2-7 split
+`autotrader.py`/`handlers.py`, add mypy · P2-8 Orbis anti-fraud · P2-9 partial Funding sync · P2-10 doc/UI drift.
 
-**ARCH-5. Изоляция исполнения.** Рендер PNG (matplotlib) и тяжёлые pandas-расчёты увести в `asyncio.to_thread` или пул
-процессов, чтобы монитор позиций не ждал. Позже отдельный процесс `executor`.
+## Engineering system (this PR's follow-ups)
 
-**ARCH-6. Состояние вне памяти.** Блокировки на пользователя и rate limit в базе (или Redis), чтобы стал возможен
-второй экземпляр и деплой без простоя. Пока держать `numReplicas: 1`.
-
-**ARCH-7. Разрезать модули-«боги».** `bot/handlers.py` (1195), `services/autotrader.py` (1106), `webapp/api.py` (1007),
-`database/db.py` (909): роутеры FastAPI по доменам, aiogram-роутеры по экранам, autotrader на `risk`, `execution`,
-`monitor`, `copytrade`, `gamification`. Делать после ARCH-3, чтобы не конфликтовать с параллельными тредами.
-
-**ARCH-8. Одна система миграций.** Схемы фич подключить к `PRAGMA user_version`-миграциям `db.py`, чтобы была одна
-версия схемы и проверяемый порядок.
-
-**ARCH-9. Вывод через Binodex.** В коде интеграции нет. Нужна постановка от владельца продукта: что это за сервис,
-чьи средства, какие права. До этого не реализовывать. Владелец: Blockchain + Security.
-
-## 3. Перенос правил в исполняемые механизмы
-
-| Механизм | Статус |
-|---|---|
-| Контроль слоёв и зависимостей (`tests/test_architecture.py`) | готово, в CI через `pytest` |
-| CI `pytest` на push в `railway` и на PR (`.github/workflows/tests.yml`) | есть |
-| Инвариант денег (сумма PnL = изменение баланса) | нет, ARCH-1, владелец QA + Finance |
-| Тест fail-closed guard'ов | нет, ARCH-4, владелец QA + Trading |
-| Запрет `float` в денежных колонках схемы | нет, ARCH-1 |
-| Статический анализ (ruff, bandit), секрет-скан | нет, владелец DevOps + Security |
-| Релиз-барьер перед MAINNET | нет, владелец QA |
-
-## 4. Порядок работ
-
-1. **Сейчас, без реальных денег:** ARCH-4, P0-5, P0-2 (индекс), P0-1 (проверка Railway), ARCH-2 шаг 1.
-2. **Надёжность:** P0-8 вне volume, ARCH-3, ARCH-5, тесты-инварианты из раздела 3.
-3. **Финансовая корректность:** ARCH-1 целиком, P0-12 бэктест и форвард-тест, P0-10.
-4. **Запуск MAINNET с белым списком**, затем ARCH-6, ARCH-7, ARCH-8 и P1/P2 из `docs/AUDIT.md`.
+- [ ] Balance ledger table: demo refills/resets and the `MAX(0, ...)` clamp in `adjust_demo_balance` change balances
+      without a record, so balance conservation cannot be audited (`tools/ledger_audit.py` reports this).
+- [ ] Whitelist columns in `database.db.create_trade` (f-string SQL marked `guard: allow`).
+- [ ] Replace `webapp -> bot` lazy imports with a notifier interface (ADR-002), then drop the exception.
+- [ ] Migrate one financial module to `Decimal` and lower `tools/money_float_baseline.json`.
+- [ ] Add `mypy --strict` for `features/risk_of_ruin` and `services/autotrader.py` sizing functions.
+- [ ] Fake-exchange contract tests (P1-28) as part of `tools/release_gate.py`.
+- [ ] Enable branch protection on `railway`: require the `guards` and `pytest` CI jobs (owner action in GitHub).
+- [ ] Binodex withdrawal integration: product decision + design pending; not implemented.
