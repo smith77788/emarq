@@ -14,6 +14,7 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from typing import Sequence
 
+from features import presentation as p
 from features.trade_explainer import OrderPlan, Signal, explain
 
 from . import store
@@ -48,7 +49,15 @@ def api_summary(conn: sqlite3.Connection, user_id: int, period: str = "7d",
     now = now or datetime.now(timezone.utc)
     label, since = _since(period, now)
     rows = store.rows_for_period(conn, user_id, since)
-    return build_summary(rows, label).to_dict()
+    summary = build_summary(rows, label)
+    out = summary.to_dict()
+    cur = summary.currency
+    # Готовые ячейки для SPA: обе колонки красятся честно, убыток так же заметен, как прибыль.
+    out["received"]["pnl"] = p.money_cell(summary.received.pnl_usd, cur)
+    out["missed"]["pnl"] = p.money_cell(summary.missed.pnl_usd, cur)
+    out["badge"] = {"text": "ДЕМО · ВИРТУАЛЬНО", "role": "demo"}  # SPA красит gold (--gold)
+    out["virtual"] = True
+    return out
 
 
 def api_trades(conn: sqlite3.Connection, user_id: int, period: str = "7d",

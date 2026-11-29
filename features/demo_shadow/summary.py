@@ -6,6 +6,9 @@ from dataclasses import asdict, dataclass, field
 from enum import Enum
 from typing import Sequence
 
+from features import presentation as p
+from features.presentation import NEUTRAL, Brand
+
 
 class UserAction(str, Enum):
     TAKEN = "taken"            # пользователь реально вошёл
@@ -47,6 +50,7 @@ class ShadowSummary:
     missed_losses_avoided: int # сколько убыточных сделок пользователь не взял
     match_rate: float | None   # доля совпадений ответа в «уроке» с итогом
     answered: int
+    currency: str = "USDT"
     disclaimer: str = "Это виртуальная торговля для обучения. Реальные деньги не участвуют."
 
     def to_dict(self) -> dict:
@@ -55,12 +59,15 @@ class ShadowSummary:
         d["missed"] = self.missed.to_dict()
         return d
 
-    def to_telegram_html(self) -> str:
+    def to_telegram_html(self, brand: Brand = NEUTRAL) -> str:
+        cur = self.currency
+
         def block(title: str, s: SideStats) -> list[str]:
-            pnl = f"{s.pnl_usd:+,.2f}".replace(",", " ")
-            return [f"<b>{title}</b>: {s.count} сделок, "
-                    f"{s.wins} в плюс / {s.losses} в минус, итог ${pnl}"]
-        lines = ["<b>📚 Обучение на демо</b>", ""]
+            total = f"{p.indicator(s.pnl_usd)} {p.money(s.pnl_usd, cur)}".strip()
+            return [p.label(title),
+                    f"{s.count} сделок · {s.wins} в плюс / {s.losses} в минус · итог {total}"]
+
+        lines = [p.label("Обучение · демо"), ""]
         lines += block("Получено", self.received)
         lines += block("Упущено (в т.ч. убытки)", self.missed)
         if self.missed_losses_avoided:
@@ -68,6 +75,9 @@ class ShadowSummary:
         if self.match_rate is not None:
             lines.append(f"Вы совпали с итогом в {self.match_rate:.0%} случаев (n={self.answered}).")
         lines += ["", f"<i>{html.escape(self.disclaimer)}</i>"]
+        foot = brand.footer_html()
+        if foot:
+            lines += ["", foot]
         return "\n".join(lines)
 
 
@@ -86,7 +96,8 @@ def _is_match(action: str, profitable: bool) -> bool:
     return False
 
 
-def build_summary(rows: Sequence[ShadowTradeRow], period: str = "7d") -> ShadowSummary:
+def build_summary(rows: Sequence[ShadowTradeRow], period: str = "7d",
+                  currency: str = "USDT") -> ShadowSummary:
     taken = [r for r in rows if r.user_action == UserAction.TAKEN.value]
     missed = [r for r in rows if r.user_action == UserAction.SKIPPED.value]
     answered = [r for r in rows if r.user_action in (UserAction.WOULD_TAKE.value, UserAction.WOULD_SKIP.value)]
@@ -95,5 +106,6 @@ def build_summary(rows: Sequence[ShadowTradeRow], period: str = "7d") -> ShadowS
         period=period, total=len(rows), received=_side(taken), missed=_side(missed),
         missed_losses_avoided=sum(not r.profitable for r in missed),
         match_rate=(matches / len(answered)) if answered else None, answered=len(answered),
+        currency=currency,
     )
     return summary

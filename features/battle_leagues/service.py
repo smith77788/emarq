@@ -12,9 +12,32 @@ from __future__ import annotations
 import sqlite3
 from datetime import datetime, timezone
 
+from features import presentation as p
+
 from . import store
 from .battle import BattleSide, run_battle
-from .ranking import League, StrategyResult, rank_league
+from .ranking import RUIN_PENALTY_FROM, League, StrategyResult, rank_league
+
+
+def _decorate_row(row: dict) -> dict:
+    """Готовые к отрисовке ячейки для Mini App: роль цвета + строка показа.
+
+    Семантика цвета по BRAND.md: доход зелёный/красный, просадка красная, высокий
+    риск разорения — предупреждением (gold), рейтинг нейтральный (оранжевый — только бренд).
+    """
+    dd = row["max_dd"]
+    ruin = row["p_ruin"]
+    return {
+        **row,
+        "return": p.pct_cell(row["return_pct"]),
+        "drawdown": {"value": dd, "role": "down" if dd > 0 else "flat",
+                     "display": p.pct(-dd) if dd else "0.0%"},
+        "ruin": {"value": ruin, "role": "warn" if ruin > RUIN_PENALTY_FROM else "flat",
+                 "display": f"{ruin * 100:.1f}%"},
+        "rating": {"value": row["score"], "role": "flat", "display": f"{row['score']:+.2f}"},
+        "rank_badge": f"#{row['rank']}" if row["rank"] else "—",
+        "ranked": row["rank"] is not None,
+    }
 
 # Колонки таблицы лиги в UI: доход, макс. просадка, риск, рейтинг.
 TABLE_COLUMNS = [
@@ -53,8 +76,8 @@ def api_table(conn: sqlite3.Connection, league: str) -> dict:
         return {"league": league, "season": None, "rows": [], "columns": TABLE_COLUMNS,
                 "ranking_note": RANKING_NOTE}
     rows = store.league_table(conn, season["id"], league)
-    return {"league": league, "season": season, "rows": rows, "columns": TABLE_COLUMNS,
-            "ranking_note": RANKING_NOTE}
+    return {"league": league, "season": season, "rows": [_decorate_row(r) for r in rows],
+            "columns": TABLE_COLUMNS, "ranking_note": RANKING_NOTE}
 
 
 def api_create_battle(conn: sqlite3.Connection, body: dict, now: datetime | None = None) -> dict:
