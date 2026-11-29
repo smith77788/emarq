@@ -255,7 +255,7 @@ def _money(v: float) -> str:
 def profit_card(*, pnl: float, pair: str, direction: str, cycles: list[dict], level_name: str,
                 start_balance: float, mode_label: str, when: datetime | None = None) -> bytes:
     when = when or datetime.now(timezone.utc)
-    W, H, M = 1280, 1340, 52
+    W, H, M = 1280, 1240, 52  # DESIGN-SPEC §5.3
     pos = pnl >= 0
     val = UP if pos else DOWN
     img = _canvas(W, H)
@@ -285,7 +285,7 @@ def profit_card(*, pnl: float, pair: str, direction: str, cycles: list[dict], le
     text(img, (W - M, 424), f"{pair} · {arrow}", mono(22, 600), rgb("#b4bdba"), track=0.16, anchor="rs")
 
     # chart panel
-    px0, py0, px1, py1 = M, 540, W - M, 1060
+    px0, py0, px1, py1 = M, 540, W - M, 960
     rrect(img, (px0, py0, px1, py1), 24, fill=rgba(PANEL, 1), outline=HAIR)
     n_trades = sum(len(c["trades"]) for c in cycles)
     text(img, (px0 + 28, py0 + 44), "ГРАФИК СЕССИИ", mono(16, 600), rgb("#9ca2a0"), track=0.2)
@@ -357,7 +357,7 @@ def profit_card(*, pnl: float, pair: str, direction: str, cycles: list[dict], le
         lx += 16 + tw(lab, mono(14, 500)) / S + 28
 
     # cycle tiles
-    gap, ty = 16, 1084
+    gap, ty = 16, 984
     tw_ = (W - 2 * M - gap * (k - 1)) / k
     for i, c in enumerate(cycles):
         cp = sum(float(t.get("pnl") or 0) for t in c["trades"])
@@ -369,11 +369,11 @@ def profit_card(*, pnl: float, pair: str, direction: str, cycles: list[dict], le
 
     # footer
     end_bal = start_balance + pnl
-    text(img, (M, 1206), f"{level_name} · баланс ${start_balance:,.2f} → ${end_bal:,.2f}", mono(16, 600), rgb(SUB),
+    text(img, (M, 1106), f"{level_name} · баланс ${start_balance:,.2f} → ${end_bal:,.2f}", mono(16, 600), rgb(SUB),
          track=0.06)
-    d.line([(M * S, 1240 * S), ((W - M) * S, 1240 * S)], fill=HAIR, width=S)
-    text(img, (M, 1290), f"■ {BRAND} · {SLOGAN}", mono(14, 500), (255, 255, 255, 128), track=0.16)
-    text(img, (W - M, 1290), when.strftime("%d.%m.%Y · %H:%M UTC"), mono(14, 500), (255, 255, 255, 128),
+    d.line([(M * S, 1140 * S), ((W - M) * S, 1140 * S)], fill=HAIR, width=S)
+    text(img, (M, 1190), f"■ {BRAND} · {SLOGAN}", mono(14, 500), (255, 255, 255, 128), track=0.16)
+    text(img, (W - M, 1190), when.strftime("%d.%m.%Y · %H:%M UTC"), mono(14, 500), (255, 255, 255, 128),
          anchor="rs")
     return finish(img)
 

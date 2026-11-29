@@ -15,6 +15,8 @@ import logging
 import math
 import time
 from dataclasses import dataclass, field
+from decimal import Decimal
+from numbers import Real
 from typing import Any
 
 import numpy as np
@@ -274,7 +276,7 @@ FEED_ALERT_COOLDOWN = 300.0
 # A real order is refused when its TP/SL sit on the wrong side of the exchange's own price or
 # further than this from it: that only happens when they were derived from a price that is not
 # the real market (synthetic feed, stale cache, wrong network).
-MAX_TPSL_DISTANCE = 0.25
+MAX_TPSL_DISTANCE = Decimal("0.25")
 
 
 # --------------------------------------------------------------- market service
@@ -871,16 +873,17 @@ def _round_qty(ex: ccxt.bybit, symbol: str, qty: float) -> float:
     return float(ex.amount_to_precision(symbol, qty))
 
 
-def check_tpsl(side: str, price: float, tp: float, sl: float) -> None:
+def check_tpsl(side: str, price: Real, tp: Real, sl: Real) -> None:
     """Last line of defence for real orders, checked against the EXCHANGE's own price.
 
     Whatever produced tp/sl upstream (a synthetic feed, a stale cache, mainnet prices used on
     testnet), an order whose stop is on the wrong side of the market or absurdly far from it is
-    refused here instead of being sent."""
-    if price <= 0 or tp <= 0 or sl <= 0:
+    refused here instead of being sent. Compared in Decimal (no float money arithmetic)."""
+    p, t, s_ = (Decimal(str(x)) for x in (price, tp, sl))
+    if p <= 0 or t <= 0 or s_ <= 0:
         raise ExchangeError("Некорректные цены TP/SL — ордер не отправлен")
-    ok_side = (sl < price < tp) if side == "buy" else (tp < price < sl)
-    far = max(abs(tp - price), abs(sl - price)) / price > MAX_TPSL_DISTANCE
+    ok_side = (s_ < p < t) if side == "buy" else (t < p < s_)
+    far = max(abs(t - p), abs(s_ - p)) / p > MAX_TPSL_DISTANCE
     if not ok_side or far:
         log.error("refusing order: %s price=%s tp=%s sl=%s (TP/SL not consistent with the exchange price)",
                   side, price, tp, sl)
