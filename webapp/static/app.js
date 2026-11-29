@@ -186,13 +186,30 @@
     $("#pairPrice").textContent = fmtPrice(t.last);
   }
 
+  let chartToken = 0;
   async function loadCandles(fit = true) {
+    const token = ++chartToken;
+    const pair = S.pair, tf = S.tf;
+    if (S.chart.clear) S.chart.clear(); // drop stale pair/axis while the new series loads
     try {
-      const d = await api(`/api/candles?pair=${encodeURIComponent(S.pair)}&tf=${S.tf}&limit=300`);
+      const d = await api(`/api/candles?pair=${encodeURIComponent(pair)}&tf=${tf}&limit=500`);
+      if (token !== chartToken) return; // a newer pair/timeframe switch superseded this load
       S.chart.setData(d.candles);
       if (fit) S.chart.fit();
       S.chart.setPositions(S.open.filter((t) => t.pair === S.pair));
-    } catch (e) { toast(e.message, "err"); }
+      if (S.user) { S.user.feed = d.feed; $("#feedBadge").hidden = d.feed !== "offline"; }
+    } catch (e) {
+      if (token === chartToken) toast(e.message, "err");
+    }
+  }
+
+  async function loadOlderCandles(oldestTime) {
+    const pair = S.pair, tf = S.tf;
+    try {
+      const d = await api(`/api/candles?pair=${encodeURIComponent(pair)}&tf=${tf}&limit=300&before=${oldestTime}`);
+      if (pair !== S.pair || tf !== S.tf || !S.chart.prependHistory) return;
+      S.chart.prependHistory(d.candles);
+    } catch (_) { /* history page is best-effort */ }
   }
 
   async function pollTickers() {
@@ -391,7 +408,7 @@
   }
   function renderChat(msgs) {
     const chat = $("#supportChat");
-    const greeting = `<div class="msg support">👋 Здравствуйте! Опишите вопрос — оператор ответит здесь и в чате с ботом.<small>BLACKBOX</small></div>`;
+    const greeting = `<div class="msg support">Здравствуйте! Опишите вопрос — оператор ответит здесь и в чате с ботом.<small>BLACKBOX</small></div>`;
     chat.innerHTML = greeting + msgs.map((m) => `<div class="msg ${m.sender}">${m.category ? `<b>${esc(m.category)}</b>\n` : ""}${esc(m.text)}<small>${fmtDate(m.created_at)} ${fmtTime(m.created_at)}</small></div>`).join("");
     chat.scrollTop = chat.scrollHeight;
   }
@@ -453,7 +470,7 @@
       const sig = await api(`/api/signal?pair=${encodeURIComponent(S.pair)}`);
       const u = S.user;
       const lv = currentLevel();
-      const dir = sig.direction === "buy" ? '<b class="up">BUY 🟢</b>' : '<b class="down">SELL 🔴</b>';
+      const dir = sig.direction === "buy" ? '<b class="up">BUY</b>' : '<b class="down">SELL</b>';
       $("#sheetBody").innerHTML = `
         <div class="card"><b>Сигнал по ${esc(sig.pair)}</b>
           <div class="kv"><span>RSI</span><b>${sig.rsi} · ${esc(sig.rsi_state)}</b></div>
@@ -926,10 +943,11 @@
     bind();
     if (window.LightweightCharts) {
       S.chart = new window.PriceChart($("#chart"), $("#rsiChart"));
+      S.chart.onNeedHistory = loadOlderCandles;
     } else {
       // graceful fallback: keep the app usable without the chart library
       $("#chart").innerHTML = '<div class="empty" style="height:100%">График недоступен: не загрузилась библиотека графиков</div>';
-      S.chart = { indicators: { ma50: true, ma200: true, rsi: false }, type: "candles", setData() {}, tick() {}, fit() {}, setPositions() {}, setType(t) { this.type = t; }, toggleIndicator(k) { this.indicators[k] = !this.indicators[k]; }, applyTheme() {}, _resize() {} };
+      S.chart = { indicators: { ma50: true, ma200: true, rsi: false }, type: "candles", setData() {}, clear() {}, prependHistory() {}, tick() {}, fit() {}, setPositions() {}, setType(t) { this.type = t; }, toggleIndicator(k) { this.indicators[k] = !this.indicators[k]; }, applyTheme() {}, _resize() {} };
     }
     renderIndChips();
     try {

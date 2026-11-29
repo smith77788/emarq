@@ -225,10 +225,12 @@ class OfflineFeed:
         j = int(hashlib.md5(f"{pair}{int(t)}".encode()).hexdigest()[:6], 16) / 0xFFFFFF - 0.5
         return base * math.exp(x + j * 0.0006)
 
-    def ohlcv(self, pair: str, timeframe: str, limit: int) -> list[list[float]]:
+    def ohlcv(self, pair: str, timeframe: str, limit: int, end_ts: float | None = None) -> list[list[float]]:
         step = TF_SECONDS.get(timeframe, 60)
         now = time.time()
-        start_bucket = int(now // step) - limit + 1
+        anchor = now if end_ts is None else min(end_ts, now)
+        last_bucket = int(anchor // step)
+        start_bucket = last_bucket - limit + 1
         rows = []
         for b in range(start_bucket, start_bucket + limit):
             t0 = b * step
@@ -314,29 +316,37 @@ class MarketData:
             raise ExchangeError(f"Нет котировки для {pair}")
         return float(t["last"])
 
-    async def ohlcv(self, pair: str, timeframe: str = "5m", limit: int = 250) -> list[list[float]]:
+    async def ohlcv(self, pair: str, timeframe: str = "5m", limit: int = 250,
+                    end_ts: float | None = None) -> list[list[float]]:
+        """Candle series for a pair. With ``end_ts`` (unix seconds) returns ``limit`` bars
+        ending at/just before that time — used to page older history on scroll-back."""
         if pair not in config.PAIRS:
             raise ExchangeError("Неизвестная пара")
-        key = (pair, timeframe, limit)
-        ttl = {"1m": 2.0, "5m": 5.0, "15m": 10.0}.get(timeframe, 60.0)
+        step = TF_SECONDS.get(timeframe, 60)
+        end_bucket = None if end_ts is None else int(end_ts // step)
+        key = (pair, timeframe, limit, end_bucket)
+        # live data for the latest window is short-lived; historical pages are stable.
+        ttl = 300.0 if end_bucket is not None else {"1m": 2.0, "5m": 5.0, "15m": 10.0}.get(timeframe, 60.0)
         cached = self._ohlcv_cache.get(key)
         if cached and time.time() - cached[0] < ttl:
             return cached[1]
         rows: list | None = None
         if self._should_try_live():
             try:
+                since = None if end_ts is None else int((end_ts - limit * step) * 1000)
                 rows = await asyncio.wait_for(
-                    self.public.fetch_ohlcv(to_swap(pair), timeframe, limit=limit), timeout=8)
+                    self.public.fetch_ohlcv(to_swap(pair), timeframe, since=since, limit=limit), timeout=8)
                 self._live_ok = True
             except Exception as exc:  # noqa: BLE001
                 self._fail(exc)
         if not rows:
-            rows = self._offline.ohlcv(pair, timeframe, limit)
+            rows = self._offline.ohlcv(pair, timeframe, limit, end_ts=end_ts)
         self._ohlcv_cache[key] = (time.time(), rows)
         return rows
 
-    async def frame(self, pair: str, timeframe: str = "5m", limit: int = 250) -> pd.DataFrame:
-        return add_indicators(ohlcv_to_df(await self.ohlcv(pair, timeframe, limit)))
+    async def frame(self, pair: str, timeframe: str = "5m", limit: int = 250,
+                    end_ts: float | None = None) -> pd.DataFrame:
+        return add_indicators(ohlcv_to_df(await self.ohlcv(pair, timeframe, limit, end_ts=end_ts)))
 
     async def analyze(self, pair: str) -> Signal:
         regime_df = await self.frame(pair, config.REGIME_TIMEFRAME, 250)

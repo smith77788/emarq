@@ -1,37 +1,58 @@
-/* BLACKBOX — Mini App styles. Mobile-first dark theme with OLED and light variants. */
+/* BLACKBOX — Mini App styles. Graphite palette per docs/DESIGN-SPEC.md (owner decision 29.11:
+   graphite like the reference, not brand-book black — black stays in bot cards, logo, OLED). */
 :root {
-  /* BLACKBOX palette, see docs/BRAND.md. --accent (signal orange) is the brand colour only;
-     --up / --red are reserved for profit / loss and never used as decoration. */
-  --bg: #0d0e10;
-  --bg2: #121316;
-  --card: #18191d;
-  --card2: #1f2126;
-  --line: #2b2e34;
-  --text: #eceef1;
-  --muted: #8d929b;
-  --accent: #ff7a1a;
-  --accent-soft: #ff9d57;
-  --accent-dim: rgba(255, 122, 26, .14);
-  --on-accent: #0d0e10;
-  --up: #2ee59d;
-  --up-soft: #9ff0cf;
-  --up-dim: rgba(46, 229, 157, .14);
-  --red: #ff4d6d;
-  --red-soft: #f27d92;
-  --red-dim: rgba(255, 77, 109, .14);
-  --gold: #f5c451;
-  --blue: #4c8dff;
-  --radius: 14px;
-  --nav-h: 68px;
+  /* surfaces: five brightness steps separate layers, borders do the dividing (not shadows) */
+  --bg: #242a3a;          /* screens, panels */
+  --bg2: #222838;         /* header, tab bar */
+  --card: #1f2535;        /* sunken: history rows, inputs, side menu, list tiles */
+  --card2: #2e344a;       /* raised: order fields, tool buttons, tab-bar buttons */
+  --surface: #262c3c;     /* onboarding / modal cards */
+  --line: #353b49;        /* border of sunken surfaces */
+  --border: #353b49;
+  --border-strong: #41485a;
+  --chip: #2c3240;
+  /* text & icons (text-2 is intentionally bluish — the "expensive" softness on graphite) */
+  --text: #ffffff;
+  --muted: #99a9ca;
+  --text-2: #99a9ca;
+  --text-3: #9ea5b7;
+  --icon: #636f89;
+  --icon-2: #9aaacb;
+  /* accent & semantics */
+  --accent: #ff8a3d;
+  --accent-soft: #ffa866;
+  --accent-dim: rgba(255, 138, 61, .08);
+  --accent-bd: rgba(255, 138, 61, .55);
+  --on-accent: #1a0e05;
+  --up: #8fd9b4;
+  --up-soft: #a0f2c2;
+  --up-dim: rgba(143, 217, 180, .12);
+  --red: #e8737c;
+  --red-soft: #ef8a8f;
+  --red-dim: rgba(232, 115, 124, .12);
+  --gold: #e7cd5e;
+  --blue: #6f8bd6;
+  --ma50: #e1cc71;
+  --ma200: #6f8bd6;
+  --chart-grid: rgba(255, 255, 255, .04);
+  --radius: 8px;
+  --nav-h: 66px;
   --safe-b: env(safe-area-inset-bottom, 0px);
-  --font: "Manrope", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font: "Onest", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, monospace;
 }
-:root[data-theme="oled"] { --bg: #000; --bg2: #050505; --card: #0e0f11; --card2: #151619; --line: #1f2125; }
+/* OLED keeps the same brightness increments on a near-black base */
+:root[data-theme="oled"] {
+  --bg: #111317; --bg2: #0d0f12; --card: #0d0f12; --card2: #1c2027; --surface: #15181d;
+  --line: #262a31; --border: #262a31; --border-strong: #30353e; --chip: #1a1e25;
+}
 :root[data-theme="light"] {
-  --bg: #f4f4f2; --bg2: #ebebe8; --card: #ffffff; --card2: #f2f2ef; --line: #dcdcd7;
-  --text: #121315; --muted: #5f636b; --accent: #c24a00; --accent-soft: #a33e00; --accent-dim: rgba(194, 74, 0, .10);
-  --on-accent: #ffffff; --up: #12b87a; --up-soft: #0d9c66; --up-dim: rgba(18, 184, 122, .12);
+  --bg: #eef1f6; --bg2: #e6eaf1; --card: #ffffff; --card2: #f3f5f9; --surface: #ffffff;
+  --line: #d9dde6; --border: #d9dde6; --border-strong: #c7ccd8; --chip: #e9edf3;
+  --text: #121826; --muted: #5b6475; --text-2: #5b6475; --text-3: #5b6475; --icon: #8a93a6; --icon-2: #5b6475;
+  --accent: #c25a10; --accent-soft: #a94e0c; --accent-dim: rgba(194, 90, 16, .09); --accent-bd: rgba(194, 90, 16, .5);
+  --on-accent: #ffffff; --up: #1aa06e; --up-soft: #2bb57f; --up-dim: rgba(26, 160, 110, .12);
+  --red: #d85566; --red-soft: #c64758; --red-dim: rgba(216, 85, 102, .12); --chart-grid: rgba(0, 0, 0, .05);
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -70,8 +91,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .logo, .hero-logo { width: 44px; height: 44px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); display: grid; place-items: center; flex: none; }
 /* logo mark: the recorder box. Signal-orange rounded square with two black reflective-tape stripes. */
 .logo i, .hero-logo i, .logo-mark { display: block; width: 20px; height: 20px; border-radius: 5px; background-color: var(--accent);
-  background-image: linear-gradient(180deg, transparent 30%, var(--on-accent) 30% 40%, transparent 40% 60%, var(--on-accent) 60% 70%, transparent 70%);
-  box-shadow: 0 0 12px rgba(255, 122, 26, .35); }
+  background-image: linear-gradient(180deg, transparent 30%, var(--on-accent) 30% 40%, transparent 40% 60%, var(--on-accent) 60% 70%, transparent 70%); }
 @media (max-width: 380px) { .top-actions .logo { display: none; } .account-balance { font-size: 17px; } }
 
 /* --------------------------------------------------------------- views */
@@ -93,12 +113,12 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .feed { margin-left: auto; font-size: 11px; padding: 3px 8px; border-radius: 8px; background: var(--red-dim); color: var(--red-soft); }
 .tools-row { display: flex; align-items: center; gap: 8px; margin: 12px 0 8px; }
 .tool { height: 40px; min-width: 44px; padding: 0 10px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); color: var(--muted); font-weight: 700; display: grid; place-items: center; }
-.tool.active { color: var(--accent); border-color: var(--accent); }
-.tool.ai { margin-left: auto; background: var(--accent-dim); color: var(--accent); border-color: transparent; }
+.tool.active { color: var(--accent); border-color: var(--accent-bd); }
+.tool.ai { margin-left: auto; background: var(--card2); color: var(--text-2); border-color: var(--border-strong); }
 .ind-chips { display: flex; gap: 4px; overflow: hidden; }
 .ind-chips span { font-size: 11px; padding: 3px 7px; border-radius: 8px; background: var(--card2); color: var(--muted); }
-.chart-wrap { position: relative; border-radius: var(--radius); overflow: hidden; background: var(--bg); border: 1px solid var(--line); }
-#chart { height: 40vh; min-height: 260px; }
+.chart-wrap { position: relative; margin: 10px -14px 0; overflow: hidden; background: var(--bg); }
+#chart { height: 46vh; min-height: 300px; }
 #rsiChart { height: 90px; border-top: 1px solid var(--line); }
 .chart-overlay { position: absolute; left: 10px; top: 10px; background: rgba(15, 20, 29, .85); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; font-size: 12px; z-index: 3; }
 .order-panel { margin-top: 12px; }
@@ -108,7 +128,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .hint { width: 16px; height: 16px; border-radius: 50%; background: var(--card2); font-style: normal; font-size: 10px; display: grid; place-items: center; }
 .seg { margin-left: auto; display: flex; border-radius: 6px; overflow: hidden; font-size: 11px; }
 .seg b { padding: 1px 6px; background: var(--card2); cursor: pointer; }
-.seg b.on { background: var(--accent); color: var(--on-accent); }
+.seg b.on { background: var(--border-strong); color: var(--text); }
 .field-input { display: flex; align-items: center; gap: 6px; font-size: 18px; font-weight: 600; }
 .field-input input, .field-input select { width: 100%; background: none; border: 0; outline: none; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .field-input select option { background: var(--card); }
@@ -116,11 +136,11 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .cur { color: var(--muted); }
 .order-meta { display: flex; justify-content: space-between; margin: 10px 2px; font-size: 14px; gap: 8px; flex-wrap: wrap; }
 .order-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.order-buttons button { height: 56px; border-radius: 12px; font-size: 20px; font-weight: 800; display: flex; align-items: center; justify-content: center; gap: 8px; transition: transform .1s, filter .1s; }
-.order-buttons button:active { transform: scale(.97); }
+.order-buttons button { height: 44px; border-radius: 6px; font-size: 18px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 8px; transition: transform .1s, filter .1s; }
+.order-buttons button:active { transform: scale(.98); }
 .order-buttons button[disabled] { filter: grayscale(.7) brightness(.7); }
-.buy { background: var(--up-soft); color: #0a2a1d; }
-.sell { background: var(--red-soft); color: #3a0a0b; }
+.buy { background: var(--up-soft); color: #0e3b24; }
+.sell { background: var(--red); color: #3b0f12; }
 :root[data-theme="light"] .buy { background: var(--up); color: #fff; }
 :root[data-theme="light"] .sell { background: var(--red); color: #fff; }
 
@@ -131,7 +151,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .ph-icon { width: 44px; height: 44px; border-radius: 12px; background: var(--accent-dim); color: var(--accent); display: grid; place-items: center; flex: none; }
 .seg-tabs { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; margin-bottom: 12px; }
 .seg-tabs button { padding: 13px 8px; color: var(--muted); font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 6px; }
-.seg-tabs button.on { background: linear-gradient(180deg, rgba(255, 122, 26, .22), rgba(255, 122, 26, .08)); color: var(--text); box-shadow: inset 0 0 0 1px var(--accent); border-radius: var(--radius); }
+.seg-tabs button.on { background: var(--card2); color: var(--text); box-shadow: inset 0 0 0 1px var(--border-strong); border-radius: var(--radius); }
 .pill { font-style: normal; background: var(--card2); border-radius: 10px; padding: 0 7px; font-size: 12px; }
 .list { display: flex; flex-direction: column; gap: 10px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
@@ -183,8 +203,8 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .copy-btn.on { background: var(--card2); color: var(--text); border: 1px solid var(--line); }
 
 /* support */
-.support-hero { position: relative; text-align: center; padding: 26px 10px 16px; overflow: hidden; border-radius: var(--radius); background: radial-gradient(circle at 50% 30%, rgba(255, 122, 26, .25), transparent 60%); }
-.support-hero .hero-logo { margin: 0 auto 10px; width: 80px; height: 80px; border-radius: 50%; background: var(--accent-dim); border: 0; }
+.support-hero { position: relative; text-align: center; padding: 26px 10px 16px; overflow: hidden; border-radius: var(--radius); background: var(--card); border: 1px solid var(--line); }
+.support-hero .hero-logo { margin: 0 auto 10px; width: 72px; height: 72px; border-radius: 50%; background: var(--card2); border: 1px solid var(--border-strong); }
 .support-hero .hero-logo i { width: 18px; height: 50px; border-radius: 10px; }
 .support-hero h2 { margin: 8px 0 6px; font-size: 26px; }
 .support-hero p { margin: 0; color: var(--muted); font-size: 13px; }
@@ -192,8 +212,9 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .online.off { color: var(--muted); background: var(--card2); }
 .quick-cats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 14px 0; }
 .quick-cats button { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; text-align: center; }
-.quick-cats i { font-style: normal; width: 54px; height: 54px; border-radius: 12px; border: 1px solid var(--accent); background: var(--accent-dim); display: grid; place-items: center; font-size: 22px; }
-.quick-cats button.on i { background: var(--accent); }
+.quick-cats i { font-style: normal; width: 54px; height: 54px; border-radius: 12px; border: 1px solid var(--border-strong); background: var(--card2); color: var(--icon-2); display: grid; place-items: center; }
+.quick-cats i svg { width: 24px; height: 24px; }
+.quick-cats button.on i { border-color: var(--accent-bd); color: var(--accent); }
 .chat { display: flex; flex-direction: column; gap: 8px; max-height: 40vh; overflow-y: auto; margin-bottom: 10px; }
 .msg { max-width: 82%; padding: 9px 12px; border-radius: 14px; font-size: 14px; line-height: 1.4; white-space: pre-wrap; word-wrap: break-word; }
 .msg small { display: block; color: var(--muted); font-size: 10.5px; margin-top: 4px; }
@@ -218,7 +239,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .tabbar button.center { position: relative; }
 .tabbar button.center::before { content: ""; position: absolute; top: -14px; width: 70px; height: 20px; border-radius: 12px 12px 0 0; background: var(--bg2); border: 1px solid var(--line); border-bottom: 0; }
 .tabbar button.center .logo-mark { position: relative; height: 24px; width: 24px; }
-.tabbar button.center span { color: var(--accent); }
+.tabbar button.center.on span { color: var(--accent); }
 
 /* sheets */
 .scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, .55); z-index: 50; backdrop-filter: blur(2px); }
@@ -237,13 +258,14 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .product small { display: block; font-size: 10px; color: var(--muted); }
 .product b { font-size: 17px; letter-spacing: .5px; }
 .product-list button { border-top: 1px solid var(--line); }
-.product-list button.on { background: linear-gradient(90deg, rgba(255, 122, 26, .18), transparent); }
+.product-list button.on { background: var(--accent-dim); box-shadow: inset 0 0 0 1px var(--accent-bd); }
 .radio { margin-left: auto; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--line); }
 .on > .radio { border: 6px solid var(--accent); }
 .menu-list { list-style: none; margin: 0; padding: 0; }
 .menu-list li { display: flex; align-items: center; gap: 16px; padding: 15px 10px; font-size: 16px; cursor: pointer; border-radius: 10px; }
 .menu-list li:active { background: var(--card); }
-.menu-list li.accent span { color: var(--accent); }
+.menu-list li svg { color: var(--icon-2); flex: none; }
+.menu-list li.accent svg { color: var(--accent); }
 
 /* controls */
 .btn { height: 48px; padding: 0 18px; border-radius: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
@@ -276,7 +298,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .pair-item.on { background: var(--accent-dim); border-radius: 10px; }
 .mascot { display: grid; grid-template-columns: 70px 1fr; gap: 12px; align-items: center; margin-bottom: 14px; }
 .mascot-face { width: 70px; height: 70px; border-radius: 50%; background: var(--accent-dim); display: grid; place-items: center; font-size: 34px; }
-.bubble { border: 1px solid var(--accent); border-radius: 14px; padding: 10px 12px; font-size: 13.5px; line-height: 1.45; background: rgba(255, 122, 26, .06); }
+.bubble { border: 1px solid var(--accent-bd); border-radius: 14px; padding: 10px 12px; font-size: 13.5px; line-height: 1.45; background: var(--accent-dim); }
 .bubble b.t { display: block; color: var(--accent); font-size: 11px; letter-spacing: 1.5px; margin-bottom: 4px; }
 .qr { background: #fff; border-radius: 14px; padding: 12px; width: 220px; margin: 14px auto; display: block; }
 .addr { font-family: var(--mono); font-size: 12.5px; word-break: break-all; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
@@ -313,169 +335,3 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .toast.good { border-color: var(--up); }
 .spinner { width: 22px; height: 22px; border: 3px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; margin: 20px auto; }
 @keyframes spin { to { transform: rotate(360deg); } }
-
-/* ============================================================================
-   DEPTH & POLISH LAYER — BLACKBOX. Adds atmosphere (glow, gradients, shadows,
-   gloss) over the flat base above. Brand accent stays orange; profit/loss stay
-   green/red. Everything here is theme-aware through the tokens in :root.
-   ========================================================================== */
-:root {
-  --shadow-1: 0 1px 2px rgba(0,0,0,.4);
-  --shadow-2: 0 8px 24px rgba(0,0,0,.45), 0 2px 6px rgba(0,0,0,.4);
-  --shadow-lift: 0 14px 40px rgba(0,0,0,.55), 0 4px 12px rgba(0,0,0,.45);
-  --glow-accent: 0 6px 22px rgba(255,122,26,.42);
-  --glow-up: 0 8px 26px rgba(46,229,157,.30);
-  --glow-red: 0 8px 26px rgba(255,77,109,.30);
-  --card-grad: linear-gradient(180deg, rgba(255,255,255,.045), rgba(255,255,255,.012) 32%, transparent);
-  --hair: inset 0 1px 0 rgba(255,255,255,.05);
-}
-:root[data-theme="light"] {
-  --shadow-2: 0 8px 24px rgba(20,30,50,.10), 0 2px 6px rgba(20,30,50,.08);
-  --shadow-lift: 0 14px 40px rgba(20,30,50,.14);
-  --card-grad: linear-gradient(180deg, rgba(0,0,0,.015), transparent 40%);
-  --hair: inset 0 1px 0 rgba(255,255,255,.8);
-}
-
-/* ambient background: a soft brand glow up top, deep vignette below */
-body { position: relative; background: var(--bg); }
-body::before {
-  content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
-  background:
-    radial-gradient(120% 60% at 50% -10%, rgba(255,122,26,.10), transparent 55%),
-    radial-gradient(90% 50% at 90% 8%, rgba(76,141,255,.06), transparent 60%),
-    radial-gradient(140% 90% at 50% 120%, rgba(0,0,0,.55), transparent 60%);
-}
-:root[data-theme="light"] body::before {
-  background:
-    radial-gradient(120% 60% at 50% -10%, rgba(194,74,0,.07), transparent 55%),
-    radial-gradient(140% 90% at 50% 120%, rgba(20,30,50,.05), transparent 60%);
-}
-#app { position: relative; z-index: 1; }
-
-/* ---------- header: glassy, lifted ---------- */
-.topbar {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--bg2) 92%, #000), color-mix(in srgb, var(--bg2) 80%, transparent));
-  backdrop-filter: saturate(1.3) blur(12px); -webkit-backdrop-filter: saturate(1.3) blur(12px);
-  border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
-  box-shadow: 0 6px 20px rgba(0,0,0,.28);
-}
-.icon-btn { background: linear-gradient(180deg, var(--card2), var(--card)); box-shadow: var(--hair), var(--shadow-1); transition: transform .12s, box-shadow .12s; }
-.icon-btn:active { transform: translateY(1px); }
-.icon-btn.accent { background: linear-gradient(180deg, var(--accent-soft), var(--accent)); box-shadow: var(--glow-accent), inset 0 1px 0 rgba(255,255,255,.35); }
-.account-balance { letter-spacing: -.3px; text-shadow: 0 1px 10px rgba(0,0,0,.3); }
-.badge { box-shadow: var(--shadow-1); }
-.logo { background: linear-gradient(180deg, var(--card2), var(--card)); box-shadow: var(--hair), var(--shadow-1); }
-.logo i { box-shadow: 0 0 16px rgba(255,122,26,.55), 0 2px 6px rgba(0,0,0,.4); }
-
-/* ---------- trade terminal ---------- */
-.coin { box-shadow: 0 4px 14px rgba(247,147,26,.4), inset 0 1px 0 rgba(255,255,255,.3); }
-.pair-name b { letter-spacing: -.2px; }
-.square-btn, .tool { background: linear-gradient(180deg, var(--card2), var(--card)); box-shadow: var(--hair), var(--shadow-1); transition: transform .12s, border-color .12s, color .12s; }
-.square-btn:active, .tool:active { transform: translateY(1px); }
-.tool.active { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 60%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb,var(--accent) 40%,transparent), 0 4px 16px rgba(255,122,26,.22); }
-.tool.ai { background: linear-gradient(180deg, color-mix(in srgb,var(--accent) 26%, var(--card)), var(--accent-dim)); color: var(--accent); font-weight: 800; letter-spacing: .5px; box-shadow: 0 0 0 1px color-mix(in srgb,var(--accent) 35%,transparent), 0 4px 16px rgba(255,122,26,.25); }
-
-.chart-wrap {
-  background:
-    radial-gradient(120% 80% at 50% 0%, rgba(255,122,26,.05), transparent 60%),
-    linear-gradient(180deg, color-mix(in srgb, var(--card) 70%, var(--bg)), var(--bg));
-  box-shadow: var(--shadow-2), var(--hair);
-  border-color: color-mix(in srgb, var(--line) 80%, transparent);
-}
-
-.order-panel {
-  background: var(--card-grad), linear-gradient(180deg, var(--card), color-mix(in srgb, var(--card) 70%, var(--bg)));
-  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
-  border-radius: 18px; padding: 14px; box-shadow: var(--shadow-2), var(--hair);
-}
-.field { background: linear-gradient(180deg, var(--card2), var(--card)); box-shadow: var(--hair); border-color: color-mix(in srgb, var(--line) 80%, transparent); }
-.seg b.on { box-shadow: var(--glow-accent); }
-.order-meta b.up { text-shadow: 0 0 18px rgba(46,229,157,.4); }
-
-/* glossy, glowing BUY / SELL */
-.order-buttons button { position: relative; overflow: hidden; border-radius: 16px; letter-spacing: .3px; box-shadow: inset 0 1px 0 rgba(255,255,255,.28), var(--shadow-2); }
-.order-buttons button::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(255,255,255,.22), transparent 42%); pointer-events: none; }
-.buy  { background: linear-gradient(180deg, #4ff0b4, #16c483); color: #052217; box-shadow: var(--glow-up), inset 0 1px 0 rgba(255,255,255,.4); }
-.sell { background: linear-gradient(180deg, #ff6d86, #f5375d); color: #2a0510; box-shadow: var(--glow-red), inset 0 1px 0 rgba(255,255,255,.35); }
-.order-buttons button svg { stroke-width: 2.4; }
-
-/* ---------- cards & lists ---------- */
-.card, .stats-strip div, .faq details, .product, .addr {
-  background: var(--card-grad), var(--card);
-  box-shadow: var(--shadow-2), var(--hair);
-  border-color: color-mix(in srgb, var(--line) 80%, transparent);
-}
-.card { border-radius: 16px; }
-.stats-strip div { border-radius: 14px; }
-.stats-strip b { letter-spacing: -.2px; }
-.ph-icon { background: linear-gradient(180deg, color-mix(in srgb,var(--accent) 22%, var(--card)), var(--accent-dim)); color: var(--accent); box-shadow: inset 0 0 0 1px color-mix(in srgb,var(--accent) 30%,transparent), 0 6px 18px rgba(255,122,26,.18); }
-.panel-head h2 { letter-spacing: -.4px; }
-.seg-tabs { background: var(--card); box-shadow: var(--hair); }
-.seg-tabs button.on { box-shadow: inset 0 0 0 1px var(--accent), 0 4px 16px rgba(255,122,26,.18); }
-
-/* trade / history card: depth + coloured result */
-.trade-card { position: relative; overflow: hidden; }
-.trade-card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--accent); opacity: .0; }
-.pct.up { color: var(--up); box-shadow: inset 0 0 0 1px color-mix(in srgb,var(--up) 35%,transparent); }
-.pct.down { color: var(--red); box-shadow: inset 0 0 0 1px color-mix(in srgb,var(--red) 35%,transparent); }
-
-/* copytrading avatars glow */
-.avatar { box-shadow: 0 6px 18px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.25); }
-.copy-btn { box-shadow: var(--glow-accent), inset 0 1px 0 rgba(255,255,255,.3); }
-.rank.r1 { box-shadow: 0 0 16px rgba(245,196,81,.3); }
-
-/* ---------- support hero: floating orb in a glowing well ---------- */
-.support-hero {
-  display: flex; flex-direction: column; align-items: center;
-  padding: 26px 14px 22px;
-  background:
-    radial-gradient(60% 46% at 50% 24%, rgba(255,122,26,.20), transparent 64%),
-    linear-gradient(180deg, color-mix(in srgb,var(--card) 60%, var(--bg)), transparent);
-  border: 1px solid color-mix(in srgb,var(--line) 70%, transparent);
-  box-shadow: var(--shadow-2);
-}
-/* the glowing well sits behind the logo; rings fan out below it */
-.support-hero .glow {
-  position: absolute; left: 50%; top: 92px; transform: translate(-50%,-50%);
-  width: 118px; height: 118px; border-radius: 50%; z-index: 1;
-  background: radial-gradient(circle at 50% 38%, var(--accent-soft), var(--accent) 44%, transparent 72%);
-  box-shadow: 0 0 55px 8px rgba(255,122,26,.42); filter: blur(.3px);
-  animation: hover-orb 3.6s ease-in-out infinite;
-}
-.support-hero .glow::before, .support-hero .glow::after {
-  content: ""; position: absolute; left: 50%; transform: translateX(-50%);
-  border-radius: 50%; border: 1px solid color-mix(in srgb,var(--accent) 40%, transparent);
-}
-.support-hero .glow::before { width: 170px; height: 40px; bottom: -30px; }
-.support-hero .glow::after  { width: 250px; height: 58px; bottom: -44px; opacity: .45; }
-@keyframes hover-orb { 0%,100% { transform: translate(-50%,-54%);} 50% { transform: translate(-50%,-46%);} }
-.support-hero .hero-logo { position: relative; z-index: 2; margin-bottom: 64px; background: rgba(0,0,0,.28); backdrop-filter: blur(2px); box-shadow: inset 0 0 0 1px color-mix(in srgb,var(--accent) 45%,transparent); }
-.support-hero .online { position: relative; z-index: 2; }
-.support-hero h2 { position: relative; z-index: 2; margin-top: 10px; letter-spacing: -.5px; }
-.support-hero p { position: relative; z-index: 2; }
-.quick-cats i { background: linear-gradient(180deg, color-mix(in srgb,var(--accent) 16%, var(--card)), var(--card)); box-shadow: var(--hair), 0 4px 14px rgba(255,122,26,.12); }
-.quick-cats button.on i { background: linear-gradient(180deg, var(--accent-soft), var(--accent)); color: var(--on-accent); box-shadow: var(--glow-accent); }
-.online { box-shadow: inset 0 0 0 1px color-mix(in srgb,var(--accent) 35%,transparent); }
-
-/* ---------- tab bar: elevated, glowing active ---------- */
-.tabbar {
-  background: linear-gradient(180deg, color-mix(in srgb,var(--bg2) 85%, transparent), var(--bg2));
-  backdrop-filter: saturate(1.3) blur(14px); -webkit-backdrop-filter: saturate(1.3) blur(14px);
-  border-top: 1px solid color-mix(in srgb,var(--line) 70%, transparent);
-  box-shadow: 0 -8px 24px rgba(0,0,0,.3);
-}
-.tabbar button.on svg { filter: drop-shadow(0 0 8px rgba(255,122,26,.5)); }
-.tabbar button.center .logo-mark { box-shadow: 0 0 18px rgba(255,122,26,.6), 0 2px 8px rgba(0,0,0,.5); }
-
-/* ---------- sheets, buttons, toggles ---------- */
-.sheet.bottom, .sheet.left { box-shadow: var(--shadow-lift); background: linear-gradient(180deg, color-mix(in srgb,var(--bg2) 96%, #000), var(--bg2)); }
-.btn.accent { background: linear-gradient(180deg, var(--accent-soft), var(--accent)); color: var(--on-accent); box-shadow: var(--glow-accent), inset 0 1px 0 rgba(255,255,255,.3); transition: transform .12s, filter .12s; }
-.btn.accent:active { transform: translateY(1px); filter: brightness(1.05); }
-.btn.ghost { background: linear-gradient(180deg, var(--card2), var(--card)); box-shadow: var(--hair), var(--shadow-1); }
-.opt.on { box-shadow: inset 0 0 0 1px var(--accent), 0 4px 14px rgba(255,122,26,.18); }
-.switch-row input:checked + .switch { box-shadow: 0 0 0 1px color-mix(in srgb,var(--accent) 40%,transparent), 0 2px 10px rgba(255,122,26,.25); }
-.switch-row input:checked + .switch::after { box-shadow: var(--glow-accent); }
-.level-card { background: var(--card-grad), var(--card); box-shadow: var(--shadow-1); }
-.level-card.on { box-shadow: inset 0 0 0 1px var(--accent), 0 6px 20px rgba(255,122,26,.16); }
-.toast { box-shadow: var(--shadow-lift); backdrop-filter: blur(8px); }
-.bubble { box-shadow: inset 0 0 0 1px color-mix(in srgb,var(--accent) 25%,transparent), 0 6px 18px rgba(255,122,26,.1); }
