@@ -240,6 +240,12 @@ class EnrollIn(BaseModel):
     enabled: bool
 
 
+class EventPrefsIn(BaseModel):
+    enabled: bool | None = None
+    action: str | None = Field(default=None, max_length=16)
+    min_impact: str | None = Field(default=None, max_length=8)
+
+
 # ------------------------------------------------------------------- helpers
 def level_dict(lv: config.Level) -> dict:
     return {"id": lv.id, "code": lv.code, "name": lv.name, "emoji": lv.emoji, "risk_pct": lv.risk_pct,
@@ -853,6 +859,48 @@ async def shadow_lesson_next(user: dict = Depends(current_user)):
     conn = integration._feature_conn()
     try:
         return shadow.api_lesson_next(conn, user["id"])
+    finally:
+        conn.close()
+
+
+@app.get("/api/events/upcoming")
+async def events_upcoming(pair: str | None = Query(None, max_length=20), user: dict = Depends(current_user)):
+    from features.news_autostop import service as news
+    conn = integration._feature_conn()
+    try:
+        return news.api_upcoming(conn, pair)
+    finally:
+        conn.close()
+
+
+@app.get("/api/events/prefs")
+async def events_prefs_get(user: dict = Depends(current_user)):
+    from features.news_autostop import service as news
+    conn = integration._feature_conn()
+    try:
+        return news.api_get_prefs(conn, user["id"])
+    finally:
+        conn.close()
+
+
+@app.put("/api/events/prefs")
+async def events_prefs_put(body: EventPrefsIn, user: dict = Depends(current_user)):
+    from features.news_autostop import service as news
+    conn = integration._feature_conn()
+    try:
+        return news.api_put_prefs(conn, user["id"], body.model_dump(exclude_none=True))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@app.get("/api/autostop/status")
+async def autostop_status(pair: str = Query("BTC/USDT", max_length=20), user: dict = Depends(current_user)):
+    from features.news_autostop import service as news
+    conn = integration._feature_conn()
+    try:
+        return news.guard_decision(conn, user["id"], pair).to_dict()
     finally:
         conn.close()
 
