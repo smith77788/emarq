@@ -142,12 +142,13 @@ def next_step_btn(step: ui.NextStep) -> InlineKeyboardButton:
 
 def main_menu(mode: str, step: ui.NextStep | None = None) -> InlineKeyboardMarkup:
     # The personal next step goes first unless it is the autotrade launch, which is always there.
+    # One coloured button per keyboard (DESIGN-SPEC §6): the lead action only.
     lead = [next_step_btn(step)] if step and step.callback != "auto:start" else []
     return _rows(
         lead,
-        [btn(f"Запустить автотрейд · {mode_suffix(mode)}", "rocket", PRIMARY if lead else SUCCESS,
+        [btn(f"Запустить автотрейд · {mode_suffix(mode)}", "rocket", None if lead else SUCCESS,
              callback_data="auto:start")],
-        [_webapp_btn("Пополнить", "wallet", "deposit", icon="card", style=PRIMARY),
+        [_webapp_btn("Пополнить", "wallet", "deposit", icon="card"),
          btn("Мой аккаунт", "user", callback_data="account")],
         [btn(config.UNIT_TITLE, "coin", callback_data="mints"),
          btn("Уровни", "trophy", callback_data="levels")],
@@ -173,8 +174,11 @@ def stop_kb() -> InlineKeyboardMarkup:
 def after_session(mode: str, next_level: bool) -> InlineKeyboardMarkup:
     first = (btn("Следующий уровень", "next", SUCCESS, callback_data="auto:next") if next_level
              else btn(f"Запустить ещё · {mode_suffix(mode)}", "rocket", SUCCESS, callback_data="auto:start"))
+    connect = ([_webapp_btn("Подключить Bybit", "wallet", "deposit", icon="wallet", style=PRIMARY)]
+               if mode == config.MODE_DEMO else [])
     return _rows(
         [first],
+        connect,
         [_webapp_btn("Открыть платформу", "trade", icon="platform", style=PRIMARY),
          btn("FAQ", "faq", callback_data="faq")],
         [_back()],

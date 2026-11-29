@@ -150,6 +150,13 @@ webapp/
 - `services.autotrader.trade_closed_listeners` — `async (trade)`; в сделке есть `pnl`, `risk_usd`, `r_multiple`;
 - `bot.handlers.signal_card_extras` — `(signal, plan_info) -> str` (HTML) в карточку сигнала.
 
+## Инженерная система (для разработчиков и Claude Code)
+
+- `CLAUDE.md` — короткая инженерная конституция; профильные агенты в `.claude/agents/`, навыки в `.claude/skills/`.
+- Карта и правила слоёв: `docs/ARCHITECTURE.md`; задачи: `docs/BACKLOG.md`; состояние между сессиями: `docs/ENGINEERING_STATE.md`.
+- Проверки: `python tools/release_gate.py` (guard, ruff, финансовые инварианты, все тесты). Git-хуки включаются один раз:
+  `git config core.hooksPath .githooks`.
+
 ## Безопасность
 
 - Некастодиально: у бота нет кошельков, вывод только на Bybit.

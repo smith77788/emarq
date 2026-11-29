@@ -27,6 +27,7 @@ import config
 from database import db
 from services import market_data as md
 from services.market_data import ExchangeError, Signal, market
+from services.tasks import spawn
 
 log = logging.getLogger(__name__)
 
@@ -143,7 +144,8 @@ async def _check_tier_bonus(user_id: int, balance: float) -> None:
     if reached > int(user["tier_claimed"]):
         total = sum(lv.tier_bonus for lv in config.LEVELS[int(user["tier_claimed"]):reached])
         first = int(user["tier_claimed"]) == 0
-        await db.update_user(user_id, tier_claimed=reached)
+        if not await db.claim_tier(user_id, int(user["tier_claimed"]), reached):
+            return  # a concurrent balance refresh already paid this tier (audit P1-4)
         await db.add_mints(user_id, total, f"tier:{reached}")
         if first and config.FIRST_DEPOSIT_BONUS > 0:
             await db.add_mints(user_id, config.FIRST_DEPOSIT_BONUS, "first_deposit")
@@ -156,8 +158,7 @@ async def _check_tier_bonus(user_id: int, balance: float) -> None:
                     log.exception("first deposit hook failed")
         lv = config.get_level(reached)
         await db.add_notification(user_id, f"🏆 Достигнут уровень {lv.tier_emoji} {lv.tier}: +{config.units(total)}", "bonus")
-        if user.get("ref_by") and not user["ref_funded_paid"]:
-            await db.update_user(user_id, ref_funded_paid=1)
+        if user.get("ref_by") and not user["ref_funded_paid"] and await db.claim_referral_funded(user_id):
             await db.add_mints(user["ref_by"], config.REFERRAL_FUNDED_BONUS, f"referral_funded:{user_id}")
             await db.add_notification(user["ref_by"], f"🎁 Ваш друг подключил реальный счёт: "
                                                       f"+{config.units(config.REFERRAL_FUNDED_BONUS)}", "bonus")
@@ -179,9 +180,9 @@ async def progress_line(user: dict) -> str:
     total = len(config.LEVELS)
     passed = int(user["demo_progress"]) if mode == config.MODE_DEMO else await unlocked_levels(user, mode)
     passed = max(0, min(total, passed))
-    track = "●" * passed + "○" * (total - passed)
+    track = "✓" * passed + "○" * (total - passed)
     bal = await get_balance(user, mode)
-    return f"Уровни {track}  {passed}/{total}   ·   ${bal:,.2f} · {config.MODE_LABELS[mode]}"
+    return f"Прогресс: {track} · ${bal:,.2f} · {config.MODE_LABELS[mode]}"
 
 
 # ---------------------------------------------------------------- position sizing
@@ -291,7 +292,7 @@ async def update_equity(user_id: int, mode: str) -> None:
                                            f"{config.MODE_LABELS[mode]}. Торговля остановлена. Проверьте стратегию "
                                            "и сбросьте блокировку в настройках, если готовы продолжить.", "warning")
         if on_risk_alert:
-            asyncio.create_task(_safe(on_risk_alert(user_id, mode, dd)))
+            spawn(_safe(on_risk_alert(user_id, mode, dd)))
     if updates:
         await db.update_settings(user_id, **updates)
 
@@ -447,10 +448,10 @@ async def open_trade(user_id: int, *, pair: str, side: str, level_id: int, expir
         _trade_events[trade_id] = asyncio.Event()
         trade = await db.get_trade(trade_id)
         if on_trade_opened and trade:
-            asyncio.create_task(_safe(on_trade_opened(trade)))
+            spawn(_safe(on_trade_opened(trade)))
         # copytrading: mirror manual/auto trades of public profiles to their followers
         if source != "copy" and user["public_profile"]:
-            asyncio.create_task(_safe(mirror_to_followers(user_id, pair, side, level.id, signal)))
+            spawn(_safe(mirror_to_followers(user_id, pair, side, level.id, signal)))
         return trade  # type: ignore[return-value]
 
 
@@ -489,14 +490,14 @@ async def finalize_trade(trade: dict, exit_price: float, reason: str, pnl: float
     if ev:
         ev.set()
     if closed and on_trade_closed and trade["user_id"] > 0:
-        asyncio.create_task(_safe(on_trade_closed(closed)))
+        spawn(_safe(on_trade_closed(closed)))
     if closed:
         risk = float(closed.get("risk_usd") or 0)
         closed["r_multiple"] = round(float(closed["pnl"] or 0) / risk, 3) if risk > 0 else None
         for listener in trade_closed_listeners:
-            asyncio.create_task(_safe(listener(closed)))
+            spawn(_safe(listener(closed)))
     if on_balance_changed and trade["user_id"] > 0:
-        asyncio.create_task(_safe(on_balance_changed(trade["user_id"])))
+        spawn(_safe(on_balance_changed(trade["user_id"])))
     return closed
 
 
@@ -535,6 +536,7 @@ async def wait_trade(trade_id: int, timeout: float) -> dict | None:
 
 
 # --------------------------------------------------------------- position monitor
+UNMANAGED_ALERT_INTERVAL_S = 600
 class PositionMonitor:
     """Closes DEMO positions on TP/SL/expiry and reconciles real positions with Bybit."""
 
@@ -542,6 +544,7 @@ class PositionMonitor:
         self._task: asyncio.Task | None = None
         self._last_real_check = 0.0
         self._last_reconcile = 0.0
+        self._unmanaged_alerted: dict[int, float] = {}
 
     def start(self) -> None:
         if not self._task:
@@ -600,7 +603,10 @@ class PositionMonitor:
         real = [t for t in trades if t["mode"] != config.MODE_DEMO]
         if real and now - self._last_real_check >= 3:
             self._last_real_check = now
-            await asyncio.gather(*(self._check_real(t, now) for t in real), return_exceptions=True)
+            results = await asyncio.gather(*(self._check_real(t, now) for t in real), return_exceptions=True)
+            for t, res in zip(real, results):
+                if isinstance(res, BaseException) and not isinstance(res, asyncio.CancelledError):
+                    log.error("real position check %s raised", t["id"], exc_info=res)
 
     async def _manage_winner(self, t: dict, last: float) -> None:
         """Breakeven at +1R; optional pyramiding (DEMO) once the stop is at breakeven."""
@@ -649,9 +655,15 @@ class PositionMonitor:
             return  # never move stops or close a real position on a synthetic price
         if t["id"] not in _trade_events:
             _trade_events[t["id"]] = asyncio.Event()
-        keys = await keys_for(t["user_id"], t["mode"])
+        try:
+            keys = await keys_for(t["user_id"], t["mode"])
+        except Exception as exc:  # noqa: BLE001 — e.g. ENCRYPTION_KEY changed: keys can't be decrypted
+            await self._alert_unmanaged(t, f"не удаётся прочитать API-ключи ({exc})")
+            return
         if not keys:
-            await finalize_trade(t, t["entry"], "error", pnl=0.0)
+            # Never invent a close (exit=entry, pnl=0) for a position that may still be open on
+            # Bybit: that is a fabricated result and leaves the real position unmanaged.
+            await self._alert_unmanaged(t, "API-ключи этого счёта удалены")
             return
         try:
             last = await market.price(t["pair"])
@@ -670,6 +682,20 @@ class PositionMonitor:
                 await finalize_trade(t, price, "expiry")
         except ExchangeError as exc:
             log.warning("real position check %s failed: %s", t["id"], exc)
+        except Exception as exc:  # noqa: BLE001 — anything else silently stopped managing the position
+            log.exception("real position check %s crashed", t["id"])
+            await self._alert_unmanaged(t, f"сбой проверки позиции ({type(exc).__name__}: {exc})")
+        else:
+            self._unmanaged_alerted.pop(t["id"], None)
+
+    async def _alert_unmanaged(self, t: dict, why: str) -> None:
+        """Alert admins that a real position is not being managed; at most once per interval per trade."""
+        now = time.time()
+        if now - self._unmanaged_alerted.get(t["id"], 0.0) < UNMANAGED_ALERT_INTERVAL_S:
+            return
+        self._unmanaged_alerted[t["id"]] = now
+        await _alert(f"Позиция {t['id']} ({t['pair']} {t['mode']}, user {t['user_id']}) НЕ обслуживается: "
+                     f"{why}. Проверьте позицию на Bybit вручную.")
 
 
 async def reconcile_pending() -> None:
@@ -1011,9 +1037,13 @@ def _cycle_steps(signal: Signal, t: dict, elapsed: float) -> list[str]:
 # ---------------------------------------------------------------- copytrading
 async def mirror_to_followers(leader_id: int, pair: str, side: str, level_id: int,
                               signal: Signal | None) -> None:
+    leader = await db.get_user(leader_id)
+    demo_only = bool(leader and int(leader.get("is_system") or 0) == 2)  # demo trader: copy on DEMO only
     for follower_id in await db.followers_of(leader_id):
         follower = await db.get_user(follower_id)
         if not follower:
+            continue
+        if demo_only and follower["mode"] != config.MODE_DEMO:
             continue
         if not await db.spend_mint(follower_id, config.MINTS_PER_CYCLE, f"copy:{leader_id}"):
             await db.add_notification(follower_id, "⏸ Копитрейдинг на паузе: закончились Orbis", "warning")
@@ -1058,6 +1088,9 @@ class CopyWorker:
             await asyncio.sleep(config.COPY_SCAN_INTERVAL)
 
     async def tick(self) -> None:
+        if config.DEMO_TRADERS:
+            from services import sample_traders
+            await sample_traders.live_tick(config.COPY_SCAN_INTERVAL)
         _, signals = await market.scan()
         if not signals:
             return
@@ -1097,10 +1130,14 @@ async def try_spin(user_id: int) -> dict:
     user = await db.get_user(user_id)
     if not user:
         raise TradeError("Пользователь не найден")
-    wait = user["last_wheel_at"] + config.WHEEL_COOLDOWN_HOURS * 3600 - time.time()
+    cooldown = config.WHEEL_COOLDOWN_HOURS * 3600
+    wait = user["last_wheel_at"] + cooldown - time.time()
     if wait > 0:
         return {"ok": False, "wait": int(wait)}
+    # check-then-write was racy: N parallel taps paid N prizes (audit P1-4)
+    if not await db.claim_wheel(user_id, cooldown):
+        fresh = await db.get_user(user_id) or user
+        return {"ok": False, "wait": max(1, int(fresh["last_wheel_at"] + cooldown - time.time()))}
     idx, prize = spin_wheel()
-    await db.update_user(user_id, last_wheel_at=time.time())
     total = await db.add_mints(user_id, prize, "wheel")
     return {"ok": True, "sector": idx, "prize": prize, "mints": total, "sectors": config.WHEEL_SECTORS}

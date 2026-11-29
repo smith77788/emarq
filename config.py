@@ -76,6 +76,7 @@ DEV_MODE = _env_bool("DEV_MODE", False)
 # When Bybit public API is unreachable, DEMO falls back to a synthetic price feed.
 ALLOW_OFFLINE_FEED = _env_bool("ALLOW_OFFLINE_FEED", True)
 LOG_LEVEL = _env("LOG_LEVEL", "INFO")
+LOG_FORMAT = _env("LOG_FORMAT", "text").lower()  # "json" for structured Railway logs
 # Telegram initData lifetime. A leaked initData is a bearer token for the whole account, so keep
 # it short; money/risk actions (keys, MAINNET, kill reset, transfers) need a fresher one.
 INIT_DATA_MAX_AGE = _env_int("INIT_DATA_MAX_AGE", 4 * 3600)
@@ -239,3 +240,6 @@ DEPOSIT_NETWORKS = {
 # ---------------------------------------------------------------- copytrading
 COPY_SCAN_INTERVAL = _env_int("COPY_SCAN_INTERVAL", 300)  # seconds between system-strategy scans
 COPY_EXPIRATION = "1h"
+# Demo traders on the copytrading board (badge «Демо», history simulated on real quotes,
+# copying allowed on DEMO only) — see services/sample_traders.py
+DEMO_TRADERS = _env_bool("DEMO_TRADERS", True)
