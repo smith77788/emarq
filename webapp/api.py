@@ -75,7 +75,9 @@ async def current_user(x_telegram_init_data: str = Header(default=""),
             raise HTTPException(401, "Нет пользователя")
         user, _ = await db.create_user(uid, tg.get("username"), tg.get("first_name"))
         return user
-    if config.DEV_MODE and x_dev_uid.isdigit():
+    # DEV_MODE lets a raw X-Dev-Uid header impersonate any user — only ever allowed on a
+    # local build with no bot token configured, never on a real (production) deployment.
+    if config.DEV_MODE and not config.BOT_TOKEN and x_dev_uid.isdigit():
         user, _ = await db.create_user(int(x_dev_uid), "dev", "Developer")
         return user
     raise HTTPException(401, "Откройте приложение из Telegram")
