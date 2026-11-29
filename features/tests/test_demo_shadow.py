@@ -85,7 +85,7 @@ def test_summary_splits_and_match_rate():
     html = s.to_telegram_html()
     assert "виртуальная торговля" in html.lower()
     assert find_forbidden_claims(html) == []
-    assert "Упущено (в т.ч. убытки)" in html
+    assert "упущено (в т.ч. убытки)" in html.lower()   # метка-капслок панели
 
 
 def test_summary_without_answers():

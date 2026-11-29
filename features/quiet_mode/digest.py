@@ -12,6 +12,8 @@ from dataclasses import asdict, dataclass, field
 from datetime import date
 from typing import Sequence
 
+from features import presentation as p
+from features.presentation import NEUTRAL, Brand
 from features.trade_explainer import find_forbidden_claims
 
 MIN_DAYS_FOR_BAND = 20   # меньше дней истории — не сравниваем с «обычными колебаниями»
@@ -97,22 +99,30 @@ class Digest:
         d = asdict(self)
         return d
 
-    def to_telegram_html(self) -> str:
+    def to_telegram_html(self, brand: Brand = NEUTRAL) -> str:
         e = html.escape
-        c = e(self.currency)
-        lines = [f"<b>{e(self.title)}</b>", ""]
-        lines.append(f"Баланс: {self.balance_end:,.2f} {c} ({_pct(self.day_change)} за день)".replace(",", " "))
+        cur = self.currency
+        lines = [p.label(self.title), ""]
+        lines.append(f"Баланс: <b>{p.money(self.balance_end, cur, signed=False)}</b>")
+        chg = f"{p.indicator(self.day_change)} {p.pct(self.day_change)}".strip()
+        lines.append(f"За день: {chg}")
         lines.append(f"Сделок закрыто: {self.trades_count}")
         if self.best is not None and self.trades_count > 1:
-            lines.append(f"Лучшая: {e(self.best.pair)} {_money(self.best.pnl)} {c}")
-            lines.append(f"Худшая: {e(self.worst.pair)} {_money(self.worst.pnl)} {c}")
+            lines.append(f"{p.indicator(self.best.pnl)} Лучшая: {e(self.best.pair)} "
+                         f"{p.money(self.best.pnl, cur)}".strip())
+            lines.append(f"{p.indicator(self.worst.pnl)} Худшая: {e(self.worst.pair)} "
+                         f"{p.money(self.worst.pnl, cur)}".strip())
         elif self.best is not None:
-            lines.append(f"Сделка: {e(self.best.pair)} {_money(self.best.pnl)} {c}")
+            lines.append(f"{p.indicator(self.best.pnl)} Сделка: {e(self.best.pair)} "
+                         f"{p.money(self.best.pnl, cur)}".strip())
         if self.risk_line:
-            lines.append(e(self.risk_line))
+            lines.append(f"{p.WARN} {e(self.risk_line)}")
         if self.queued_count:
             lines.append(f"Уведомлений за день: {self.queued_count}, подробности в приложении.")
         lines += ["", e(self.summary)]
+        foot = brand.footer_html()
+        if foot:
+            lines += ["", foot]
         return "\n".join(lines)
 
 
