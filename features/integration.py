@@ -1,0 +1,182 @@
+"""Адаптеры, подключающие пакет features/ к базовой платформе BLACKBOX.
+
+Регистрируются один раз при старте (вызвать register_all() из run.py). Все
+адаптеры терпимы к отсутствию данных и никогда не роняют торговую сессию:
+guard при ошибке разрешает сделку (fail-open), карточный extra возвращает "".
+
+Соответствие точек подключения — docs/INTEGRATION.md.
+"""
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timezone
+
+log = logging.getLogger("features.integration")
+
+_MACD_BULL = ("bull",)  # "bullish cross" / "bullish turn"
+
+
+def _is_bull(state: str) -> bool:
+    return "bull" in (state or "").lower()
+
+
+# ---------------------------------------------------------------- #2 / #7 guard
+async def pre_order_guard(state: dict, order: dict) -> dict:
+    """pre_order_hook: объединяет risk-of-ruin (#2) и news-autostop (#7)."""
+    try:
+        from features.risk_of_ruin import AccountState, OrderRisk, Decision, evaluate
+        import database.db as db
+
+        balance = float(state.get("balance") or 0)
+        peak = float(state.get("peak") or balance)
+        daily_pnl = float(state.get("daily_pnl") or 0)
+        day_start = balance - daily_pnl
+
+        history = await db.trade_history(state["user_id"], state.get("mode"), limit=200)
+        r_multiples, streak, last_loss = [], 0, None
+        counting = True
+        for t in history:  # newest first
+            risk = float(t.get("risk_usd") or 0)
+            pnl = float(t.get("pnl") or 0)
+            if risk > 0:
+                r_multiples.append(pnl / risk)
+            if counting and pnl <= 0:
+                streak += 1
+                if last_loss is None and t.get("closed_at"):
+                    try:
+                        last_loss = datetime.fromtimestamp(float(t["closed_at"]), tz=timezone.utc)
+                    except (TypeError, ValueError, OSError):
+                        last_loss = None
+            elif counting:
+                counting = False
+        r_multiples.reverse()  # oldest -> newest
+
+        sl = float(order.get("sl") or 0)
+        entry = float(order.get("entry") or 0)
+        tp = float(order.get("tp") or 0)
+        sl_dist = abs(entry - sl)
+        reward_risk = (abs(tp - entry) / sl_dist) if sl_dist > 0 else 1.5
+        risk_per_trade = (float(order.get("risk_usd") or 0) / balance) if balance > 0 else 0.0
+        if risk_per_trade <= 0:
+            return {"action": "allow"}
+
+        acct = AccountState(
+            balance=balance, peak_equity=peak, day_start_balance=day_start,
+            consecutive_losses=streak, last_loss_at=last_loss, r_multiples=tuple(r_multiples),
+        )
+        result = evaluate(acct, OrderRisk(risk_per_trade=risk_per_trade, reward_risk=reward_risk))
+        if result.decision is Decision.HALT:
+            return {"action": "halt", "reason": result.reason}
+        if result.decision is Decision.REDUCE:
+            factor = result.risk_per_trade / risk_per_trade if risk_per_trade > 0 else 1.0
+            return {"action": "reduce", "factor": max(0.0, min(1.0, factor)), "reason": result.reason}
+        return {"action": "allow", "reason": result.reason}
+    except Exception:  # noqa: BLE001 — guard никогда не должен ронять сессию
+        log.exception("pre_order_guard failed; allowing trade (fail-open)")
+        return {"action": "allow"}
+
+
+# ---------------------------------------------------------------- #8 track record
+async def record_closed_trade(trade: dict) -> None:
+    """trade_closed_listener: пишет закрытую сделку в hash-chain трек-рекорд (#8).
+
+    Хранилище цепочки (таблица ledger_entries) появится отдельной миграцией;
+    пока функция строит запись и логирует её hash, чтобы связать с рядом trades.
+    """
+    try:
+        from features.track_record import TradeRecord, canonical_json, entry_hash
+
+        def _iso(ts) -> str:
+            try:
+                return datetime.fromtimestamp(float(ts), tz=timezone.utc).isoformat()
+            except (TypeError, ValueError, OSError):
+                return datetime.now(timezone.utc).isoformat()
+
+        rec = TradeRecord(
+            trade_id=str(trade.get("id")),
+            pair=str(trade.get("pair") or ""),
+            direction=str(trade.get("side") or trade.get("direction") or "BUY"),
+            mode=str(trade.get("mode") or "demo"),
+            entry_price=float(trade.get("entry") or trade.get("entry_price") or 0),
+            exit_price=float(trade.get("exit_price") or 0),
+            size_usd=float(trade.get("notional") or 0),
+            fee_usd=float(trade.get("fee") or 0),
+            pnl_usd=float(trade.get("pnl") or 0),
+            opened_at=_iso(trade.get("opened_at")),
+            closed_at=_iso(trade.get("closed_at")),
+            exchange_order_id=trade.get("exchange_order_id"),
+        )
+        h = entry_hash("0" * 64, canonical_json(rec))
+        log.info("track_record: trade %s hashed %s", rec.trade_id, h[:12])
+    except Exception:  # noqa: BLE001
+        log.exception("record_closed_trade failed")
+
+
+# ---------------------------------------------------------------- #3 explanation
+def signal_explanation(signal, plan_info: dict) -> str:
+    """signal_card_extra: добавляет блок «Почему этот вход» (#3) в карточку сигнала."""
+    try:
+        import config
+        from features.trade_explainer import OrderPlan, Signal as ExSignal, explain
+
+        price = float(getattr(signal, "price", 0) or plan_info.get("price") or 0)
+        if price <= 0:
+            return ""
+
+        macd_state = getattr(signal, "macd_state", "") or ""
+        macd_val = 1.0 if _is_bull(macd_state) else -1.0
+        macd_signal = 0.0 if "cross" in macd_state.lower() else None
+
+        # База даёт режим 4h (bull/bear) и положение цены относительно MA.
+        regime = getattr(signal, "regime", "neutral")
+        ma50 = ma200 = None
+        if regime in ("bull", "bear"):
+            if regime == "bull":
+                ma50, ma200 = price * 0.995, price * 0.99
+            else:
+                ma50, ma200 = price * 1.005, price * 1.01
+        ma50_state = (getattr(signal, "ma50_state", "") or "").lower()
+        if "above" in ma50_state:
+            ma50 = price * 0.995
+        elif "below" in ma50_state:
+            ma50 = price * 1.005
+
+        ex_signal = ExSignal(
+            pair=getattr(signal, "pair", ""),
+            direction="BUY" if getattr(signal, "direction", "buy") == "buy" else "SELL",
+            price=price,
+            rsi=float(getattr(signal, "rsi", 0) or 0) or None,
+            macd=macd_val, macd_signal=macd_signal,
+            ma50=ma50, ma200=ma200,
+            timeframe=getattr(config, "SCAN_TIMEFRAME", "15m"),
+            atr_pct=(float(signal.atr) / price) if getattr(signal, "atr", 0) else None,
+        )
+
+        lv = None
+        for level in getattr(config, "LEVELS", []):
+            if level.name == plan_info.get("level"):
+                lv = level
+                break
+        sl_pct = (lv.sl_pct / 100) if lv else 0.01
+        tp_pct = (lv.tp_pct / 100) if lv else 0.015
+        risk_per_trade = float(plan_info.get("risk_pct", (lv.risk_pct if lv else 0.5))) / 100
+
+        plan = OrderPlan(balance=10_000, risk_per_trade=risk_per_trade, sl_pct=sl_pct, tp_pct=tp_pct)
+        return explain(ex_signal, plan).to_telegram_html()
+    except Exception:  # noqa: BLE001 — extra не должен ронять карточку
+        log.exception("signal_explanation failed")
+        return ""
+
+
+def register_all() -> None:
+    """Регистрирует все адаптеры в базовой платформе. Вызвать из run.py при старте."""
+    import services.autotrader as at
+    import bot.handlers as handlers
+
+    if pre_order_guard not in at.pre_order_hooks:
+        at.pre_order_hooks.append(pre_order_guard)
+    if record_closed_trade not in at.trade_closed_listeners:
+        at.trade_closed_listeners.append(record_closed_trade)
+    if signal_explanation not in handlers.signal_card_extras:
+        handlers.signal_card_extras.append(signal_explanation)
+    log.info("features: integration hooks registered")
