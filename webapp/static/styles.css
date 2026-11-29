@@ -1,38 +1,40 @@
 /* BLACKBOX — Mini App styles. Graphite palette per docs/DESIGN-SPEC.md (owner decision 29.11:
    graphite like the reference, not brand-book black — black stays in bot cards, logo, OLED). */
 :root {
-  /* surfaces — dark blue-graphite, measured from MINT AUTOBOT reference (owner target 29.11) */
-  --bg: #242a3a;          /* screens, panels (ref page bg 36,42,58) */
-  --bg2: #1f2732;         /* header, tab bar (ref 31,39,50) */
-  --card: #141a2a;        /* sunken: inputs, history rows, side menu (ref field 17,23,39) */
-  --card2: #2a3142;       /* raised: order fields, tool buttons, tab-bar buttons */
+  /* surfaces — dark blue-graphite per DESIGN-SPEC.md §3.1 (measured from reference) */
+  --bg: #242a3a;          /* screens, panels */
+  --bg2: #222838;         /* header, tab bar */
+  --card: #1f2535;        /* sunken: inputs, history rows, side menu, list tiles */
+  --card2: #2e344a;       /* raised: order fields, tool buttons, tab-bar buttons */
   --surface: #262c3c;     /* onboarding / modal cards */
-  --line: #333b4e;        /* thin light border separating panels on dark */
-  --border: #333b4e;
+  --line: #353b49;        /* border of sunken surfaces */
+  --border: #353b49;
   --border-strong: #41485a;
-  --chip: #2a3142;
-  /* text & icons (text-2 bluish — the "expensive" softness on graphite) */
+  --chip: #2c3240;
+  /* text & icons (§3.2) — text-2 bluish = the "expensive" softness */
   --text: #ffffff;
-  --muted: #8ea0c2;
-  --text-2: #8ea0c2;
+  --muted: #99a9ca;
+  --text-2: #99a9ca;
   --text-3: #9ea5b7;
-  --icon: #6a7791;
+  --icon: #636f89;
   --icon-2: #9aaacb;
-  /* accent & semantics — MINT GREEN is the carrying accent (fills, active, selected). NO orange. */
-  --accent: #9ff3c1;      /* mint (ref BUY/active 159,243,193) */
-  --accent-soft: #b6f7d2;
-  --accent-dim: rgba(159, 243, 193, .1);
-  --accent-bd: rgba(159, 243, 193, .5);
-  --on-accent: #0c3b24;   /* dark green text on mint fill */
-  --up: #8fd9b4;
-  --up-soft: #9ff3c1;     /* mint candle / BUY */
-  --up-dim: rgba(159, 243, 193, .12);
-  --red: #e57976;         /* coral (ref SELL 229,121,118) */
-  --red-soft: #ef8a8f;
+  /* accent & semantics (§3.3) — MINT is the carrying accent. Gold = money only. NO orange. */
+  --accent: #a3f0c4;      /* mint: main fill, active tab, selected border */
+  --accent-soft: #b4f4cf; /* hover */
+  --accent-dim: rgba(163, 240, 196, .06);
+  --accent-bd: rgba(163, 240, 196, .55);
+  --on-accent: #0e3b24;   /* text/icon on mint fill */
+  --up: #a7edc8;          /* profit text */
+  --up-soft: #a0f2c2;     /* BUY fill */
+  --up-dim: rgba(167, 237, 200, .1);
+  --candle-up: #97d8b6;
+  --red: #e57976;         /* SELL / candle-down / loss */
+  --red-soft: #d97e7d;    /* down text */
   --red-dim: rgba(229, 121, 118, .12);
-  --gold: #e7cd5e;        /* money & balance ONLY */
-  --yellow: #f8db66;      /* chart close-time line & countdown */
-  --blue: #6f8bd6;
+  --money: #e1cc71;       /* balance */
+  --gold: #e7cd5e;        /* Demo badge, + button */
+  --yellow: #e9d167;      /* chart expiry line & close-time */
+  --blue: #7c8cf0;        /* Pro/info badge */
   --ma50: #e1cc71;
   --ma200: #6f8bd6;
   --chart-grid: rgba(255, 255, 255, .04);
@@ -83,14 +85,14 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .badge { background: var(--gold); color: #2b2100; border-radius: 8px; padding: 1px 8px; font-size: 11px; font-weight: 700; }
 .badge.testnet { background: var(--blue); color: #fff; }
 .badge.mainnet { background: var(--accent); color: var(--on-accent); }
-.account-balance { display: flex; align-items: center; gap: 6px; font-size: 21px; font-weight: 700; color: var(--gold); font-variant-numeric: tabular-nums; }
+.account-balance { display: flex; align-items: center; gap: 6px; font-size: 18px; font-weight: 600; color: var(--money); font-variant-numeric: tabular-nums; }
 .plus { width: 22px; height: 22px; border-radius: 6px; background: rgba(245, 196, 81, .25); color: var(--gold); display: grid; place-items: center; font-size: 18px; line-height: 1; }
 .top-actions { margin-left: auto; display: flex; gap: 6px; align-items: center; }
 .top-actions .icon-btn:not(.accent) { width: 40px; border-radius: 0; margin: 0 -3px; }
 #bellBtn { border-radius: 12px 0 0 12px !important; }
 #gearBtn { border-radius: 0 12px 12px 0 !important; }
 .logo, .hero-logo { width: 44px; height: 44px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); display: grid; place-items: center; flex: none; }
-/* logo mark: the recorder box. Signal-orange rounded square with two black reflective-tape stripes. */
+/* logo mark: the recorder box — mint rounded square (var --accent) with two dark reflective-tape stripes. */
 .logo i, .hero-logo i, .logo-mark { display: block; width: 20px; height: 20px; border-radius: 5px; background-color: var(--accent);
   background-image: linear-gradient(180deg, transparent 30%, var(--on-accent) 30% 40%, transparent 40% 60%, var(--on-accent) 60% 70%, transparent 70%); }
 @media (max-width: 380px) { .top-actions .logo { display: none; } .account-balance { font-size: 17px; } }
@@ -111,14 +113,18 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .pair-name .chg { font-weight: 700; font-size: 15px; }
 .pair-name .caret { width: 18px; height: 18px; color: var(--muted); }
 .pair-sub { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
-.feed { margin-left: auto; font-size: 11px; padding: 3px 8px; border-radius: 8px; background: var(--red-dim); color: var(--red-soft); }
+.feed-dot { margin-left: auto; width: 6px; height: 6px; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 3px var(--red-dim); flex: none; align-self: center; }
 .tools-row { display: flex; align-items: center; gap: 8px; margin: 12px 0 8px; }
-.tool { height: 40px; min-width: 44px; padding: 0 10px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); color: var(--muted); font-weight: 700; display: grid; place-items: center; }
+.tool { height: 32px; min-width: 32px; padding: 0 8px; border-radius: 6px; background: var(--card2); border: 1px solid var(--border-strong); color: var(--icon-2); font-weight: 700; font-size: 13px; display: grid; place-items: center; }
 .tool.active { color: var(--accent); border-color: var(--accent-bd); }
 .tool.ai { margin-left: auto; background: var(--card2); color: var(--text-2); border-color: var(--border-strong); }
 .ind-chips { display: flex; gap: 4px; overflow: hidden; }
 .ind-chips span { font-size: 11px; padding: 3px 7px; border-radius: 8px; background: var(--card2); color: var(--muted); }
 .chart-wrap { position: relative; margin: 10px -14px 0; overflow: hidden; background: var(--bg); }
+/* slot for the bull/bear 3D illustration behind the chart (DESIGN-SPEC §12: 384×410, ≤12% opacity).
+   Image is dropped in via --chart-bg when the asset lands; stays invisible until then. */
+.chart-bg { position: absolute; inset: 0; background-image: var(--chart-bg, none); background-size: cover; background-position: center; opacity: .12; pointer-events: none; z-index: 0; }
+.chart-wrap #chart { position: relative; z-index: 1; }
 #chart { height: 46vh; min-height: 300px; }
 #rsiChart { height: 90px; border-top: 1px solid var(--line); }
 .chart-overlay { position: absolute; left: 10px; top: 10px; background: rgba(15, 20, 29, .85); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; font-size: 12px; z-index: 3; }
@@ -137,7 +143,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .cur { color: var(--muted); }
 .order-meta { display: flex; justify-content: space-between; margin: 10px 2px; font-size: 14px; gap: 8px; flex-wrap: wrap; }
 .order-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.order-buttons button { height: 54px; border-radius: 14px; font-size: 19px; font-weight: 700; letter-spacing: .3px; display: flex; align-items: center; justify-content: center; gap: 10px; transition: transform .1s, filter .1s; }
+.order-buttons button { height: 44px; border-radius: 6px; font-size: 18px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 8px; transition: transform .1s, filter .1s; }
 .order-buttons button svg { width: 20px; height: 20px; }
 .order-buttons button:active { transform: scale(.98); }
 .order-buttons button[disabled] { filter: grayscale(.7) brightness(.7); }
