@@ -158,6 +158,8 @@ async def main() -> None:
             dp.start_polling(bot, handle_signals=False, allowed_updates=dp.resolve_used_update_types()),
             name="bot"))
         tasks.append(asyncio.create_task(_digest_scheduler(bot), name="digest"))
+        from bot import funnel
+        tasks.append(asyncio.create_task(funnel.scheduler(bot), name="funnel"))
     tasks.append(asyncio.create_task(_shadow_scanner(), name="shadow"))
     tasks.append(asyncio.create_task(_backup_scheduler(), name="backup"))
     log.info("BLACKBOX started: http://%s:%s  (Mini App URL: %s)", config.HOST, config.PORT, config.WEBAPP_URL)

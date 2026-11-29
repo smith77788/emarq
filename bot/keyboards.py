@@ -69,8 +69,10 @@ def stop_kb() -> InlineKeyboardMarkup:
 def after_session(mode: str, next_level: bool) -> InlineKeyboardMarkup:
     first = (InlineKeyboardButton(text="Следующий уровень", callback_data="auto:next") if next_level
              else InlineKeyboardButton(text=f"Запустить ещё · {mode_suffix(mode)}", callback_data="auto:start"))
+    connect = [_webapp_btn("Подключить Bybit", "wallet", "deposit")] if mode == config.MODE_DEMO else []
     return _rows(
         [first],
+        connect,
         [_webapp_btn("Открыть платформу", "trade"), InlineKeyboardButton(text="FAQ", callback_data="faq")],
         [InlineKeyboardButton(text="← Главное меню", callback_data="menu:main")],
     )
@@ -224,3 +226,47 @@ def faq_back() -> InlineKeyboardMarkup:
 
 def trade_closed_kb() -> InlineKeyboardMarkup:
     return _rows([_webapp_btn("Открыть историю", "history")])
+
+
+# ------------------------------------------------------------ warm-up funnel
+def welcome_kb() -> InlineKeyboardMarkup:
+    return _rows(
+        [InlineKeyboardButton(text="▶ Смотреть разминку", callback_data="auto:start")],
+        [_webapp_btn("Открыть платформу", "trade"), InlineKeyboardButton(text="Как это работает", callback_data="faq")],
+    )
+
+
+def returning_kb(next_level: int | None) -> InlineKeyboardMarkup:
+    first = (InlineKeyboardButton(text=f"▶ Продолжить · уровень {next_level}", callback_data="auto:start")
+             if next_level else InlineKeyboardButton(text="Запустить ещё · DEMO", callback_data="auto:start"))
+    return _rows(
+        [first],
+        [_webapp_btn("Подключить Bybit", "wallet", "deposit")],
+        [InlineKeyboardButton(text="← Главное меню", callback_data="menu:main")],
+    )
+
+
+def funnel_final() -> InlineKeyboardMarkup:
+    return _rows(
+        [InlineKeyboardButton(text="Забрать награду", callback_data="funnel:reward")],
+        [InlineKeyboardButton(text="Продолжить на демо", callback_data="auto:start")],
+    )
+
+
+def funnel_reward() -> InlineKeyboardMarkup:
+    rows = [
+        [_webapp_btn("Подключить Bybit", "wallet", "deposit")],
+        [InlineKeyboardButton(text="Уровни по депозиту", callback_data="levels")],
+    ]
+    if config.SUPPORT_USERNAME:
+        rows.append([InlineKeyboardButton(text="Написать менеджеру", url=f"https://t.me/{config.SUPPORT_USERNAME}")])
+    rows.append([InlineKeyboardButton(text="Продолжить на демо", callback_data="auto:start")])
+    return _rows(*rows)
+
+
+def funnel_remind() -> InlineKeyboardMarkup:
+    return _rows(
+        [_webapp_btn("Подключить Bybit", "wallet", "deposit")],
+        [InlineKeyboardButton(text="Что я получу", callback_data="funnel:reward"),
+         InlineKeyboardButton(text="Не напоминать", callback_data="funnel:off")],
+    )

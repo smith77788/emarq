@@ -167,9 +167,9 @@ async def progress_line(user: dict) -> str:
     total = len(config.LEVELS)
     passed = int(user["demo_progress"]) if mode == config.MODE_DEMO else await unlocked_levels(user, mode)
     passed = max(0, min(total, passed))
-    track = "●" * passed + "○" * (total - passed)
+    track = "✓" * passed + "○" * (total - passed)
     bal = await get_balance(user, mode)
-    return f"Уровни {track}  {passed}/{total}   ·   ${bal:,.2f} · {config.MODE_LABELS[mode]}"
+    return f"Прогресс: {track} · ${bal:,.2f} · {config.MODE_LABELS[mode]}"
 
 
 # ---------------------------------------------------------------- position sizing
