@@ -8,9 +8,12 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import time
 from pathlib import Path
 from typing import Any, Iterable
+
+import re
 
 import aiosqlite
 from cryptography.fernet import Fernet, InvalidToken
@@ -148,6 +151,22 @@ CREATE TABLE IF NOT EXISTS payments (
     created_at REAL NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS app_state (
+    key        TEXT PRIMARY KEY,                    -- global switches, e.g. trading_halted
+    value      TEXT NOT NULL,
+    updated_at REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER,                             -- who acted (NULL = system)
+    action     TEXT NOT NULL,                       -- keys.save, mode.set, kill.reset, admin.halt ...
+    payload    TEXT NOT NULL DEFAULT '{}',
+    ip         TEXT,
+    created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_audit_user ON audit_log(user_id, id);
+
 CREATE TABLE IF NOT EXISTS mint_ledger (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id    INTEGER NOT NULL,
@@ -169,6 +188,12 @@ SYSTEM_STRATEGIES = [
 # ------------------------------------------------------------------ encryption
 def _load_fernet() -> Fernet:
     key = config.ENCRYPTION_KEY
+    if not key and config.ON_RAILWAY:
+        # A generated key would live on the same volume as the database: anyone with the
+        # volume or a backup could decrypt every stored exchange key. Refuse to start.
+        raise RuntimeError("ENCRYPTION_KEY is required in production (Railway). Generate one with: "
+                           "python -c \"from cryptography.fernet import Fernet; "
+                           "print(Fernet.generate_key().decode())\" and set it in the service variables.")
     if not key:
         key_file = Path(config.DATABASE_PATH).parent / ".fernet.key"
         key_file.parent.mkdir(parents=True, exist_ok=True)
@@ -214,16 +239,111 @@ _conn: aiosqlite.Connection | None = None
 _lock = asyncio.Lock()
 
 
+def _check_storage() -> None:
+    """On Railway the database must sit on a mounted volume, otherwise every deploy wipes it."""
+    if config.ON_RAILWAY and not config.DB_ON_VOLUME and not config.ALLOW_EPHEMERAL_DB:
+        raise RuntimeError(
+            f"Database path {config.DATABASE_PATH} is not on a Railway volume: users, Orbis, payments and "
+            "open real positions would be lost on the next deploy. Attach a volume to the service "
+            "(RAILWAY_VOLUME_MOUNT_PATH) or set ALLOW_EPHEMERAL_DB=1 for a throwaway environment.")
+
+
+def _schema_columns() -> dict[str, list[tuple[str, str]]]:
+    """{table: [(column, definition), ...]} parsed from SCHEMA (used to add missing columns)."""
+    out: dict[str, list[tuple[str, str]]] = {}
+    for m in re.finditer(r"CREATE TABLE IF NOT EXISTS (\w+) \((.*?)\n\);", SCHEMA, re.S):
+        cols = []
+        for line in m.group(2).splitlines():
+            line = line.split("--", 1)[0].strip().rstrip(",")
+            if not line or line.upper().startswith(("PRIMARY KEY", "UNIQUE", "FOREIGN", "CHECK")):
+                continue
+            name, _, definition = line.partition(" ")
+            cols.append((name, definition.strip()))
+        out[m.group(1)] = cols
+    return out
+
+
+async def _add_missing_columns(c: aiosqlite.Connection) -> list[str]:
+    """CREATE TABLE IF NOT EXISTS never alters an existing table; add new SCHEMA columns here."""
+    added = []
+    for table, cols in _schema_columns().items():
+        async with c.execute(f"PRAGMA table_info({table})") as cur:
+            have = {r[1] for r in await cur.fetchall()}
+        if not have:  # table does not exist (yet): CREATE TABLE handles it
+            continue
+        for name, definition in cols:
+            if name in have:
+                continue
+            # SQLite cannot ADD a PRIMARY KEY / UNIQUE column, and NOT NULL needs a default.
+            d = re.sub(r"\b(PRIMARY KEY|AUTOINCREMENT|UNIQUE)\b", "", definition, flags=re.I).strip()
+            if "NOT NULL" in d.upper() and "DEFAULT" not in d.upper():
+                d = re.sub(r"NOT NULL", "", d, flags=re.I).strip()
+            await c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {d}")
+            added.append(f"{table}.{name}")
+    return added
+
+
+# Versioned, forward-only migrations: (version, description, SQL statements). Never edit an
+# applied entry — append a new one. Each must stay compatible with the previous release so a
+# Railway rollback of the code keeps working on the migrated database.
+MIGRATIONS: list[tuple[int, str, list[str]]] = [
+    (1, "index for daily PnL / history queries", [
+        "CREATE INDEX IF NOT EXISTS ix_trades_closed ON trades(user_id, mode, status, closed_at)",
+    ]),
+    (2, "lookup of real orders by client id (orderLinkId)", [
+        "CREATE INDEX IF NOT EXISTS ix_trades_link ON trades(order_link_id)",
+    ]),
+    # NB: a UNIQUE index on open real trades per pair was considered and rejected: it would make
+    # the INSERT fail AFTER the exchange already filled the order, turning a duplicate into an
+    # untracked position. The per-(user, mode) lock in services/autotrader.open_trade prevents it.
+]
+SCHEMA_VERSION = MIGRATIONS[-1][0] if MIGRATIONS else 0
+
+
+async def _migrate(c: aiosqlite.Connection) -> None:
+    async with c.execute("PRAGMA user_version") as cur:
+        current = int((await cur.fetchone())[0])
+    pending = [m for m in MIGRATIONS if m[0] > current]
+    if not pending:
+        return
+    has_data = Path(config.DATABASE_PATH).exists() and Path(config.DATABASE_PATH).stat().st_size > 0
+    if has_data and current > 0:
+        try:
+            path = await backup(tag=f"pre-v{pending[0][0]}")
+            log.info("pre-migration backup: %s", path)
+        except Exception:  # noqa: BLE001 - a failed backup must not block startup, but say so loudly
+            log.exception("pre-migration backup failed")
+    for version, desc, statements in pending:
+        try:
+            for sql in statements:
+                await c.execute(sql)
+        except aiosqlite.IntegrityError:
+            # existing rows violate a new constraint: keep running, an operator must clean the data
+            log.error("migration v%s (%s) skipped: existing data violates it", version, desc)
+        await c.execute(f"PRAGMA user_version = {int(version)}")
+        await c.commit()
+        log.info("migration v%s applied: %s", version, desc)
+
+
 async def init_db() -> None:
-    global _conn
+    global _conn, _lock
+    _check_storage()
+    _lock = asyncio.Lock()  # bound to the running loop (tests and restarts create new loops)
     Path(config.DATABASE_PATH).parent.mkdir(parents=True, exist_ok=True)
     _conn = await aiosqlite.connect(config.DATABASE_PATH)
     _conn.row_factory = aiosqlite.Row
     await _conn.execute("PRAGMA journal_mode=WAL")
+    # features/ opens its own sqlite3 connections to the same file: wait for their locks
+    # instead of failing a trade close with "database is locked".
+    await _conn.execute("PRAGMA busy_timeout=10000")
+    await _conn.execute("PRAGMA synchronous=NORMAL")
     await _conn.execute("PRAGMA foreign_keys=ON")
     await _conn.executescript(SCHEMA)
+    added = await _add_missing_columns(_conn)
+    if added:
+        log.warning("schema: added missing columns %s", ", ".join(added))
     await _conn.commit()
-    await _migrate()
+    await _migrate(_conn)
     fernet()  # fail fast on a bad key
     now = time.time()
     for uid, name, level in SYSTEM_STRATEGIES:
@@ -233,21 +353,42 @@ async def init_db() -> None:
             (uid, name, name, level, config.DEMO_START_BALANCE, now),
         )
     await _conn.commit()
-    log.info("Database ready at %s", config.DATABASE_PATH)
+    log.info("Database ready at %s (schema v%s)", config.DATABASE_PATH, SCHEMA_VERSION)
 
 
-async def _migrate() -> None:
-    """Idempotent, additive migrations for a DB created before a column existed.
+# --------------------------------------------------------------------- backups
+def backup_dir() -> Path:
+    return Path(config.BACKUP_DIR) if config.BACKUP_DIR else Path(config.DATABASE_PATH).parent / "backups"
 
-    CREATE TABLE IF NOT EXISTS never adds a column to an existing table, so new
-    columns are applied here. Safe to run on every start.
-    """
-    async with conn().execute("PRAGMA table_info(trades)") as cur:
-        cols = {r["name"] for r in await cur.fetchall()}
-    if "order_link_id" not in cols:
-        await conn().execute("ALTER TABLE trades ADD COLUMN order_link_id TEXT")
-    await conn().execute("CREATE INDEX IF NOT EXISTS ix_trades_link ON trades(order_link_id)")
-    await conn().commit()
+
+async def backup(tag: str = "auto", keep: int | None = None) -> Path:
+    """Consistent online copy of the live database (SQLite backup API, safe under WAL)."""
+    dest_dir = backup_dir()
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
+    dest = dest_dir / f"mint-{stamp}-{tag}.db"
+    async with aiosqlite.connect(dest) as target:
+        await conn().backup(target)
+    try:
+        dest.chmod(0o600)
+    except OSError:
+        pass
+    keep = config.BACKUP_KEEP if keep is None else keep
+    old = sorted(dest_dir.glob("mint-*.db"))
+    for f in old[:-keep] if keep > 0 else []:
+        try:
+            f.unlink()
+        except OSError:
+            pass
+    return dest
+
+
+async def verify_backup(path: Path) -> bool:
+    """A backup counts only if it opens and passes integrity_check."""
+    async with aiosqlite.connect(path) as c:
+        async with c.execute("PRAGMA integrity_check") as cur:
+            row = await cur.fetchone()
+    return bool(row) and row[0] == "ok"
 
 
 async def close_db() -> None:
@@ -337,21 +478,28 @@ async def update_user(user_id: int, **fields: Any) -> None:
     await execute(f"UPDATE users SET {cols} WHERE id = ?", (*fields.values(), user_id))
 
 
+async def _merge_json(column: str, user_id: int, values: dict) -> dict:
+    """Read-modify-write of a JSON column under the write lock, so concurrent updates
+    (e.g. the kill-switch flag and a sound toggle) can't overwrite each other."""
+    assert column in ("settings", "real_balance")
+    async with _lock:
+        async with conn().execute(f"SELECT {column} FROM users WHERE id = ?", (user_id,)) as cur:
+            row = await cur.fetchone()
+        if row is None:
+            return {}
+        data = json.loads(row[0] or "{}")
+        data.update(values)
+        await conn().execute(f"UPDATE users SET {column} = ? WHERE id = ?", (json.dumps(data), user_id))
+        await conn().commit()
+        return data
+
+
 async def update_settings(user_id: int, **values: Any) -> dict:
-    user = await get_user(user_id)
-    settings = dict(user["settings"]) if user else {}
-    settings.update(values)
-    await execute("UPDATE users SET settings = ? WHERE id = ?", (json.dumps(settings), user_id))
-    return settings
+    return await _merge_json("settings", user_id, values)
 
 
 async def set_real_balance(user_id: int, mode: str, balance: float) -> None:
-    user = await get_user(user_id)
-    if not user:
-        return
-    cache = dict(user["real_balance"])
-    cache[mode] = round(float(balance), 4)
-    await execute("UPDATE users SET real_balance = ? WHERE id = ?", (json.dumps(cache), user_id))
+    await _merge_json("real_balance", user_id, {mode: round(float(balance), 4)})
 
 
 async def adjust_demo_balance(user_id: int, delta: float) -> float:
@@ -396,6 +544,37 @@ async def spend_mint(user_id: int, amount: int = 1, reason: str = "cycle") -> bo
                              (user_id, -amount, reason, time.time()))
         await conn().commit()
     return True
+
+
+async def claim_wheel(user_id: int, cooldown_s: float, now: float | None = None) -> bool:
+    """Atomically take the wheel spin: True for exactly one of N concurrent requests."""
+    now = time.time() if now is None else now
+    async with _lock:
+        cur = await conn().execute("UPDATE users SET last_wheel_at = ? WHERE id = ? AND last_wheel_at <= ?",
+                                   (now, user_id, now - cooldown_s))
+        await conn().commit()
+        return cur.rowcount == 1
+
+
+async def credit_purchase(user_id: int, package: str, stars: int, mints: int, charge_id: str) -> int | None:
+    """Record a Stars payment and credit its Orbis in ONE transaction.
+
+    Returns the new Orbis balance, or None when this charge_id was already credited
+    (Telegram may deliver successful_payment more than once)."""
+    now = time.time()
+    async with _lock:
+        try:
+            await conn().execute("INSERT INTO payments (user_id, package, stars, mints, charge_id, created_at) "
+                                 "VALUES (?, ?, ?, ?, ?, ?)", (user_id, package, stars, mints, charge_id, now))
+        except aiosqlite.IntegrityError:
+            await conn().rollback()
+            return None
+        await conn().execute("UPDATE users SET mints = mints + ? WHERE id = ?", (mints, user_id))
+        await conn().execute("INSERT INTO mint_ledger (user_id, delta, reason, created_at) VALUES (?, ?, ?, ?)",
+                             (user_id, mints, f"purchase:{package}:{charge_id}", now))
+        await conn().commit()
+    row = await fetchone("SELECT mints FROM users WHERE id = ?", (user_id,))
+    return int(row["mints"]) if row else 0
 
 
 async def mints_earned(user_id: int) -> int:
@@ -671,3 +850,60 @@ async def record_payment(user_id: int, package: str, stars: int, mints: int, cha
         return True
     except aiosqlite.IntegrityError:
         return False
+
+
+# ------------------------------------------------------------------- app state
+async def get_state(key: str, default: str | None = None) -> str | None:
+    row = await fetchone("SELECT value FROM app_state WHERE key = ?", (key,))
+    return row["value"] if row else default
+
+
+async def set_state(key: str, value: str) -> None:
+    await execute("INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, ?) "
+                  "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                  (key, value, time.time()))
+
+
+async def trading_halted() -> str | None:
+    """Reason text when the operator halted all new trading, else None (env TRADING_HALTED wins)."""
+    if config.TRADING_HALTED:
+        return "остановлено оператором (TRADING_HALTED)"
+    raw = await get_state("trading_halted")
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return "остановлено оператором"
+    return (data.get("reason") or "остановлено оператором") if data.get("on") else None
+
+
+async def set_trading_halted(on: bool, reason: str = "", by: int | None = None) -> None:
+    await set_state("trading_halted", json.dumps({"on": bool(on), "reason": reason, "by": by, "at": time.time()}))
+    await audit(by, "admin.halt" if on else "admin.resume", {"reason": reason})
+
+
+# ------------------------------------------------------------------- audit log
+async def audit(user_id: int | None, action: str, payload: dict | None = None, ip: str | None = None) -> None:
+    """Append-only record of actions that move money or change risk (never store secrets here)."""
+    try:
+        await execute("INSERT INTO audit_log (user_id, action, payload, ip, created_at) VALUES (?, ?, ?, ?, ?)",
+                      (user_id, action, json.dumps(payload or {}, ensure_ascii=False, default=str)[:4000], ip,
+                       time.time()))
+    except Exception:  # noqa: BLE001 - auditing must never break the action itself
+        log.exception("audit write failed: %s", action)
+
+
+async def audit_tail(user_id: int | None = None, limit: int = 50) -> list[dict]:
+    if user_id is None:
+        return await fetchall("SELECT * FROM audit_log ORDER BY id DESC LIMIT ?", (limit,))
+    return await fetchall("SELECT * FROM audit_log WHERE user_id = ? ORDER BY id DESC LIMIT ?", (user_id, limit))
+
+
+async def find_key_owner(mode: str, uid: str) -> int | None:
+    """Telegram user that already has this Bybit UID connected in this mode (if any)."""
+    if not uid:
+        return None
+    row = await fetchone("SELECT user_id FROM api_keys WHERE mode = ? AND CAST(json_extract(info, '$.uid') AS TEXT) = ? LIMIT 1",
+                         (mode, str(uid)))
+    return int(row["user_id"]) if row else None
