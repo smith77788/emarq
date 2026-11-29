@@ -19,7 +19,6 @@ from aiogram.types import (
     MenuButtonWebApp,
     Message,
     PreCheckoutQuery,
-    ReplyKeyboardRemove,
     WebAppInfo,
 )
 
@@ -180,7 +179,8 @@ WELCOME = (
     "Каждая сделка, прибыльная или убыточная, записывается в журнал.\n\n"
     "<blockquote>🟠 <b>{units}</b> — 1 Orbis = 1 цикл автотрейда\n"
     "🎰 Колесо Фортуны — бонусные Orbis раз в сутки\n"
-    "🎁 +{ref} за каждого друга</blockquote>\n\n"
+    "🎁 +{ref} за каждого друга\n"
+    f"💎 +{config.FIRST_DEPOSIT_BONUS} Orbis к первому депозиту на реальный счёт</blockquote>\n\n"
     "💰 Демо-баланс: <b>{balance}</b>\n"
     "🔐 Реальная торговля — только на <b>вашем</b> счёте Bybit по API-ключу без права вывода.\n"
     "⚠️ Торговля с плечом рискованна: возможны убытки, прибыль не гарантируется.\n\n"
@@ -193,7 +193,8 @@ FAQ: list[tuple[str, str]] = [
      "с TP/SL). Нет сетапа — Orbis возвращается. Копирование одной сделки трейдера тоже стоит 1 Orbis.\n\n"
      f"Где взять: регистрация — {config.MINTS_ON_REGISTER}, Колесо Фортуны — раз в сутки, "
      f"друг по ссылке — +{config.REFERRAL_JOIN_BONUS}, друг подключил реальный счёт — "
-     f"+{config.REFERRAL_FUNDED_BONUS}, {config.STREAK_SESSIONS} прибыльные сессии подряд — "
+     f"+{config.REFERRAL_FUNDED_BONUS}, первый депозит на MAINNET — +{config.FIRST_DEPOSIT_BONUS}, "
+     f"{config.STREAK_SESSIONS} прибыльные сессии подряд — "
      f"+{config.STREAK_BONUS}, пакеты за Telegram Stars.\n\nOrbis — не деньги и не криптовалюта: их нельзя вывести, продать или обменять."),
     ("🎮 Чем отличаются DEMO, TESTNET и MAINNET?",
      "<b>DEMO</b> — виртуальные $10,000, реальные котировки Bybit, сделки симулируются (с учётом комиссии).\n"
@@ -276,11 +277,11 @@ async def send_main_menu(target: Message, user: dict) -> None:
     unlocked = await at.unlocked_levels(user)
     lv = config.get_level(min(user["level"], unlocked))
     bal = await at.get_balance(user)
-    text = (f"<b>Главное меню</b>\n\n"
-            f"Счёт — <b>{mode_label(user)}</b> · {money(bal)}\n"
-            f"Стратегия — <b>{lv.title}</b> · {user['expiration']}\n"
-            f"{config.UNIT_TITLE} — <b>{user['mints']}</b>\n\n"
-            "Помощь — раздел «Поддержка» в Mini App или FAQ.")
+    text = (f"🏠 <b>Главное меню</b>\n\n"
+            f"<blockquote>💼 Счёт: <b>{mode_label(user)}</b> · <b>{money(bal)}</b>\n"
+            f"🎯 Стратегия: <b>{lv.title}</b> · ⏳ {user['expiration']}\n"
+            f"{config.UNIT_EMOJI} {config.UNIT_TITLE}: <b>{user['mints']}</b></blockquote>\n\n"
+            "💬 Помощь — раздел «Поддержка» в Mini App или FAQ.")
     await target.answer(text, reply_markup=kb.main_menu(user["mode"]))
 
 
@@ -316,12 +317,13 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
             f"на счёте {mode_label(user)}.",
             reply_markup=kb.main_menu(user["mode"]),
         )
-    await message.answer("Управление — кнопками под сообщениями.", reply_markup=ReplyKeyboardRemove())
+    await message.answer("📲 Меню всегда под рукой — кнопки внизу экрана 👇",
+                         reply_markup=kb.reply_menu(user["mode"]))
     await update_pin(u.id)
 
 
 @router.message(Command("menu"))
-@router.message(F.text == "🏠 Главное меню")
+@router.message(F.text == kb.REPLY_MENU)
 async def cmd_menu(message: Message) -> None:
     user = await ensure_user(message)
     await send_main_menu(message, user)
@@ -367,7 +369,7 @@ async def account_text(user: dict, refresh: bool = False) -> str:
     return "\n".join(lines)
 
 
-@router.message(F.text == "👤 Мой аккаунт")
+@router.message(F.text == kb.REPLY_ACCOUNT)
 @router.message(Command("account"))
 async def msg_account(message: Message) -> None:
     user = await ensure_user(message)
@@ -660,7 +662,7 @@ async def cb_invite(cb: CallbackQuery) -> None:
 
 
 # ----------------------------------------------------------------------- FAQ
-@router.message(F.text == "❓ FAQ")
+@router.message(F.text == kb.REPLY_FAQ)
 @router.message(Command("faq"))
 async def msg_faq(message: Message) -> None:
     await message.answer("❓ <b>FAQ</b>\n\nВыбери вопрос 👇", reply_markup=kb.faq_kb(FAQ))
@@ -682,7 +684,7 @@ async def cb_faq_item(cb: CallbackQuery) -> None:
 
 
 # ------------------------------------------------------------ deposit/withdraw
-@router.message(F.text == "💳 Пополнить")
+@router.message(F.text == kb.REPLY_DEPOSIT)
 async def msg_deposit(message: Message) -> None:
     await ensure_user(message)
     await message.answer(_deposit_text(), reply_markup=kb.deposit_kb())
@@ -1007,7 +1009,7 @@ async def launch_autotrade(bot: Bot, chat_id: int, user_id: int) -> None:
             log.exception("failed to notify user %s about launch_autotrade error", user_id)
 
 
-@router.message(F.text.startswith("🚀 Запустить АВТОТРЕЙД"))
+@router.message(F.text.startswith(kb.REPLY_AUTOTRADE))
 @router.message(Command("autotrade"))
 async def msg_autotrade(message: Message, bot: Bot) -> None:
     user = await ensure_user(message)

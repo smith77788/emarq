@@ -28,6 +28,26 @@ def _env_bool(name: str, default: bool = False) -> bool:
 
 # --------------------------------------------------------------------------- env
 BOT_TOKEN = _env("BOT_TOKEN")
+
+# Coloured buttons (Bot API 9.4 "style"). Old Telegram clients just show them grey.
+BUTTON_STYLES = _env_bool("BUTTON_STYLES", True)
+
+
+def _premium_emoji() -> dict[str, str]:
+    """PREMIUM_EMOJI='{"rocket": "5368324170671202286", ...}' — custom emoji ids for button icons.
+    Telegram shows them only if the bot owner has Telegram Premium; leave empty otherwise."""
+    import json
+    raw = _env("PREMIUM_EMOJI")
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+        return {str(k): str(v) for k, v in data.items() if str(v).isdigit()}
+    except (ValueError, AttributeError):
+        return {}
+
+
+PREMIUM_EMOJI = _premium_emoji()
 # On Railway the public domain and the volume path are provided automatically.
 _RAILWAY_DOMAIN = _env("RAILWAY_PUBLIC_DOMAIN")
 _RAILWAY_VOLUME = _env("RAILWAY_VOLUME_MOUNT_PATH")
@@ -187,6 +207,15 @@ REFERRAL_FUNDED_BONUS = 250     # friend connected a funded real account (>= BEG
 STREAK_SESSIONS = 3             # profitable sessions in a row ...
 STREAK_BONUS = 10               # ... give this many units
 WHEEL_COOLDOWN_HOURS = 24
+# One-time gift when the real (MAINNET) account first reaches the BEGINNER tier ($20).
+FIRST_DEPOSIT_BONUS = _env_int("FIRST_DEPOSIT_BONUS", 100)
+# Warm-up funnel (bot/funnel.py): reminders that lead from /start to a demo run, then to a
+# real deposit and the first real session. Set FUNNEL_ENABLED=0 to switch it off.
+FUNNEL_ENABLED = _env_bool("FUNNEL_ENABLED", True)
+FUNNEL_TICK_S = _env_int("FUNNEL_TICK_S", 600)
+FUNNEL_MIN_GAP_H = _env_int("FUNNEL_MIN_GAP_H", 12)        # at most one reminder per this many hours
+FUNNEL_TZ = _env("FUNNEL_TZ", "Europe/Moscow")             # used when the user has no own timezone
+FUNNEL_QUIET_HOURS = (23, 9)                               # no reminders at night (local time)
 WHEEL_SECTORS = [1, 2, 1, 3, 1, 2, 5, 1, 2, 4]  # weighted by repetition
 
 # Unit packages purchasable with Telegram Stars (XTR). Units are not money and cannot be withdrawn.
