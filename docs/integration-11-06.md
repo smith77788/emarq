@@ -122,3 +122,39 @@ summary = accept_llm_summary(profile, text) # вернёт детерминир�
   времени дайджеста.
 - Онбординг: слайды опроса после тура интерфейса; итоговая карточка профиля
   (`profile.to_dict()`), кнопка «Пройти заново» (не чаще раза в 7 дней, см. `next_retake_at`).
+
+## #9 Демо-тень (обучение)
+
+### Схема БД
+```python
+from features.demo_shadow import store as shadow_store
+shadow_store.init_schema(conn)   # shadow_trades
+```
+
+### Хук сканера
+Когда база формирует реальный сигнал, параллельно исполнить его виртуально:
+```python
+from features.demo_shadow import Candle, ShadowSignal, service as shadow
+sig = ShadowSignal(pair, direction, entry, sl, tp, signal_id=signal.id)
+candles = [Candle(c.high, c.low, c.close, c.ts) for c in bybit_candles_after_entry]
+trade_id, result = shadow.run_shadow(conn, user_id, sig, candles, size_usd,
+                                     user_action="taken" if user_entered else "skipped")
+```
+`size_usd` — номинал позиции (с плечом). Комиссия и проскальзывание включены по
+умолчанию (0.055% taker + 0.02% slippage), демо не приукрашено.
+
+### API (FastAPI)
+- `GET  /api/shadow/summary?period=7d`   → `shadow.api_summary(conn, user_id, period)`
+- `GET  /api/shadow/trades`              → `shadow.api_trades(conn, user_id, period)`
+- `POST /api/shadow/trades/{id}/answer`  → `shadow.api_answer(conn, user_id, id, body["answer"])`
+  (answer: `would_take` | `would_skip`; ValueError → 422, ok=False → 404)
+
+### Режим «урок»
+```python
+card = shadow.lesson_card(result, signal, plan, p_ruin)
+# card: explanation_html (#3), question, answers, actual_outcome(_text), disclaimer
+```
+
+### Важно
+Демо-сделки не должны попадать в рейтинги #4/#10 и трек-рекорд #8 — они хранятся
+отдельно в `shadow_trades` и помечены как виртуальные.
