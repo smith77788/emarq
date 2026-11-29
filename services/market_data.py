@@ -15,6 +15,8 @@ import logging
 import math
 import time
 from dataclasses import dataclass, field
+from decimal import Decimal
+from numbers import Real
 from typing import Any
 
 import numpy as np
@@ -247,6 +249,17 @@ class OfflineFeed:
                 "high": last * 1.02, "low": last * 0.98, "quoteVolume": 0.0, "source": "offline"}
 
 
+# Operator hook: awaited with (is_up, detail) when the live Bybit feed goes down or recovers.
+on_feed_change = None
+# Operator hook: awaited with a text when pairs from config.PAIRS are missing on Bybit.
+on_market_alert = None
+FEED_ALERT_COOLDOWN = 300.0
+# A real order is refused when its TP/SL sit on the wrong side of the exchange's own price or
+# further than this from it: that only happens when they were derived from a price that is not
+# the real market (synthetic feed, stale cache, wrong network).
+MAX_TPSL_DISTANCE = Decimal("0.25")
+
+
 # --------------------------------------------------------------- market service
 class MarketData:
     def __init__(self) -> None:
@@ -256,8 +269,14 @@ class MarketData:
         self._tickers_ts = 0.0
         self._ohlcv_cache: dict[tuple, tuple[float, list]] = {}
         self._frame_cache: dict[tuple, tuple[list, pd.DataFrame]] = {}
+        self._row_source: dict[int, str] = {}
         self._lock = asyncio.Lock()
         self._live_ok: bool | None = None
+        self._feed_reported: bool | None = None
+        self._feed_alert_at: dict[bool, float] = {}
+        self.missing_pairs: list[str] = []      # config pairs Bybit does not list (by name)
+        self.last_live_at = 0.0                  # last successful live public response
+        self.last_error = ""                     # last public-API error class, for /api/health
         self._last_live_try = 0.0
 
     @property
@@ -293,7 +312,76 @@ class MarketData:
             return False
         return self._live_ok is True
 
+    def _mark_live(self) -> None:
+        self._live_ok = True
+        self.last_live_at = time.time()
+        self._report_feed(True)
+
+    def status(self) -> dict:
+        """Feed state for /api/health: live, degraded (some pairs missing) or offline."""
+        live = self._live_ok is not False
+        state = "offline" if not live else ("degraded" if self.missing_pairs else "live")
+        return {"state": state, "source": self.source, "missing_pairs": list(self.missing_pairs),
+                "last_live_at": self.last_live_at or None, "last_error": self.last_error or None}
+
+    async def validate_pairs(self) -> list[str]:
+        """Check config.PAIRS against Bybit's linear perpetuals; log and alert missing ones by name.
+
+        One unknown symbol used to make ccxt raise BadSymbol for the whole ticker request, which
+        flipped the entire platform to the synthetic feed."""
+        try:
+            markets = await asyncio.wait_for(self.public.load_markets(), timeout=20)
+        except Exception as exc:  # noqa: BLE001 - network: the regular fail-over handles it
+            self.last_error = type(exc).__name__
+            log.warning("cannot load Bybit markets to validate pairs: %s", type(exc).__name__)
+            return self.missing_pairs
+        markets_cache.put(config.MODE_MAINNET, markets, getattr(self.public, "currencies", None))
+        missing = []
+        for p in config.PAIRS:
+            m = markets.get(to_swap(p))
+            if not m or m.get("active") is False or not m.get("linear", True):
+                missing.append(p)
+        self.missing_pairs = missing
+        if missing:
+            msg = (f"Пары из config.PAIRS не найдены на Bybit как активные линейные бессрочные контракты: "
+                   f"{', '.join(missing)}. Котировок и сигналов по ним не будет; уберите их из списка.")
+            log.error(msg)
+            if on_market_alert is not None:
+                try:
+                    task = asyncio.get_running_loop().create_task(on_market_alert(msg))
+                    _closing.add(task)
+                    task.add_done_callback(_closing.discard)
+                except RuntimeError:
+                    pass
+        else:
+            log.info("all %d pairs are listed on Bybit", len(config.PAIRS))
+        return missing
+
+    def _report_feed(self, up: bool, detail: str = "") -> None:
+        """Tell the operator when the live feed goes down / comes back (audit P1-25).
+        Only real transitions are reported, at most once per FEED_ALERT_COOLDOWN per direction."""
+        if self._feed_reported is up:
+            return
+        first = self._feed_reported is None
+        self._feed_reported = up
+        if first and up:
+            return  # normal start, nothing to report
+        now = time.time()
+        if now - self._feed_alert_at.get(up, 0.0) < FEED_ALERT_COOLDOWN:
+            return
+        self._feed_alert_at[up] = now
+        if on_feed_change is None:
+            return
+        try:
+            task = asyncio.get_running_loop().create_task(on_feed_change(up, detail))
+        except RuntimeError:
+            return
+        _closing.add(task)
+        task.add_done_callback(_closing.discard)
+
     def _fail(self, exc: Exception) -> None:
+        self.last_error = type(exc).__name__
+        self._report_feed(False, type(exc).__name__)
         if self._live_ok is not False:
             log.warning("Bybit public API unavailable (%s). %s", type(exc).__name__,
                         "Using offline feed for DEMO." if config.ALLOW_OFFLINE_FEED else "")
@@ -310,14 +398,27 @@ class MarketData:
             result: dict[str, dict] = {}
             if self._should_try_live():
                 try:
+                    # Ask for ALL linear tickers and pick ours: passing a symbol list makes ccxt raise
+                    # BadSymbol for the whole call when a single pair is unknown, which used to switch
+                    # every pair to synthetic prices.
                     raw = await asyncio.wait_for(
-                        self.public.fetch_tickers([to_swap(p) for p in config.PAIRS]), timeout=8)
+                        self.public.fetch_tickers(None, {"category": "linear"}), timeout=8)
+                    wanted = {to_swap(p): p for p in config.PAIRS}
                     for sym, t in raw.items():
-                        result[to_pair(sym)] = {"symbol": to_pair(sym), "last": t.get("last"),
-                                                "percentage": t.get("percentage"), "high": t.get("high"),
-                                                "low": t.get("low"), "quoteVolume": t.get("quoteVolume"),
-                                                "source": "bybit"}
-                    self._live_ok = True
+                        pair = wanted.get(sym)
+                        if pair is None or not t.get("last"):
+                            continue
+                        result[pair] = {"symbol": pair, "last": t.get("last"),
+                                        "percentage": t.get("percentage"), "high": t.get("high"),
+                                        "low": t.get("low"), "quoteVolume": t.get("quoteVolume"),
+                                        "source": "bybit"}
+                    if not result:
+                        raise ccxt.ExchangeError("Bybit returned no tickers for configured pairs")
+                    absent = sorted(set(config.PAIRS) - set(result))
+                    if absent != self.missing_pairs and absent:
+                        log.error("Bybit returned no ticker for: %s (other pairs stay live)", ", ".join(absent))
+                    self.missing_pairs = absent
+                    self._mark_live()
                 except Exception as exc:  # noqa: BLE001 - any network/exchange failure
                     self._fail(exc)
             if not result:
@@ -325,10 +426,13 @@ class MarketData:
             self._tickers, self._tickers_ts = result, time.time()
             return result
 
-    async def price(self, pair: str) -> float:
+    async def price(self, pair: str, *, require_live: bool = False) -> float:
+        """Last price. With ``require_live`` a synthetic price is refused (for real-money paths)."""
         t = (await self.tickers()).get(pair)
         if not t or not t.get("last"):
             raise ExchangeError(f"Нет котировки для {pair}")
+        if require_live and t.get("source") != "bybit":
+            raise ExchangeError(f"Нет живой котировки Bybit для {pair}")
         return float(t["last"])
 
     async def ohlcv(self, pair: str, timeframe: str = "5m", limit: int = 250,
@@ -346,18 +450,34 @@ class MarketData:
         if cached and time.time() - cached[0] < ttl:
             return cached[1]
         rows: list | None = None
+        source = "bybit"
         if self._should_try_live():
             try:
                 since = None if end_ts is None else int((end_ts - limit * step) * 1000)
                 rows = await asyncio.wait_for(
                     self.public.fetch_ohlcv(to_swap(pair), timeframe, since=since, limit=limit), timeout=8)
-                self._live_ok = True
+                self._mark_live()
+            except ccxt.BadSymbol as exc:
+                # a problem with THIS pair only: never take the whole feed offline for it, and never
+                # invent candles for a symbol the exchange does not have
+                if pair not in self.missing_pairs:
+                    self.missing_pairs = sorted({*self.missing_pairs, pair})
+                    log.error("Bybit does not list %s (%s): no candles for it", pair, to_swap(pair))
+                raise ExchangeError(f"Bybit не торгует {pair}") from exc
             except Exception as exc:  # noqa: BLE001
                 self._fail(exc)
         if not rows:
             rows = self._offline.ohlcv(pair, timeframe, limit, end_ts=end_ts)
+            source = "offline"
         self._ohlcv_cache[key] = (time.time(), rows)
+        self._row_source[id(rows)] = source
+        if len(self._row_source) > 2000:
+            live_ids = {id(v[1]) for v in self._ohlcv_cache.values()}
+            self._row_source = {k: v for k, v in self._row_source.items() if k in live_ids}
         return rows
+
+    def rows_source(self, rows: list) -> str:
+        return self._row_source.get(id(rows), "bybit")
 
     async def frame(self, pair: str, timeframe: str = "5m", limit: int = 250,
                     end_ts: float | None = None) -> pd.DataFrame:
@@ -373,6 +493,7 @@ class MarketData:
             df = await asyncio.to_thread(lambda: add_indicators(ohlcv_to_df(rows)))
         else:
             df = add_indicators(ohlcv_to_df(rows))
+        df.attrs["source"] = self.rows_source(rows)
         if len(self._frame_cache) > 400:
             self._frame_cache.clear()
         self._frame_cache[key] = (rows, df)
@@ -381,7 +502,11 @@ class MarketData:
     async def analyze(self, pair: str) -> Signal:
         regime_df = await self.frame(pair, config.REGIME_TIMEFRAME, 250)
         entry_df = await self.frame(pair, config.ENTRY_TIMEFRAME, 1000)
-        return evaluate_mtf(pair, regime_df, entry_df, self.source)
+        # the signal's source is the worst of its inputs, not the global flag at this instant:
+        # a frame built from synthetic candles must never be labelled "bybit"
+        srcs = {regime_df.attrs.get("source", "bybit"), entry_df.attrs.get("source", "bybit"), self.source}
+        source = "offline" if "offline" in srcs else "bybit"
+        return evaluate_mtf(pair, regime_df, entry_df, source)
 
     async def scan(self, pairs: list[str] | None = None,
                    min_score: float = 0.0) -> tuple[Signal | None, list[Signal]]:
@@ -414,7 +539,7 @@ class MarketData:
             raise ExchangeError("Bybit недоступен — данные о фандинге получить нельзя")
         try:
             raw = await asyncio.wait_for(self.public.fetch_funding_rates([to_swap(p) for p in config.PAIRS]), 10)
-            self._live_ok = True
+            self._mark_live()
         except Exception as exc:  # noqa: BLE001
             self._fail(exc)
             raise ExchangeError("Bybit недоступен — данные о фандинге получить нельзя") from exc
@@ -729,6 +854,24 @@ def _round_qty(ex: ccxt.bybit, symbol: str, qty: float) -> float:
     return float(ex.amount_to_precision(symbol, qty))
 
 
+def check_tpsl(side: str, price: Real, tp: Real, sl: Real) -> None:
+    """Last line of defence for real orders, checked against the EXCHANGE's own price.
+
+    Whatever produced tp/sl upstream (a synthetic feed, a stale cache, mainnet prices used on
+    testnet), an order whose stop is on the wrong side of the market or absurdly far from it is
+    refused here instead of being sent. Compared in Decimal (no float money arithmetic)."""
+    p, t, s_ = (Decimal(str(x)) for x in (price, tp, sl))
+    if p <= 0 or t <= 0 or s_ <= 0:
+        raise ExchangeError("Некорректные цены TP/SL — ордер не отправлен")
+    ok_side = (s_ < p < t) if side == "buy" else (t < p < s_)
+    far = max(abs(t - p), abs(s_ - p)) / p > MAX_TPSL_DISTANCE
+    if not ok_side or far:
+        log.error("refusing order: %s price=%s tp=%s sl=%s (TP/SL not consistent with the exchange price)",
+                  side, price, tp, sl)
+        raise ExchangeError("Цены TP/SL не совпадают с текущей ценой Bybit — ордер не отправлен. "
+                            "Похоже, котировки устарели; попробуйте ещё раз.")
+
+
 async def open_position(mode: str, keys: tuple[str, str], pair: str, side: str, qty_usd: float,
                         leverage: int, tp: float, sl: float, link: str | None = None) -> dict:
     """Market order on the linear perpetual with exchange-side TP/SL.
@@ -751,6 +894,7 @@ async def open_position(mode: str, keys: tuple[str, str], pair: str, side: str, 
                 raise
         ticker = await ex.fetch_ticker(symbol)
         price = float(ticker["last"])
+        check_tpsl(side, price, tp, sl)
         qty = _round_qty(ex, symbol, qty_usd / price)
         market_info = ex.market(symbol)
         min_qty = (market_info.get("limits", {}).get("amount", {}) or {}).get("min") or 0
