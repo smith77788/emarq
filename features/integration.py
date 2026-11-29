@@ -264,6 +264,62 @@ async def record_closed_trade(trade: dict) -> None:
         log.exception("record_closed_trade failed")
 
 
+# ---------------------------------------------------------------- #9 demo shadow
+def record_shadow_from_trade(user_id: int, trade: dict, *, user_action: str = "taken",
+                             signal_id: int | None = None) -> int | None:
+    """Пишет завершённый цикл автотрейда в демо-тень (#9) честным результатом.
+
+    Берётся фактический исход реальной сделки (вход/выход/PnL) — тень не
+    пересимулируется и никогда не противоречит тому, что увидел пользователь.
+    Вызывать только для DEMO-режима: экран #9 помечен «виртуально/обучение».
+    Fail-safe: при любой ошибке возвращает None и не роняет сессию.
+    """
+    try:
+        from features.demo_shadow import store as shadow_store
+        from features.demo_shadow.engine import Outcome, ShadowResult
+        from features.demo_shadow.summary import UserAction
+
+        entry = float(trade.get("entry") or trade.get("entry_price") or 0)
+        exit_price = float(trade.get("exit_price") or 0)
+        if entry <= 0 or exit_price <= 0:
+            return None
+        qty = float(trade.get("qty") or 0) or (float(trade.get("notional") or 0) / entry)
+        size_usd = qty * entry if qty else float(trade.get("notional") or trade.get("stake") or 0)
+        if size_usd <= 0:
+            return None
+        side = str(trade.get("side") or trade.get("direction") or "buy").lower()
+        direction = "BUY" if side in ("buy", "long") else "SELL"
+        reason = str(trade.get("close_reason") or "").lower()
+        outcome = Outcome.TP if reason == "tp" else (Outcome.SL if reason == "sl" else Outcome.TIMEOUT)
+        pnl = float(trade.get("pnl") or 0)
+
+        def _iso(ts) -> str:
+            try:
+                return datetime.fromtimestamp(float(ts), tz=timezone.utc).isoformat()
+            except (TypeError, ValueError, OSError):
+                return datetime.now(timezone.utc).isoformat()
+
+        result = ShadowResult(
+            pair=str(trade.get("pair") or ""), direction=direction, entry=entry, entry_fill=entry,
+            exit=exit_price, sl=float(trade.get("sl") or trade.get("init_sl") or 0),
+            tp=float(trade.get("tp") or 0), size_usd=size_usd, qty=qty,
+            fee_usd=float(trade.get("fee") or 0), pnl_usd=pnl,
+            pnl_pct=(pnl / size_usd) if size_usd else 0.0, outcome=outcome, bars_held=0,
+        )
+        conn = _feature_conn()
+        try:
+            return shadow_store.record(
+                conn, user_id, result, signal_id=signal_id,
+                opened_at=_iso(trade.get("opened_at")), closed_at=_iso(trade.get("closed_at")),
+                user_action=UserAction(user_action).value,
+            )
+        finally:
+            conn.close()
+    except Exception:  # noqa: BLE001 — демо-тень не должна ронять сессию
+        log.exception("record_shadow_from_trade failed")
+        return None
+
+
 # ---------------------------------------------------------------- #3 explanation
 def signal_explanation(signal, plan_info: dict) -> str:
     """signal_card_extra: добавляет блок «Почему этот вход» (#3) в карточку сигнала."""
