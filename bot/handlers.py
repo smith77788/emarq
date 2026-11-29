@@ -19,6 +19,7 @@ from aiogram.types import (
     MenuButtonWebApp,
     Message,
     PreCheckoutQuery,
+    ReplyKeyboardRemove,
     WebAppInfo,
 )
 
@@ -275,12 +276,11 @@ async def send_main_menu(target: Message, user: dict) -> None:
     unlocked = await at.unlocked_levels(user)
     lv = config.get_level(min(user["level"], unlocked))
     bal = await at.get_balance(user)
-    text = (f"🏠 <b>Главное меню</b>\n\n"
-            f"🎮 Счёт: <b>{mode_label(user)}</b> · 💰 {money(bal)}\n"
-            f"🎯 Стратегия: <b>{lv.title}</b> · ⏳ {user['expiration']}\n"
-            f"{config.UNIT_EMOJI} {config.UNIT_TITLE}: <b>{user['mints']}</b>\n\n"
-            "Нужна помощь? Раздел <b>Поддержка</b> в Mini App или FAQ.\n"
-            f"👀 Нажми «🚀 Запустить АВТОТРЕЙД {mode_label(user)}».")
+    text = (f"<b>Главное меню</b>\n\n"
+            f"Счёт — <b>{mode_label(user)}</b> · {money(bal)}\n"
+            f"Стратегия — <b>{lv.title}</b> · {user['expiration']}\n"
+            f"{config.UNIT_TITLE} — <b>{user['mints']}</b>\n\n"
+            "Помощь — раздел «Поддержка» в Mini App или FAQ.")
     await target.answer(text, reply_markup=kb.main_menu(user["mode"]))
 
 
@@ -309,12 +309,12 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
         )
     else:
         await message.answer(
-            f"👋 <b>С возвращением, {e(u.first_name or 'трейдер')}!</b>\n\n"
-            f"У тебя <b>{config.units(user['mints'])}</b> {config.UNIT_EMOJI} и {money(await at.get_balance(user))} "
+            f"<b>С возвращением, {e(u.first_name or 'трейдер')}.</b>\n\n"
+            f"У тебя <b>{config.units(user['mints'])}</b> и {money(await at.get_balance(user))} "
             f"на счёте {mode_label(user)}.",
             reply_markup=kb.main_menu(user["mode"]),
         )
-    await message.answer("⌨️ Меню управления — кнопки снизу 👇", reply_markup=kb.reply_menu(user["mode"]))
+    await message.answer("Управление — кнопками под сообщениями.", reply_markup=ReplyKeyboardRemove())
     await update_pin(u.id)
 
 
@@ -414,8 +414,6 @@ async def cb_set_mode(cb: CallbackQuery) -> None:
         await at.get_balance(user, mode, refresh=True)
     await cb.answer(f"Активный счёт: {config.MODE_LABELS[mode]}")
     await safe_edit(cb, await account_text(await db.get_user(user["id"])), kb.account_kb(mode))
-    if cb.message:
-        await cb.message.answer("⌨️ Меню обновлено", reply_markup=kb.reply_menu(mode))
     await update_pin(user["id"])
 
 
@@ -599,9 +597,9 @@ async def cb_wheel(cb: CallbackQuery) -> None:
     wait = int(user["last_wheel_at"] + config.WHEEL_COOLDOWN_HOURS * 3600 - time.time())
     await cb.answer()
     sectors = " · ".join(f"{s}" for s in sorted(set(config.WHEEL_SECTORS)))
-    text = ("🎰 <b>Колесо Фортуны</b>\n\n"
-            f"Раз в {config.WHEEL_COOLDOWN_HOURS} часа крути колесо и получай бонусные Orbis: {sectors} 🟠\n\n")
-    text += "Колесо готово — жми «Крутить!»" if wait <= 0 else f"⏳ Следующая попытка через {_fmt_wait(wait)}"
+    text = ("<b>Колесо Фортуны</b>\n\n"
+            f"Раз в {config.WHEEL_COOLDOWN_HOURS} ч — бонусные Orbis: {sectors}\n\n")
+    text += "Готово к спину." if wait <= 0 else f"Следующая попытка через {_fmt_wait(wait)}"
     if cb.message:
         await cb.message.answer(text, reply_markup=kb.wheel_kb(wait <= 0))
 
@@ -613,24 +611,32 @@ async def cb_wheel_spin(cb: CallbackQuery) -> None:
     if not res["ok"]:
         await cb.answer(f"Следующая попытка через {_fmt_wait(res['wait'])}", show_alert=True)
         return
-    await cb.answer("Крутим! 🎰")
+    await cb.answer()
     sectors = res["sectors"]
-    frames = 12
     msg = cb.message
-    if msg:
-        for i in range(frames):
-            idx = (res["sector"] - frames + 1 + i) % len(sectors)
-            row = " ".join(("[" + str(sectors[(idx + k) % len(sectors)]) + "]") if k == 0 else
-                           str(sectors[(idx + k) % len(sectors)]) for k in range(-2, 3))
-            try:
-                await msg.edit_text(f"🎰 <b>Колесо крутится…</b>\n\n<code>{row}</code>\n\n{'🟠' * (i % 4 + 1)}")
-            except TelegramBadRequest:
-                pass
-            await asyncio.sleep(0.25 + i * 0.03)
-        await msg.edit_text(f"🎉 <b>Выигрыш: +{config.units(res['prize'])}!</b> {config.UNIT_EMOJI}\n\n"
-                            f"Теперь у тебя <b>{config.units(res['mints'])}</b> — это {res['mints']} циклов автотрейда.\n"
-                            f"Возвращайся через {config.WHEEL_COOLDOWN_HOURS} часа!",
-                            reply_markup=kb.wheel_kb(False))
+    if not msg:
+        return
+
+    def reel(value, *, spinning: bool, tail: str = "") -> str:
+        box = (f"<code>╭───────────╮\n"
+               f"│   {str(value).center(5)}   │\n"
+               f"╰───────────╯</code>")
+        if spinning:
+            return f"<b>Колесо Фортуны</b>\n\n{box}\n\nвращается{tail}"
+        return (f"<b>Колесо Фортуны</b>\n\n{box}\n\n"
+                f"Выигрыш: <b>+{config.units(res['prize'])}</b> 🟠\n"
+                f"Баланс: <b>{config.units(res['mints'])}</b> · {res['mints']} циклов автотрейда\n"
+                f"Следующий спин через {config.WHEEL_COOLDOWN_HOURS} ч")
+
+    frames = 14
+    for i in range(frames):
+        idx = (res["sector"] - frames + 1 + i) % len(sectors)
+        try:
+            await msg.edit_text(reel(sectors[idx], spinning=True, tail="." * (i % 3 + 1)))
+        except TelegramBadRequest:
+            pass
+        await asyncio.sleep(0.16 + i * 0.045)  # eases out, like a wheel slowing to a stop
+    await msg.edit_text(reel(res["prize"], spinning=False), reply_markup=kb.wheel_kb(False))
 
 
 # -------------------------------------------------------------------- invite
@@ -1089,4 +1095,4 @@ async def cmd_stats(message: Message) -> None:
 @router.message(F.text)
 async def fallback(message: Message) -> None:
     user = await ensure_user(message)
-    await message.answer("Не понял команду 🤔 Воспользуйся меню 👇", reply_markup=kb.main_menu(user["mode"]))
+    await message.answer("Не понял команду. Воспользуйся меню ниже.", reply_markup=kb.main_menu(user["mode"]))

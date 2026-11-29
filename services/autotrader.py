@@ -142,12 +142,14 @@ async def unlocked_levels(user: dict, mode: str | None = None) -> int:
 
 
 async def progress_line(user: dict) -> str:
-    """Text of the pinned status message."""
+    """Text of the pinned status message: one quiet line, levels as a filled/empty track."""
     mode = user["mode"]
+    total = len(config.LEVELS)
     passed = int(user["demo_progress"]) if mode == config.MODE_DEMO else await unlocked_levels(user, mode)
-    marks = "".join("✅" if i < passed else "❌" for i in range(len(config.LEVELS)))
+    passed = max(0, min(total, passed))
+    track = "●" * passed + "○" * (total - passed)
     bal = await get_balance(user, mode)
-    return f"🏆 Прогресс: {marks}  💰 ${bal:,.2f} [{config.MODE_LABELS[mode]}]"
+    return f"Уровни {track}  {passed}/{total}   ·   ${bal:,.2f} · {config.MODE_LABELS[mode]}"
 
 
 # ---------------------------------------------------------------- position sizing
