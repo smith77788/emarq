@@ -1,0 +1,959 @@
+"""Trading engine: account helpers, position lifecycle, autotrade sessions, copytrading.
+
+The engine knows nothing about Telegram. The bot plugs in UI callbacks through
+``SessionUI`` and the global hooks ``on_trade_closed`` / ``on_balance_changed``.
+
+Deposit protection (enforced here, in the execution engine):
+* risk per trade 0.5-1% of the deposit: size = deposit x risk / |entry - stop|;
+* stop = 1.5 x ATR(1h) (clamped around the level stop), take-profit >= 2R;
+* leverage 2-5x (hard cap MAX_LEVERAGE), isolated margin on Bybit, exchange-side TP/SL;
+* total open risk <= MAX_OPEN_RISK_PCT, correlated same-direction positions refused;
+* daily loss stop, risk halved at -10% from the equity peak, kill switch at -20%;
+* volatility filter (no entries when ATR is above its 95th percentile);
+* NO martingale / averaging down. Optional pyramiding adds only to a winning
+  position after the stop is at breakeven, so total risk never grows.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import random
+import time
+from dataclasses import dataclass, field
+from typing import Awaitable, Callable, Protocol
+
+import config
+from database import db
+from services import market_data as md
+from services.market_data import ExchangeError, Signal, market
+
+log = logging.getLogger(__name__)
+
+TAKER_FEE = 0.00055  # Bybit linear taker fee, applied to DEMO fills for realism
+
+TradeHook = Callable[[dict], Awaitable[None]]
+UserHook = Callable[[int], Awaitable[None]]
+
+on_trade_closed: TradeHook | None = None
+on_trade_opened: TradeHook | None = None
+on_balance_changed: UserHook | None = None
+on_risk_alert: Callable[[int, str, float], Awaitable[None]] | None = None
+
+# Extension points for optional add-on packages (e.g. features/). Each pre-order hook gets
+# (state, order) dicts and may return {"action": "allow" | "reduce" | "halt", "factor": 0.5,
+# "reason": "..."}; trade-closed listeners receive the closed trade row (pnl, risk_usd, r_multiple).
+PreOrderHook = Callable[[dict, dict], Awaitable[dict | None]]
+pre_order_hooks: list[PreOrderHook] = []
+trade_closed_listeners: list[TradeHook] = []
+
+
+async def _run_pre_order_hooks(user: dict, mode: str, plan: "Plan", balance: float, source: str) -> "Plan":
+    if not pre_order_hooks:
+        return plan
+    rs = await risk_state(user, mode, balance)
+    state = {"user_id": user["id"], "mode": mode, "balance": balance, **rs,
+             "open_trades": await db.open_trades(user["id"], mode)}
+    for hook in pre_order_hooks:
+        order = {"pair": plan.pair, "side": plan.side, "entry": plan.entry, "sl": plan.sl, "tp": plan.tp,
+                 "qty": plan.qty, "notional": plan.notional, "leverage": plan.leverage,
+                 "risk_usd": plan.risk_usd, "source": source}
+        decision = await hook(state, order) or {}
+        action = decision.get("action", "allow")
+        if action == "halt":
+            raise TradeError(decision.get("reason") or "Сделка заблокирована риск-модулем")
+        if action == "reduce":
+            f = max(0.0, min(1.0, float(decision.get("factor", 0.5))))
+            plan = Plan(plan.pair, plan.side, plan.entry, plan.tp, plan.sl, plan.notional * f, plan.margin * f,
+                        plan.qty * f, plan.leverage, plan.risk_usd * f)
+            if plan.notional < config.MIN_ORDER_USD:
+                raise TradeError(decision.get("reason") or "Риск-модуль уменьшил объём ниже минимального")
+    return plan
+
+
+class TradeError(Exception):
+    """Validation / risk error shown to the user."""
+
+
+# --------------------------------------------------------------------- account
+async def keys_for(user_id: int, mode: str) -> tuple[str, str] | None:
+    if mode == config.MODE_DEMO:
+        return None
+    return await db.get_api_keys(user_id, mode)
+
+
+async def locked_margin(user_id: int, mode: str) -> float:
+    return sum(float(t["stake"]) for t in await db.open_trades(user_id, mode))
+
+
+async def get_balance(user: dict, mode: str | None = None, refresh: bool = False) -> float:
+    """DEMO balance from DB; real balance from Bybit (cached in DB on failure)."""
+    mode = mode or user["mode"]
+    if mode == config.MODE_DEMO:
+        fresh = await db.get_user(user["id"])
+        return round(float((fresh or user)["demo_balance"]), 2)
+    cached = float(user.get("real_balance", {}).get(mode, 0) or 0)
+    if not refresh:
+        return cached
+    keys = await keys_for(user["id"], mode)
+    if not keys:
+        return 0.0
+    try:
+        bal = await md.fetch_usdt_balance(mode, keys)
+    except ExchangeError as exc:
+        log.info("balance refresh failed for %s: %s", user["id"], exc)
+        return cached
+    await db.set_real_balance(user["id"], mode, bal)
+    if mode == config.MODE_MAINNET:
+        await _check_tier_bonus(user["id"], bal)
+    return round(bal, 2)
+
+
+def tier_for_balance(balance: float) -> int:
+    """Number of deposit tiers reached (0..5)."""
+    return sum(1 for lv in config.LEVELS if balance >= lv.min_deposit)
+
+
+async def _check_tier_bonus(user_id: int, balance: float) -> None:
+    user = await db.get_user(user_id)
+    if not user:
+        return
+    reached = tier_for_balance(balance)
+    if reached > int(user["tier_claimed"]):
+        total = sum(lv.tier_bonus for lv in config.LEVELS[int(user["tier_claimed"]):reached])
+        await db.update_user(user_id, tier_claimed=reached)
+        await db.add_mints(user_id, total, f"tier:{reached}")
+        lv = config.get_level(reached)
+        await db.add_notification(user_id, f"🏆 Достигнут уровень {lv.tier_emoji} {lv.tier}: +{total} Минтов", "bonus")
+        if user.get("ref_by") and not user["ref_funded_paid"]:
+            await db.update_user(user_id, ref_funded_paid=1)
+            await db.add_mints(user["ref_by"], config.REFERRAL_FUNDED_BONUS, f"referral_funded:{user_id}")
+            await db.add_notification(user["ref_by"], f"🎁 Ваш друг подключил реальный счёт: "
+                                                      f"+{config.REFERRAL_FUNDED_BONUS} Минтов", "bonus")
+
+
+async def unlocked_levels(user: dict, mode: str | None = None) -> int:
+    """How many levels (1..5) the user may trade in the given mode."""
+    mode = mode or user["mode"]
+    if mode == config.MODE_DEMO:
+        return min(len(config.LEVELS), int(user["demo_progress"]) + 1)
+    if mode == config.MODE_TESTNET:
+        return len(config.LEVELS)  # testnet funds are free, everything is open for testing
+    return max(1, tier_for_balance(await get_balance(user, mode)))
+
+
+async def progress_line(user: dict) -> str:
+    """Text of the pinned status message."""
+    mode = user["mode"]
+    passed = int(user["demo_progress"]) if mode == config.MODE_DEMO else await unlocked_levels(user, mode)
+    marks = "".join("✅" if i < passed else "❌" for i in range(len(config.LEVELS)))
+    bal = await get_balance(user, mode)
+    return f"🏆 Прогресс: {marks}  💰 ${bal:,.2f} [{config.MODE_LABELS[mode]}]"
+
+
+# ---------------------------------------------------------------- position sizing
+@dataclass
+class Plan:
+    pair: str
+    side: str
+    entry: float
+    tp: float
+    sl: float
+    notional: float
+    margin: float
+    qty: float
+    leverage: int
+    risk_usd: float
+
+
+def stop_distance(level: config.Level, price: float, atr: float | None) -> float:
+    """Stop distance as a fraction of price: 1.5 x ATR, clamped to [0.5, 2] x level stop."""
+    base = level.sl_pct / 100
+    if not atr or atr <= 0:
+        return base
+    return min(max(config.ATR_SL_MULT * atr / price, base * 0.5), base * 2)
+
+
+def make_plan(pair: str, side: str, price: float, balance: float, level: config.Level,
+              stake: float | None = None, atr: float | None = None, risk_mult: float = 1.0) -> Plan:
+    if side not in ("buy", "sell"):
+        raise TradeError("Направление должно быть BUY или SELL")
+    if price <= 0:
+        raise TradeError("Нет цены")
+    sl_d = stop_distance(level, price, atr)
+    tp_d = max(level.tp_pct / 100, config.MIN_REWARD_RISK * sl_d)
+    if side == "buy":
+        tp, sl = price * (1 + tp_d), price * (1 - sl_d)
+    else:
+        tp, sl = price * (1 - tp_d), price * (1 + sl_d)
+    lev = max(1, min(level.leverage, config.MAX_LEVERAGE))
+    max_risk = balance * min(level.risk_pct, config.MAX_RISK_PCT) / 100 * risk_mult
+    if stake is None:
+        notional = min(max_risk / sl_d, balance * lev)
+    else:
+        if stake > balance * config.MANUAL_MAX_STAKE_PCT / 100:
+            raise TradeError(f"Сумма сделки не может превышать {config.MANUAL_MAX_STAKE_PCT:g}% баланса")
+        notional = stake * lev
+        if notional * sl_d > max_risk * 1.0001:
+            allowed = max_risk / sl_d / lev
+            raise TradeError(f"Риск сделки превышает {min(level.risk_pct, config.MAX_RISK_PCT) * risk_mult:g}% "
+                             f"депозита. Максимальная сумма сейчас: ${allowed:,.2f}")
+    margin = notional / lev
+    if notional < config.MIN_ORDER_USD:
+        raise TradeError(f"Минимальный объём позиции ${config.MIN_ORDER_USD:g}. Пополните баланс или увеличьте сумму.")
+    return Plan(pair, side, price, tp, sl, notional, margin, notional / price, lev, notional * sl_d)
+
+
+def pnl_of(side: str, entry: float, exit_price: float, qty: float) -> float:
+    gross = (exit_price - entry) * qty * (1 if side == "buy" else -1)
+    fees = (entry + exit_price) * qty * TAKER_FEE
+    return gross - fees
+
+
+def trade_risk(t: dict) -> float:
+    """Money lost if the trade's current stop is hit (0 once the stop is at breakeven or better)."""
+    if not t.get("sl"):
+        return 0.0
+    loss = (t["entry"] - t["sl"]) * t["qty"] if t["side"] == "buy" else (t["sl"] - t["entry"]) * t["qty"]
+    return max(0.0, loss)
+
+
+# ---------------------------------------------------------------- deposit guard
+def _k(name: str, mode: str) -> str:
+    return f"{name}_{mode}"
+
+
+async def risk_state(user: dict, mode: str, balance: float | None = None) -> dict:
+    """Peak equity, drawdown, risk multiplier, kill switch and daily stop for an account."""
+    if balance is None:
+        balance = await get_balance(user, mode)
+    st = user.get("settings") or {}
+    peak = max(float(st.get(_k("peak", mode)) or 0), balance)
+    dd = (peak - balance) / peak * 100 if peak > 0 else 0.0
+    day = await db.daily_pnl(user["id"], mode)
+    daily_limit = -balance * config.DAILY_LOSS_LIMIT_PCT / 100
+    return {
+        "balance": balance, "peak": peak, "drawdown": round(dd, 2),
+        "risk_mult": 0.5 if dd >= config.DRAWDOWN_HALVE_PCT else 1.0,
+        "killed": bool(st.get(_k("kill", mode))), "daily_pnl": round(day, 2),
+        "daily_stop": day <= daily_limit < 0, "daily_limit": round(daily_limit, 2),
+    }
+
+
+async def update_equity(user_id: int, mode: str) -> None:
+    """Track the equity peak and trip the kill switch on a deep drawdown."""
+    user = await db.get_user(user_id)
+    if not user:
+        return
+    bal = await get_balance(user, mode)
+    st = user["settings"]
+    peak = max(float(st.get(_k("peak", mode)) or 0), bal)
+    updates: dict = {}
+    if peak != st.get(_k("peak", mode)):
+        updates[_k("peak", mode)] = peak
+    dd = (peak - bal) / peak * 100 if peak > 0 else 0
+    if dd >= config.KILL_SWITCH_PCT and not st.get(_k("kill", mode)):
+        updates[_k("kill", mode)] = True
+        await db.add_notification(user_id, f"🛑 Kill switch: просадка {dd:.1f}% от пика на счёте "
+                                           f"{config.MODE_LABELS[mode]}. Торговля остановлена. Проверьте стратегию "
+                                           "и сбросьте блокировку в настройках, если готовы продолжить.", "warning")
+        if on_risk_alert:
+            asyncio.create_task(_safe(on_risk_alert(user_id, mode, dd)))
+    if updates:
+        await db.update_settings(user_id, **updates)
+
+
+async def reset_kill_switch(user_id: int, mode: str) -> None:
+    user = await db.get_user(user_id)
+    if not user:
+        return
+    bal = await get_balance(user, mode)
+    await db.update_settings(user_id, **{_k("kill", mode): False, _k("peak", mode): bal})
+
+
+async def guard(user: dict, mode: str, plan: Plan, balance: float) -> None:
+    """Hard deposit-protection checks for a NEW position (raise TradeError to refuse)."""
+    rs = await risk_state(user, mode, balance)
+    if rs["killed"]:
+        raise TradeError(f"🛑 Kill switch: просадка от пика превысила {config.KILL_SWITCH_PCT:g}%. "
+                         "Торговля на этом счёте остановлена до ручного сброса в настройках.")
+    if rs["daily_stop"]:
+        raise TradeError(f"Дневной стоп: убыток за сутки достиг {config.DAILY_LOSS_LIMIT_PCT:g}% депозита. "
+                         "Новые сделки — завтра.")
+    opened = [t for t in await db.open_trades(user["id"], mode)]
+    open_risk = sum(trade_risk(t) for t in opened)
+    if open_risk + plan.risk_usd > balance * config.MAX_OPEN_RISK_PCT / 100 + 1e-9:
+        raise TradeError(f"Суммарный открытый риск превысит {config.MAX_OPEN_RISK_PCT:g}% депозита. "
+                         "Дождитесь закрытия позиций.")
+    for t in opened:
+        if t["side"] != plan.side or t.get("parent_id"):
+            continue
+        if t["pair"] == plan.pair:
+            raise TradeError(f"По {plan.pair} уже открыта позиция в эту сторону — добавлять к ней можно только "
+                             "пирамидингом после безубытка.")
+        try:
+            corr = await market.correlation(t["pair"], plan.pair)
+        except Exception:  # noqa: BLE001 - correlation is a safety check, do not fail open silently
+            corr = 1.0 if t["pair"] == plan.pair else 0.0
+        if corr > config.CORRELATION_LIMIT:
+            raise TradeError(f"{plan.pair} сильно коррелирует с открытой позицией {t['pair']} "
+                             f"(ρ={corr:.2f}). Это была бы одна и та же ставка — вход отклонён.")
+
+
+# ---------------------------------------------------------------- open / close
+_trade_events: dict[int, asyncio.Event] = {}
+
+
+async def open_trade(user_id: int, *, pair: str, side: str, level_id: int, expiration: str,
+                     source: str, mode: str | None = None, stake: float | None = None,
+                     session_id: int | None = None, cycle: int | None = None,
+                     leader_id: int | None = None, signal: Signal | None = None,
+                     atr: float | None = None) -> dict:
+    user = await db.get_user(user_id)
+    if not user:
+        raise TradeError("Пользователь не найден")
+    mode = mode or user["mode"]
+    if pair not in config.PAIRS:
+        raise TradeError("Неизвестная пара")
+    level = config.get_level(level_id)
+    if level.id > await unlocked_levels(user, mode):
+        raise TradeError(f"Уровень {level.name} ещё не открыт для этого счёта")
+    opened = await db.open_trades(user_id)
+    if len(opened) >= config.MAX_OPEN_POSITIONS:
+        raise TradeError(f"Максимум {config.MAX_OPEN_POSITIONS} открытых позиций")
+    if mode != config.MODE_DEMO and any(t["pair"] == pair and t["mode"] == mode for t in opened):
+        raise TradeError(f"По {pair} уже есть открытая позиция")
+    exp_s = config.EXPIRATIONS.get(expiration, 900)
+    if atr is None:
+        atr = signal.atr if signal else None
+    if atr is None:
+        try:
+            sig = await market.analyze(pair)
+            atr = sig.atr
+            if sig.vol_blocked:
+                raise TradeError(f"Волатильность {pair} экстремальная (ATR выше "
+                                 f"{config.ATR_PERCENTILE_LIMIT:g} перцентиля) — новые входы запрещены.")
+        except md.ExchangeError:
+            atr = None
+    elif signal and signal.vol_blocked:
+        raise TradeError("Волатильность экстремальная — новые входы запрещены.")
+
+    if mode == config.MODE_DEMO:
+        equity = await get_balance(user, mode)
+        free = equity - await locked_margin(user_id, mode)
+        price = await market.price(pair)
+        slip = price * config.SLIPPAGE_BPS / 10000
+        price = price + slip if side == "buy" else price - slip
+        rs = await risk_state(user, mode, equity)
+        plan = make_plan(pair, side, price, equity, level, stake, atr, rs["risk_mult"])
+        if plan.margin > free:
+            raise TradeError("Недостаточно свободного демо-баланса")
+        await guard(user, mode, plan, equity)
+        plan = await _run_pre_order_hooks(user, mode, plan, equity, source)
+        order_id = None
+    else:
+        keys = await keys_for(user_id, mode)
+        if not keys:
+            raise TradeError("Подключите API-ключи Bybit для этого режима")
+        balance = await get_balance(user, mode, refresh=True)
+        price = await market.price(pair) if mode == config.MODE_MAINNET else 0.0
+        if not price:
+            price = await _testnet_price(keys, pair)
+        rs = await risk_state(user, mode, balance)
+        plan = make_plan(pair, side, price, balance, level, stake, atr, rs["risk_mult"])
+        await guard(user, mode, plan, balance)
+        plan = await _run_pre_order_hooks(user, mode, plan, balance, source)
+        try:
+            res = await md.open_position(mode, keys, pair, side, plan.notional, plan.leverage, plan.tp, plan.sl)
+        except ExchangeError as exc:
+            raise TradeError(str(exc)) from exc
+        plan.entry, plan.qty, order_id = res["entry"], res["qty"], res["order_id"]
+        # re-anchor TP/SL bookkeeping to the actual fill
+        plan = Plan(pair, side, plan.entry, plan.tp, plan.sl, plan.qty * plan.entry,
+                    plan.qty * plan.entry / plan.leverage, plan.qty, plan.leverage,
+                    plan.qty * abs(plan.entry - plan.sl))
+
+    trade_id = await db.create_trade(
+        user_id=user_id, mode=mode, pair=pair, side=side, stake=round(plan.margin, 4), qty=plan.qty,
+        leverage=plan.leverage, entry=plan.entry, tp=plan.tp, sl=plan.sl, source=source,
+        session_id=session_id, cycle=cycle, leader_id=leader_id,
+        signal=signal.code() if signal else None, order_id=order_id, init_sl=plan.sl,
+        risk_usd=round(plan.risk_usd, 4),
+        opened_at=time.time(), expires_at=time.time() + exp_s,
+    )
+    _trade_events[trade_id] = asyncio.Event()
+    trade = await db.get_trade(trade_id)
+    if on_trade_opened and trade:
+        asyncio.create_task(_safe(on_trade_opened(trade)))
+    # copytrading: mirror manual/auto trades of public profiles to their followers
+    if source != "copy" and user["public_profile"]:
+        asyncio.create_task(_safe(mirror_to_followers(user_id, pair, side, level.id, signal)))
+    return trade  # type: ignore[return-value]
+
+
+async def _testnet_price(keys, pair: str) -> float:
+    ex = md.private_client(config.MODE_TESTNET, *keys)
+    try:
+        return float((await ex.fetch_ticker(md.to_swap(pair)))["last"])
+    except Exception as exc:  # noqa: BLE001
+        raise TradeError("Не удалось получить цену с Bybit Testnet") from exc
+    finally:
+        await ex.close()
+
+
+async def _safe(coro) -> None:
+    try:
+        await coro
+    except Exception:  # noqa: BLE001
+        log.exception("background hook failed")
+
+
+async def finalize_trade(trade: dict, exit_price: float, reason: str, pnl: float | None = None) -> dict | None:
+    if pnl is None:
+        pnl = pnl_of(trade["side"], trade["entry"], exit_price, trade["qty"])
+    pnl_pct = pnl / trade["stake"] * 100 if trade["stake"] else 0.0
+    if not await db.close_trade(trade["id"], exit_price, round(pnl, 4), round(pnl_pct, 2), reason):
+        return None  # already closed elsewhere
+    if trade["mode"] == config.MODE_DEMO:
+        await db.adjust_demo_balance(trade["user_id"], pnl)
+    else:
+        user = await db.get_user(trade["user_id"])
+        if user:
+            await get_balance(user, trade["mode"], refresh=True)
+    await update_equity(trade["user_id"], trade["mode"])
+    closed = await db.get_trade(trade["id"])
+    ev = _trade_events.pop(trade["id"], None)
+    if ev:
+        ev.set()
+    if closed and on_trade_closed and trade["user_id"] > 0:
+        asyncio.create_task(_safe(on_trade_closed(closed)))
+    if closed:
+        risk = float(closed.get("risk_usd") or 0)
+        closed["r_multiple"] = round(float(closed["pnl"] or 0) / risk, 3) if risk > 0 else None
+        for listener in trade_closed_listeners:
+            asyncio.create_task(_safe(listener(closed)))
+    if on_balance_changed and trade["user_id"] > 0:
+        asyncio.create_task(_safe(on_balance_changed(trade["user_id"])))
+    return closed
+
+
+async def close_trade(user_id: int, trade_id: int, reason: str = "manual") -> dict:
+    trade = await db.get_trade(trade_id)
+    if not trade or trade["user_id"] != user_id:
+        raise TradeError("Сделка не найдена")
+    if trade["status"] != "open":
+        raise TradeError("Сделка уже закрыта")
+    if trade["mode"] == config.MODE_DEMO:
+        price = await market.price(trade["pair"])
+        slip = price * config.SLIPPAGE_BPS / 10000
+        price = price - slip if trade["side"] == "buy" else price + slip
+    else:
+        keys = await keys_for(user_id, trade["mode"])
+        if not keys:
+            raise TradeError("Нет API-ключей для закрытия позиции")
+        try:
+            price = await md.close_position(trade["mode"], keys, trade["pair"], trade["side"], trade["qty"])
+        except ExchangeError as exc:
+            raise TradeError(str(exc)) from exc
+    closed = await finalize_trade(trade, price, reason)
+    if not closed:
+        raise TradeError("Сделка уже закрыта")
+    return closed
+
+
+async def wait_trade(trade_id: int, timeout: float) -> dict | None:
+    ev = _trade_events.get(trade_id)
+    if ev:
+        try:
+            await asyncio.wait_for(ev.wait(), timeout)
+        except asyncio.TimeoutError:
+            pass
+    return await db.get_trade(trade_id)
+
+
+# --------------------------------------------------------------- position monitor
+class PositionMonitor:
+    """Closes DEMO positions on TP/SL/expiry and reconciles real positions with Bybit."""
+
+    def __init__(self) -> None:
+        self._task: asyncio.Task | None = None
+        self._last_real_check = 0.0
+
+    def start(self) -> None:
+        if not self._task:
+            self._task = asyncio.create_task(self._run(), name="position-monitor")
+
+    async def stop(self) -> None:
+        if self._task:
+            self._task.cancel()
+            try:
+                await self._task
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                pass
+            self._task = None
+
+    async def _run(self) -> None:
+        while True:
+            try:
+                await self.tick()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001
+                log.exception("position monitor tick failed")
+            await asyncio.sleep(1.0)
+
+    async def tick(self) -> None:
+        trades = await db.open_trades()
+        if not trades:
+            return
+        now = time.time()
+        demo = [t for t in trades if t["mode"] == config.MODE_DEMO]
+        if demo:
+            tickers = await market.tickers()
+            for t in demo:
+                if t["id"] not in _trade_events:
+                    _trade_events[t["id"]] = asyncio.Event()
+                last = (tickers.get(t["pair"]) or {}).get("last")
+                if not last:
+                    continue
+                last = float(last)
+                buy = t["side"] == "buy"
+                await self._manage_winner(t, last)
+                t = await db.get_trade(t["id"]) or t
+                if t["status"] != "open":
+                    continue
+                if (buy and last >= t["tp"]) or (not buy and last <= t["tp"]):
+                    await finalize_trade(t, t["tp"], "tp")
+                elif (buy and last <= t["sl"]) or (not buy and last >= t["sl"]):
+                    await finalize_trade(t, t["sl"], "sl")
+                elif t["expires_at"] and now >= t["expires_at"]:
+                    await finalize_trade(t, last, "expiry")
+        real = [t for t in trades if t["mode"] != config.MODE_DEMO]
+        if real and now - self._last_real_check >= 3:
+            self._last_real_check = now
+            await asyncio.gather(*(self._check_real(t, now) for t in real), return_exceptions=True)
+
+    async def _manage_winner(self, t: dict, last: float) -> None:
+        """Breakeven at +1R; optional pyramiding (DEMO) once the stop is at breakeven."""
+        init_sl = t.get("init_sl") or t["sl"]
+        r = abs(t["entry"] - init_sl)
+        if r <= 0 or t.get("parent_id"):
+            return
+        gain_r = ((last - t["entry"]) if t["side"] == "buy" else (t["entry"] - last)) / r
+        if not t["be_moved"] and gain_r >= config.BREAKEVEN_AT_R:
+            # breakeven plus round-trip fees, so a stop-out is not a loss
+            fee_pad = t["entry"] * TAKER_FEE * 2.2
+            be = t["entry"] + fee_pad if t["side"] == "buy" else t["entry"] - fee_pad
+            if t["mode"] != config.MODE_DEMO:
+                keys = await keys_for(t["user_id"], t["mode"])
+                if not keys:
+                    return
+                try:
+                    await md.set_stop_loss(t["mode"], keys, t["pair"], be)
+                except ExchangeError as exc:
+                    log.warning("breakeven failed for %s: %s", t["id"], exc)
+                    return
+            await db.update_trade(t["id"], sl=be, be_moved=1)
+            t = {**t, "sl": be, "be_moved": 1}
+        if (t["be_moved"] and not t["pyramided"] and t["mode"] == config.MODE_DEMO and t["source"] == "auto"
+                and gain_r >= config.PYRAMID_AT_R):
+            user = await db.get_user(t["user_id"])
+            if not user or not user["settings"].get("pyramiding"):
+                return
+            await db.update_trade(t["id"], pyramided=1)
+            qty = t["qty"] * config.PYRAMID_SIZE
+            # add-on stop at the original entry: its risk is half of what the parent no longer carries
+            add_sl = t["entry"]
+            stake = qty * last / t["leverage"]
+            free = float(user["demo_balance"]) - await locked_margin(user["id"], config.MODE_DEMO)
+            if stake > free or qty * last < config.MIN_ORDER_USD:
+                return
+            child_id = await db.create_trade(
+                user_id=t["user_id"], mode=t["mode"], pair=t["pair"], side=t["side"], stake=round(stake, 4),
+                qty=qty, leverage=t["leverage"], entry=last, tp=t["tp"], sl=add_sl, init_sl=add_sl,
+                source="auto", session_id=t["session_id"], cycle=t["cycle"], parent_id=t["id"],
+                signal="pyramid", opened_at=time.time(), expires_at=t["expires_at"])
+            _trade_events[child_id] = asyncio.Event()
+
+    async def _check_real(self, t: dict, now: float) -> None:
+        if t["id"] not in _trade_events:
+            _trade_events[t["id"]] = asyncio.Event()
+        keys = await keys_for(t["user_id"], t["mode"])
+        if not keys:
+            await finalize_trade(t, t["entry"], "error", pnl=0.0)
+            return
+        try:
+            last = await market.price(t["pair"])
+            await self._manage_winner(t, last)
+            size = await md.position_size(t["mode"], keys, t["pair"])
+            if size == 0:
+                closed = await md.last_closed_pnl(t["mode"], keys, t["pair"], int(t["opened_at"] * 1000))
+                if closed and closed["exit"]:
+                    reason = "tp" if (closed["pnl"] >= 0) else "sl"
+                    await finalize_trade(t, closed["exit"], reason, pnl=closed["pnl"])
+                else:
+                    price = await market.price(t["pair"])
+                    await finalize_trade(t, price, "exchange")
+            elif t["expires_at"] and now >= t["expires_at"]:
+                price = await md.close_position(t["mode"], keys, t["pair"], t["side"], t["qty"])
+                await finalize_trade(t, price, "expiry")
+        except ExchangeError as exc:
+            log.warning("real position check %s failed: %s", t["id"], exc)
+
+
+monitor = PositionMonitor()
+
+
+# ------------------------------------------------------------------ sessions
+class SessionUI(Protocol):
+    """Callbacks implemented by the Telegram layer."""
+
+    async def scanning(self, scanned: int, total: int) -> None: ...
+    async def signal_found(self, signal: Signal, cycle: int) -> None: ...
+    async def no_setup(self, best: Signal, cycle: int) -> None: ...
+    async def session_started(self, signal: Signal, plan_info: dict) -> None: ...
+    async def cycle_done(self, cycle: dict) -> None: ...
+    async def finished(self, summary: dict) -> None: ...
+    async def failed(self, message: str) -> None: ...
+
+
+@dataclass
+class RunningSession:
+    session_id: int
+    user_id: int
+    task: asyncio.Task | None = None
+    stop_requested: bool = False
+    skipped: int = 0
+    cycles: list[dict] = field(default_factory=list)
+
+
+_sessions: dict[int, RunningSession] = {}
+
+
+def is_running(user_id: int) -> bool:
+    s = _sessions.get(user_id)
+    return bool(s and s.task and not s.task.done())
+
+
+def request_stop(user_id: int) -> bool:
+    s = _sessions.get(user_id)
+    if not s or not s.task or s.task.done():
+        return False
+    s.stop_requested = True
+    return True
+
+
+async def preflight(user: dict) -> tuple[config.Level, float]:
+    """Validate that a session can start; returns (level, balance)."""
+    mode = user["mode"]
+    if is_running(user["id"]):
+        raise TradeError("Сессия уже запущена")
+    if user["mints"] < config.MINTS_PER_CYCLE:
+        raise TradeError("Нет Минтов — сделки на паузе. Крутите Колесо Фортуны, приглашайте друзей или "
+                         "пополните Минты.")
+    if mode != config.MODE_DEMO and not await keys_for(user["id"], mode):
+        raise TradeError("Для режима Bybit подключите API-ключи в Mini App → «Пополнить / API».")
+    unlocked = await unlocked_levels(user, mode)
+    level = config.get_level(min(int(user["level"]), unlocked))
+    balance = await get_balance(user, mode, refresh=mode != config.MODE_DEMO)
+    if balance <= 0:
+        raise TradeError("Баланс счёта равен нулю. Пополните счёт Bybit.")
+    rs = await risk_state(user, mode, balance)
+    if rs["killed"]:
+        raise TradeError(f"🛑 Kill switch: просадка от пика превысила {config.KILL_SWITCH_PCT:g}%. "
+                         "Автотрейд остановлен до ручного сброса в настройках Mini App.")
+    if rs["daily_stop"]:
+        raise TradeError(f"Достигнут дневной стоп {config.DAILY_LOSS_LIMIT_PCT:g}% депозита. "
+                         "Автотрейд снова будет доступен завтра.")
+    return level, balance
+
+
+async def start_session(user_id: int, ui: SessionUI) -> int:
+    user = await db.get_user(user_id)
+    if not user:
+        raise TradeError("Пользователь не найден")
+    level, balance = await preflight(user)
+    session_id = await db.create_session(user_id, user["mode"], level.id, level.cycles, balance, user["expiration"])
+    rs = RunningSession(session_id, user_id)
+    _sessions[user_id] = rs
+    rs.task = asyncio.create_task(_run_session(rs, user, level, balance, ui), name=f"session-{session_id}")
+    return session_id
+
+
+async def _scan_with_progress(ui: SessionUI) -> Signal:
+    total = len(config.PAIRS)
+    done = 0
+    results: list[Signal] = []
+
+    async def one(pair: str):
+        nonlocal done
+        try:
+            results.append(await market.analyze(pair))
+        finally:
+            done += 1
+
+    tasks = [asyncio.create_task(one(p)) for p in config.PAIRS]
+    last_report = -1
+    while not all(t.done() for t in tasks):
+        await asyncio.sleep(0.6)
+        if done != last_report:
+            last_report = done
+            await ui.scanning(done, total)
+    await asyncio.gather(*tasks, return_exceptions=True)
+    await ui.scanning(total, total)
+    if not results:
+        raise TradeError("Не удалось получить рыночные данные")
+    results.sort(key=lambda s: (s.qualified, s.score), reverse=True)
+    return results[0]
+
+
+async def _run_session(rs: RunningSession, user: dict, level: config.Level, start_balance: float,
+                       ui: SessionUI) -> None:
+    user_id, mode = user["id"], user["mode"]
+    exp_s = config.EXPIRATIONS.get(user["expiration"], 60)
+    total_pnl, wins, losses = 0.0, 0, 0
+    status, note = "finished", None
+    first_signal: Signal | None = None
+    try:
+        for cycle in range(1, level.cycles + 1):
+            if rs.stop_requested:
+                status, note = "stopped", "user"
+                break
+            if not await db.spend_mint(user_id, config.MINTS_PER_CYCLE, f"cycle:{rs.session_id}:{cycle}"):
+                status, note = "stopped", "no_mints"
+                break
+            t0 = time.time()
+            signal = await _scan_with_progress(ui)
+            if not signal.qualified:
+                # no valid setup: do not force a trade, give the Mint back
+                await db.add_mints(user_id, config.MINTS_PER_CYCLE, f"refund_nosetup:{rs.session_id}:{cycle}")
+                await ui.no_setup(signal, cycle)
+                rs.skipped += 1
+                continue
+            await ui.signal_found(signal, cycle)
+            if first_signal is None:
+                first_signal = signal
+            try:
+                trade = await open_trade(user_id, pair=signal.pair, side=signal.direction, level_id=level.id,
+                                         expiration=user["expiration"], source="auto", mode=mode,
+                                         session_id=rs.session_id, cycle=cycle, signal=signal)
+            except TradeError:
+                await db.add_mints(user_id, config.MINTS_PER_CYCLE, f"refund:{rs.session_id}:{cycle}")
+                raise
+            if cycle == 1:
+                await ui.session_started(signal, {"stake": trade["stake"], "leverage": trade["leverage"],
+                                                  "expiration": user["expiration"], "level": level})
+            # wait for TP / SL / expiry; honour stop requests by closing early
+            deadline = time.time() + exp_s + 45
+            closed = None
+            while time.time() < deadline:
+                closed = await wait_trade(trade["id"], 1.0)
+                if closed and closed["status"] == "closed":
+                    break
+                if rs.stop_requested:
+                    try:
+                        closed = await close_trade(user_id, trade["id"], "stop")
+                    except TradeError:
+                        closed = await db.get_trade(trade["id"])
+                    break
+            if not closed or closed["status"] != "closed":
+                closed = await close_trade(user_id, trade["id"], "expiry")
+            children = await db.child_trades(trade["id"])
+            for ch in children:
+                if ch["status"] == "open":
+                    done = await wait_trade(ch["id"], max(1.0, (ch["expires_at"] or time.time()) - time.time() + 5))
+                    if not done or done["status"] != "closed":
+                        try:
+                            await close_trade(user_id, ch["id"], "stop" if rs.stop_requested else "expiry")
+                        except TradeError:
+                            pass
+            children = await db.child_trades(trade["id"])
+            pnl = float(closed["pnl"] or 0) + sum(float(c["pnl"] or 0) for c in children)
+            total_pnl += pnl
+            wins += pnl > 0
+            losses += pnl <= 0
+            steps = _cycle_steps(signal, closed, time.time() - t0)
+            if children:
+                steps.append(f"7. Пирамидинг: +{len(children)} позиц. в профит, итог "
+                             f"{'+' if pnl >= 0 else '-'}${abs(pnl):.2f}")
+            if closed.get("be_moved"):
+                steps.append("• Стоп перенесён в безубыток на +1R")
+            info = {"cycle": cycle, "pnl": pnl, "trade": closed, "signal": signal, "steps": steps,
+                    "trades": [closed, *children]}
+            rs.cycles.append(info)
+            await db.update_session(rs.session_id, cycles_done=cycle, wins=wins, losses=losses,
+                                    pnl=round(total_pnl, 4))
+            await ui.cycle_done(info)
+            if rs.stop_requested:
+                status, note = "stopped", "user"
+                break
+    except TradeError as exc:
+        status, note = "error", str(exc)
+        await ui.failed(str(exc))
+    except asyncio.CancelledError:
+        status, note = "stopped", "cancelled"
+        raise
+    except Exception as exc:  # noqa: BLE001
+        log.exception("session %s crashed", rs.session_id)
+        status, note = "error", "internal"
+        await ui.failed(f"Внутренняя ошибка сессии: {type(exc).__name__}")
+    finally:
+        fresh = await db.get_user(user_id) or user
+        end_balance = await get_balance(fresh, mode, refresh=mode != config.MODE_DEMO)
+        await db.update_session(rs.session_id, status=status, note=note, end_balance=end_balance,
+                                finished_at=time.time())
+        _sessions.pop(user_id, None)
+
+    if not rs.cycles:
+        if note == "no_mints":
+            await ui.failed("Нет Минтов — сделки на паузе.")
+        elif status == "finished" and rs.skipped:
+            await ui.failed("За сессию не нашлось ни одного сетапа, прошедшего фильтры. Сделки не открывались, "
+                            "Минты возвращены. Это нормально: бот не торгует «через силу».")
+        return
+
+    level_passed = False
+    bonus = 0
+    if status == "finished" and mode == config.MODE_DEMO and level.id == int(fresh["demo_progress"]) + 1:
+        await db.update_user(user_id, demo_progress=level.id)
+        level_passed = True
+    if total_pnl > 0 and status == "finished":
+        streak = int(fresh["streak"]) + 1
+        if streak >= config.STREAK_SESSIONS:
+            bonus = config.STREAK_BONUS
+            await db.add_mints(user_id, bonus, "streak")
+            streak = 0
+        await db.update_user(user_id, streak=streak)
+    elif status == "finished":
+        await db.update_user(user_id, streak=0)
+
+    fresh = await db.get_user(user_id) or fresh
+    n = wins + losses
+    summary = {
+        "session_id": rs.session_id, "status": status, "note": note, "level": level, "mode": mode,
+        "cycles": rs.cycles, "pnl": total_pnl, "wins": wins, "losses": losses,
+        "accuracy": round(wins / n * 100) if n else 0, "start_balance": start_balance,
+        "end_balance": end_balance, "mints_left": fresh["mints"], "level_passed": level_passed,
+        "streak_bonus": bonus, "expiration": user["expiration"], "skipped": rs.skipped,
+        "pair": first_signal.pair if first_signal else "", "direction": first_signal.direction if first_signal else "buy",
+    }
+    await ui.finished(summary)
+    if on_balance_changed:
+        await _safe(on_balance_changed(user_id))
+
+
+REASONS = {"tp": "Take-Profit ✅", "sl": "Stop-Loss ⛔", "expiry": "по экспирации ⌛", "manual": "вручную",
+           "stop": "остановлено пользователем", "exchange": "на бирже", "error": "ошибка"}
+
+
+def _fmt_price(p: float) -> str:
+    return f"{p:,.2f}" if p >= 100 else (f"{p:.4f}" if p >= 1 else f"{p:.6f}")
+
+
+def _cycle_steps(signal: Signal, t: dict, elapsed: float) -> list[str]:
+    arrow = "BUY 🟢" if t["side"] == "buy" else "SELL 🔴"
+    return [
+        f"1. Скан {len(config.PAIRS)} пар → {signal.pair} (сила сетапа {signal.score:.0f}/100)",
+        f"2. Режим 4h {signal.regime} · RSI 1h {signal.rsi:.1f} · MACD {signal.macd_state} · ATR rank {signal.atr_rank:.0f}%",
+        f"3. Вход {arrow} @ {_fmt_price(t['entry'])} · маржа ${t['stake']:.2f} · плечо {t['leverage']}x",
+        f"4. TP {_fmt_price(t['tp'])} · SL {_fmt_price(t['sl'])}",
+        f"5. Выход @ {_fmt_price(t['exit_price'] or 0)} — {REASONS.get(t['close_reason'], t['close_reason'])}",
+        f"6. Результат: {'+' if (t['pnl'] or 0) >= 0 else '-'}${abs(t['pnl'] or 0):.2f} за {elapsed:.0f}с",
+    ]
+
+
+# ---------------------------------------------------------------- copytrading
+async def mirror_to_followers(leader_id: int, pair: str, side: str, level_id: int,
+                              signal: Signal | None) -> None:
+    for follower_id in await db.followers_of(leader_id):
+        follower = await db.get_user(follower_id)
+        if not follower:
+            continue
+        if not await db.spend_mint(follower_id, config.MINTS_PER_CYCLE, f"copy:{leader_id}"):
+            await db.add_notification(follower_id, "⏸ Копитрейдинг на паузе: закончились Минты", "warning")
+            continue
+        lvl = min(level_id, await unlocked_levels(follower), int(follower["level"]))
+        try:
+            await open_trade(follower_id, pair=pair, side=side, level_id=lvl, expiration=config.COPY_EXPIRATION,
+                             source="copy", leader_id=leader_id, signal=signal)
+        except (TradeError, ExchangeError) as exc:
+            await db.add_mints(follower_id, config.MINTS_PER_CYCLE, f"refund_copy:{leader_id}")
+            await db.add_notification(follower_id, f"⚠️ Копирование сделки {pair} не выполнено: {exc}", "warning")
+
+
+class CopyWorker:
+    """Runs the built-in AI strategies (system leaders) on DEMO and mirrors them to followers."""
+
+    def __init__(self) -> None:
+        self._task: asyncio.Task | None = None
+
+    def start(self) -> None:
+        if not self._task:
+            self._task = asyncio.create_task(self._run(), name="copy-worker")
+
+    async def stop(self) -> None:
+        if self._task:
+            self._task.cancel()
+            try:
+                await self._task
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                pass
+            self._task = None
+
+    async def _run(self) -> None:
+        await asyncio.sleep(10)
+        while True:
+            try:
+                await self.tick()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001
+                log.exception("copy worker tick failed")
+            await asyncio.sleep(config.COPY_SCAN_INTERVAL)
+
+    async def tick(self) -> None:
+        _, signals = await market.scan()
+        if not signals:
+            return
+        for uid, _name, level_id in db.SYSTEM_STRATEGIES:
+            if await db.open_trades(uid):
+                continue
+            level = config.get_level(level_id)
+            # higher levels are pickier: they need a stronger signal
+            threshold = 10 + level_id * 8
+            candidates = [s for s in signals if s.qualified and s.score >= threshold]
+            if not candidates:
+                continue
+            # different strategies prefer different pairs to diversify
+            sig = candidates[min(len(candidates) - 1, (level_id - 1) % len(candidates))]
+            user = await db.get_user(uid)
+            if user and user["demo_balance"] < 100:
+                await db.adjust_demo_balance(uid, config.DEMO_START_BALANCE - user["demo_balance"])
+            try:
+                await open_trade(uid, pair=sig.pair, side=sig.direction, level_id=level.id,
+                                 expiration=config.COPY_EXPIRATION, source="auto", mode=config.MODE_DEMO,
+                                 signal=sig)
+            except TradeError as exc:
+                log.info("system strategy %s skipped: %s", uid, exc)
+
+
+copy_worker = CopyWorker()
+
+
+# ------------------------------------------------------------------ wheel
+def spin_wheel() -> tuple[int, int]:
+    """Returns (sector_index, mints)."""
+    idx = random.randrange(len(config.WHEEL_SECTORS))
+    return idx, config.WHEEL_SECTORS[idx]
+
+
+async def try_spin(user_id: int) -> dict:
+    user = await db.get_user(user_id)
+    if not user:
+        raise TradeError("Пользователь не найден")
+    wait = user["last_wheel_at"] + config.WHEEL_COOLDOWN_HOURS * 3600 - time.time()
+    if wait > 0:
+        return {"ok": False, "wait": int(wait)}
+    idx, prize = spin_wheel()
+    await db.update_user(user_id, last_wheel_at=time.time())
+    total = await db.add_mints(user_id, prize, "wheel")
+    return {"ok": True, "sector": idx, "prize": prize, "mints": total, "sectors": config.WHEEL_SECTORS}

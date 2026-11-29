@@ -1,223 +1,146 @@
-# 🎧 AudioBook Bot
+# MINT AUTOBOT
 
-Production-ready Telegram-бот с платной подпиской и большой библиотекой аудиокниг из открытых источников (LibriVox, Internet Archive, Project Gutenberg).
+Telegram-бот (aiogram 3) + Telegram Mini App (FastAPI + SPA) для автотрейдинга USDT-перпетуалами Bybit
+с приоритетом **защиты депозита**. Три режима счёта: **DEMO** ($10,000 виртуальных на реальных котировках),
+**BYBIT TESTNET** и **BYBIT MAINNET** (ваш счёт, API-ключ без права вывода).
+
+> ⚠️ Торговля с плечом связана с высоким риском. Бот не гарантирует прибыль. Даже с правилами ниже
+> реалистичная максимальная просадка — около 8–15%. Начинайте с DEMO / TESTNET.
 
 ## Возможности
 
-- 📚 Тысячи аудиокниг на Public Domain и Creative Commons
-- 💳 Платная подписка через Telegram Payments (1/3/12 месяцев)
-- 🔍 Поиск по названию, автору, жанру, языку, источнику
-- ⭐ Избранное и история прослушивания
-- ▶️ Прослушивание глав прямо в Telegram или по прямой ссылке
-- 🔧 Админ-панель со статистикой и управлением импортом
-- 🐳 Docker-запуск
+**Бот**
+- закреплённое сообщение `🏆 Прогресс: ✅❌❌❌❌ 💰 $10,000.00 [DEMO]`, обновляется при изменении баланса, режима и уровня;
+- кнопка `Платформа` (MenuButtonWebApp), главное inline-меню и нижняя reply-клавиатура;
+- автотрейд-сессия: скан 15 пар → карточка сигнала (RSI · MACD · MA50 · MA200, график PNG, кнопка «📋 КОПИРОВАТЬ КОД»)
+  → циклы с `<blockquote expandable>📋 Шаги</blockquote>` и кнопкой «⏹ Остановить» → PNG-карточка «РЕЗУЛЬТАТ СЕССИИ PROFIT/LOSS»
+  с кривой эквити и итоговой таблицей;
+- 5 уровней (NEWBIE → HIGH-PROFIT): на DEMO открываются по очереди, на MAINNET — по балансу (от $20/$100/$400/$1000/$2500, бонусные Минты);
+- Минты: 1 Минт = 1 цикл; 25 при регистрации, Колесо Фортуны раз в 24 ч, рефералы (+10 / +250), серия прибыльных сессий, пакеты за Telegram Stars;
+- аккаунт, настройки (стратегия, экспирация, язык), депозит с QR-кодом, вывод (на Bybit), FAQ, ответы поддержки админом (`/reply <id> текст`).
 
----
+**Mini App** — 5 вкладок: Торговля (живой график lightweight-charts, таймфреймы 1m–4h, свечи/линия, MA50/MA200/RSI,
+линии входа/TP/SL, BUY/SELL), История (открытые с ручным закрытием и закрытые сделки), Options (меню режимов),
+Копитрейдинг (Топ 20 / Мои трейдеры, поиск, период), Поддержка (чат, категории, FAQ). Плюс кошелёк и API Bybit,
+депозитный адрес с QR, настройки (язык RU/EN, часовой пояс, тема Тёмная / OLED / Светлая, уведомления, звук, помощники),
+уведомления, профиль, Колесо Фортуны, онбординг-тур на 11 шагов, сканер market-neutral фандинга.
 
-## Быстрый старт
+## Защита депозита (в движке исполнения, не только в UI)
 
-### 1. Создать Telegram-бота
+| Правило | Значение |
+|---|---|
+| Риск на сделку | 0,5–1% депозита (по уровню), размер = депозит × риск / \|вход − стоп\| |
+| Стоп / тейк | 1,5 ATR(1h), ограничен рамками уровня; тейк не ближе 2R; стоп на бирже вместе со входом |
+| Безубыток | стоп переносится в безубыток (+комиссии) на +1R |
+| Плечо | 2–5x по уровню, потолок 5x, изолированная маржа на Bybit |
+| Общий открытый риск | ≤ 5%; коррелированные (ρ > 0,8) позиции в одну сторону запрещены |
+| Дневной стоп | −3% за сутки → пауза до следующего дня |
+| Просадка | −10% от пика → риск ×0,5; −20% → kill switch (сброс вручную в настройках) |
+| Волатильность | ATR выше 95-го перцентиля → новые входы запрещены |
+| Мартингейл | **нет**. Вместо догонов — опциональный пирамидинг (DEMO): добавка ½ объёма только к прибыльной позиции после безубытка, общий риск не растёт |
 
-1. Откройте [@BotFather](https://t.me/BotFather) в Telegram
-2. Отправьте `/newbot` и следуйте инструкциям
-3. Скопируйте **BOT_TOKEN**
-4. Установите описание: `/setdescription`
-5. Установите аватар: `/setuserpic`
+Сигнал: режим тренда по MA50/MA200 на 4h, вход на откате RSI 35–45 (55–65 для шорта) и/или развороте гистограммы
+MACD на **закрытой** 1h-свече. Если сетапа нет — цикл пропускается и Минт возвращается: бот не торгует «через силу».
 
-### 2. Настроить Telegram Payments
-
-1. Откройте [@BotFather](https://t.me/BotFather)
-2. `/mybots` → выберите бота → **Payments**
-3. Выберите провайдера (для теста — **Stripe TEST**)
-4. Скопируйте **PAYMENT_PROVIDER_TOKEN**
-
-> ⚠️ Для реальных платежей нужен продакшн-токен от провайдера (ЮКасса, Сбер, Stripe и т.д.)
-
-### 3. Настроить переменные окружения
+## Установка
 
 ```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
 cp .env.example .env
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"   # → ENCRYPTION_KEY
 ```
 
-Отредактируйте `.env`:
+Заполните `.env`: `BOT_TOKEN` (от @BotFather), `ENCRYPTION_KEY`, `WEBAPP_URL`, при желании `ADMIN_IDS`.
+**Не меняйте ENCRYPTION_KEY** после сохранения ключей — их будет невозможно расшифровать.
 
-```env
-BOT_TOKEN=1234567890:ABCdefGHIjklMNOpqrSTUvwxYZ
-PAYMENT_PROVIDER_TOKEN=284685063:TEST:...
-ADMIN_IDS=123456789          # ваш Telegram ID (узнайте у @userinfobot)
-CURRENCY=RUB
-PRICE_1_MONTH=29900          # 299 руб = 29900 копеек
-PRICE_3_MONTHS=69900         # 699 руб
-PRICE_12_MONTHS=199900       # 1999 руб
-```
+### HTTPS для Mini App (cloudflared)
 
-### 4. Запуск через Docker
+Telegram открывает Mini App только по https:
 
 ```bash
-# Запустить базу данных, Redis и бота
-docker compose up -d db redis migrate bot
-
-# Проверить статус
-docker compose ps
-docker compose logs -f bot
+cloudflared tunnel --url http://localhost:8080
 ```
 
----
+Скопируйте выданный `https://….trycloudflare.com` в `WEBAPP_URL` и перезапустите. В @BotFather можно также задать
+Main Mini App с этим URL.
 
-## Массовый импорт аудиокниг
-
-### Полный импорт LibriVox (14 000+ книг)
+### Запуск
 
 ```bash
-# Запустить полный импорт в Docker
-docker compose --profile import up importer
-
-# Или запустить только LibriVox
-docker compose run --rm bot python -m scripts.import_librivox --all
+python run.py
 ```
 
-Импорт занимает **2–6 часов**. Поддерживает resume:
+Одна команда поднимает FastAPI на порту 8080 (Mini App + REST API), бота (long polling), монитор позиций
+и воркер копитрейдинга. Без `BOT_TOKEN` запускается только веб-часть; с `DEV_MODE=1` Mini App можно открыть
+в браузере: `http://localhost:8080/?dev_uid=123`.
+
+## Деплой на Railway
+
+Ветка для деплоя — `railway`. В репозитории уже есть `railway.json` (старт `python run.py`, healthcheck
+`/api/health`), `Procfile` и `.python-version` (Python 3.12).
+
+1. Railway → New Project → Deploy from GitHub repo → `emarq`, в настройках сервиса укажите ветку **`railway`**.
+2. Settings → Networking → **Generate Domain**. `WEBAPP_URL` подставится сам из `RAILWAY_PUBLIC_DOMAIN`
+   (или задайте его вручную).
+3. Добавьте **Volume** с точкой монтирования `/data` — база SQLite сохранится между деплоями
+   (путь берётся из `RAILWAY_VOLUME_MOUNT_PATH` автоматически).
+4. Variables: `BOT_TOKEN`, `ENCRYPTION_KEY` (обязательно задайте постоянный ключ), по желанию `ADMIN_IDS`,
+   `SUPPORT_USERNAME`. `PORT` Railway выставляет сам.
+5. Держите **одну реплику**: бот работает через long polling, а SQLite — локальный файл.
+
+## Подключение Bybit
+
+1. Bybit → Профиль → API → Создать новый ключ → «Системный».
+2. Права: **Единый торговый аккаунт — Чтение и запись** (Contract: Orders, Positions).
+3. **Не включайте Withdraw.** Ключ с правом вывода будет отклонён при сохранении.
+4. Mini App → «Пополнить / API» → вставьте ключ и секрет → «Проверить и сохранить» (ключ проверяется запросом баланса
+   и прав, затем шифруется Fernet и сохраняется в SQLite).
+5. Выберите сеть (TRC20 / BEP20 / TON / Arbitrum) — приложение запросит **ваш** адрес депозита USDT
+   (`fetch_deposit_address`) и покажет QR. После зачисления — «Обновить баланс с биржи».
+
+Для тестов используйте ключи с testnet.bybit.com и режим TESTNET.
+
+## Бэктест
 
 ```bash
-# Продолжить после сбоя
-docker compose run --rm bot python -m scripts.import_librivox --resume
-
-# Начать заново (сброс курсора)
-docker compose run --rm bot python -m scripts.import_librivox --reset
+python -m services.backtest --pair BTC/USDT --days 365 --level 3 --walk-forward 4 --monte-carlo 2000
 ```
 
-### Импорт Internet Archive
+Исполнение на следующей свече, комиссии, проскальзывание, фандинг, консервативный порядок стоп/тейк внутри свечи;
+метрики Sharpe, MaxDD, win rate, profit factor, средний R; walk-forward и Монте-Карло. Бумажная торговля — режим DEMO.
 
-```bash
-docker compose run --rm bot python -m scripts.import_archive --all
-```
-
-### Импорт метаданных Project Gutenberg
-
-```bash
-docker compose run --rm bot python -m scripts.import_gutenberg_metadata
-```
-
-### Полный импорт одной командой
-
-```bash
-docker compose --profile import up importer
-```
-
----
-
-## Полезные команды
-
-### Проверить количество импортированных книг
-
-```bash
-docker compose exec db psql -U audiobot -d audiobotdb -c "
-  SELECT s.display_name, COUNT(DISTINCT b.id) as books, COUNT(c.id) as chapters
-  FROM sources s
-  LEFT JOIN books b ON b.source_id = s.id AND b.is_visible = true
-  LEFT JOIN chapters c ON c.book_id = b.id AND c.is_available = true
-  GROUP BY s.display_name;
-"
-```
-
-### Добавить администратора
-
-```bash
-# Узнайте свой Telegram ID у @userinfobot
-docker compose run --rm bot python -m scripts.add_admin --telegram-id 123456789 --username myusername
-
-# Или добавьте в .env и перезапустите:
-ADMIN_IDS=123456789,987654321
-```
-
-### Переиндексация
-
-```bash
-docker compose run --rm bot python -m scripts.reindex_search
-```
-
-### Очистить недоступные аудиофайлы
-
-```bash
-docker compose run --rm bot python -m scripts.cleanup_unavailable_audio --concurrency 10
-```
-
----
-
-## Запуск тестов
-
-```bash
-# Локально
-pip install -r requirements.txt aiosqlite pytest-asyncio pytest-mock
-pytest tests/ -v
-
-# С покрытием
-pip install pytest-cov
-pytest tests/ -v --cov=app --cov-report=term-missing
-```
-
----
-
-## Перезапуск импорта после сбоя
-
-Каждый импортер сохраняет курсор в таблице `import_cursors`. При падении запустите:
-
-```bash
-docker compose run --rm bot python -m scripts.import_librivox --resume
-```
-
----
-
-## Архитектура
+## Структура
 
 ```
-app/
-├── bot/
-│   ├── handlers/       # Telegram хендлеры (/start, /catalog, /search, ...)
-│   ├── keyboards/      # Inline-клавиатуры
-│   ├── middlewares/    # DB, Auth, RateLimit
-│   └── main.py         # Точка входа бота
-├── db/
-│   ├── models.py       # SQLAlchemy модели (15 таблиц)
-│   ├── database.py     # Подключение к БД
-│   └── repositories/   # Слой доступа к данным
-├── importers/
-│   ├── librivox.py     # LibriVox API (14 000+ книг)
-│   ├── archive.py      # Internet Archive (тысячи записей)
-│   └── gutenberg.py    # Project Gutenberg + LibriVox связка
-├── services/
-│   ├── redis.py        # Кеш и rate limiting
-│   └── formatting.py   # Форматирование сообщений
-└── config.py
-
-migrations/versions/0001_initial.py   # Начальная миграция
-scripts/                               # CLI-команды импорта
-tests/                                 # 7 модулей тестов
+.env.example         настройки окружения
+requirements.txt
+run.py               единая точка входа: FastAPI + aiogram + фоновые воркеры
+config.py            уровни, пары, лимиты риска, экономика Минтов
+database/db.py       SQLite, шифрование ключей Fernet, CRUD
+services/
+  market_data.py     ccxt Bybit: свечи, индикаторы, сигналы, баланс, депозит, ордера, фандинг
+  chart_generator.py PNG: PROFIT-карточка, баннеры уровней и сессии, график сигнала, QR
+  autotrader.py      риск-движок, позиции, сессии, безубыток/пирамидинг, копитрейдинг, Колесо Фортуны
+  backtest.py        бэктестер
+bot/
+  handlers.py        команды, закреп, сессии, Колесо, FAQ, платежи Stars, поддержка
+  keyboards.py       inline / reply / WebApp клавиатуры
+webapp/
+  api.py             REST API (проверка подписи Telegram initData)
+  static/            index.html, styles.css, app.js, chart.js, vendor/lightweight-charts
 ```
 
-## Команды бота
+### Точки расширения
 
-| Команда | Описание |
-|---------|----------|
-| `/start` | Главное меню |
-| `/catalog` | Каталог аудиокниг |
-| `/search` | Поиск книг |
-| `/favorites` | Избранное |
-| `/history` | История прослушивания |
-| `/subscribe` | Управление подпиской |
-| `/profile` | Профиль пользователя |
-| `/help` | Справка |
-| `/admin` | Панель администратора |
+- `services.autotrader.pre_order_hooks` — `async (state, order) -> {"action": "allow"|"reduce"|"halt", "factor", "reason"}` перед каждым ордером;
+- `services.autotrader.trade_closed_listeners` — `async (trade)`; в сделке есть `pnl`, `risk_usd`, `r_multiple`;
+- `bot.handlers.signal_card_extras` — `(signal, plan_info) -> str` (HTML) в карточку сигнала.
 
-## Источники
+## Безопасность
 
-| Источник | Лицензия | Описание |
-|----------|----------|----------|
-| [LibriVox](https://librivox.org) | Public Domain | 15 000+ аудиокниг, 30+ языков |
-| [Internet Archive](https://archive.org) | Public Domain / CC | Редкие аудиозаписи |
-| [Project Gutenberg](https://gutenberg.org) | Public Domain | Метаданные + аудиоссылки |
-
-## Лицензия
-
-Код проекта: MIT  
-Аудиокниги: Public Domain / Creative Commons (указано в карточке каждой книги)
+- Некастодиально: у бота нет кошельков, вывод только на Bybit.
+- API-ключи шифруются Fernet (AES-128-CBC + HMAC), в интерфейсе показываются замаскированными.
+- Запросы Mini App подписаны Telegram `initData` (HMAC-SHA256 с токеном бота).
+- Если Bybit недоступен, DEMO переключается на синтетический офлайн-поток котировок (помечен в интерфейсе «офлайн»);
+  реальные режимы в этом случае не торгуют.

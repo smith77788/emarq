@@ -1,0 +1,175 @@
+"""Central configuration: environment, trading levels, pairs, risk limits, Mint economy."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parent
+load_dotenv(BASE_DIR / ".env")
+
+
+def _env(name: str, default: str = "") -> str:
+    return os.getenv(name, default).strip()
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(_env(name, str(default)))
+    except ValueError:
+        return default
+
+
+def _env_bool(name: str, default: bool = False) -> bool:
+    return _env(name, "1" if default else "0").lower() in {"1", "true", "yes", "on"}
+
+
+# --------------------------------------------------------------------------- env
+BOT_TOKEN = _env("BOT_TOKEN")
+# On Railway the public domain and the volume path are provided automatically.
+_RAILWAY_DOMAIN = _env("RAILWAY_PUBLIC_DOMAIN")
+_RAILWAY_VOLUME = _env("RAILWAY_VOLUME_MOUNT_PATH")
+WEBAPP_URL = _env("WEBAPP_URL", f"https://{_RAILWAY_DOMAIN}" if _RAILWAY_DOMAIN else "http://localhost:8080").rstrip("/")
+ENCRYPTION_KEY = _env("ENCRYPTION_KEY")
+DATABASE_PATH = _env("DATABASE_PATH", str(Path(_RAILWAY_VOLUME) / "mint.db") if _RAILWAY_VOLUME
+                     else str(BASE_DIR / "data" / "mint.db"))
+HOST = _env("HOST", "0.0.0.0")
+PORT = _env_int("PORT", 8080)
+SUPPORT_USERNAME = _env("SUPPORT_USERNAME", "")  # e.g. my_support (without @)
+ADMIN_IDS = {int(x) for x in _env("ADMIN_IDS").replace(" ", "").split(",") if x.isdigit()}
+# Allows opening the Mini App in a normal browser (?dev_uid=123). Never enable in production.
+DEV_MODE = _env_bool("DEV_MODE", False)
+# When Bybit public API is unreachable, DEMO falls back to a synthetic price feed.
+ALLOW_OFFLINE_FEED = _env_bool("ALLOW_OFFLINE_FEED", True)
+LOG_LEVEL = _env("LOG_LEVEL", "INFO")
+
+# ----------------------------------------------------------------------- brand
+BRAND = "MINT AUTOBOT"
+COLORS = {
+    "bg": "#0f141d",
+    "card": "#171e2b",
+    "mint": "#2ee59d",
+    "red": "#ff4d4f",
+    "text": "#e8edf5",
+    "muted": "#8a94a6",
+    "gold": "#f5c451",
+}
+
+# ---------------------------------------------------------------- account modes
+MODE_DEMO = "demo"
+MODE_TESTNET = "testnet"
+MODE_MAINNET = "mainnet"
+MODES = (MODE_DEMO, MODE_TESTNET, MODE_MAINNET)
+MODE_LABELS = {MODE_DEMO: "DEMO", MODE_TESTNET: "TESTNET", MODE_MAINNET: "MAINNET"}
+DEMO_START_BALANCE = 10_000.0
+
+# ----------------------------------------------------------------- trading pairs
+PAIRS = [
+    "BTC/USDT", "ETH/USDT", "SOL/USDT", "TON/USDT", "XRP/USDT",
+    "DOGE/USDT", "AVAX/USDT", "LINK/USDT", "ADA/USDT", "NEAR/USDT",
+    "SUI/USDT", "APT/USDT", "ARB/USDT", "OP/USDT", "DOT/USDT",
+]
+TIMEFRAMES = ["1m", "5m", "15m", "1h", "4h"]
+SCAN_TIMEFRAME = "1h"
+
+
+@dataclass(frozen=True)
+class Level:
+    id: int
+    code: str
+    name: str
+    emoji: str
+    risk_pct: float      # % of balance risked per trade (loss at SL)
+    tp_pct: float        # take-profit distance, % of entry price
+    sl_pct: float        # stop-loss distance, % of entry price
+    cycles: int          # cycles per autotrade session
+    leverage: int        # max leverage used on Bybit linear perpetuals
+    min_deposit: float   # real-account balance (USDT) that unlocks this level
+    tier: str            # deposit tier name shown in "Уровни"
+    tier_emoji: str
+    tier_bonus: int      # one-time Mint bonus when the tier is first reached
+    tagline: str
+
+    @property
+    def title(self) -> str:
+        return f"{self.name} {self.emoji}"
+
+
+LEVELS: list[Level] = [
+    # risk_pct is the loss at the stop, as % of the deposit. Leverage never exceeds MAX_LEVERAGE.
+    Level(1, "newbie", "NEWBIE", "⚔️", 0.5, 1.5, 1.0, 3, 2, 20, "BEGINNER", "🟢", 20,
+          "Стартовая стратегия: минимальный риск, плавное наращивание."),
+    Level(2, "scalper", "SCALPER", "⚡", 0.6, 2.0, 1.2, 3, 3, 100, "MASTER", "🔵", 100,
+          "Быстрые входы на импульсе, короткие цели."),
+    Level(3, "balanced", "BALANCED", "⚖️", 0.75, 2.5, 1.5, 4, 3, 400, "GURU", "🟣", 400,
+          "Надёжно и стабильно — умеренное наращивание, сбалансированный риск."),
+    Level(4, "precision", "PRECISION STRIKE", "🎯", 0.9, 3.0, 1.8, 4, 4, 1000, "VIP", "🟡", 1000,
+          "Строгие условия входа — только лучшие сетапы."),
+    Level(5, "high_profit", "HIGH-PROFIT", "🏆", 1.0, 4.0, 2.0, 5, 5, 2500, "VIP ELITE", "🔴", 2500,
+          "Финал: самая дальняя цель на сделку при максимальном (1%) риске."),
+]
+LEVELS_BY_ID = {lv.id: lv for lv in LEVELS}
+
+
+def get_level(level_id: int) -> Level:
+    return LEVELS_BY_ID.get(int(level_id or 1), LEVELS[0])
+
+
+# Cycle duration ("экспирация"): how long a position may stay open before it is
+# closed at market if neither TP nor SL was hit.
+EXPIRATIONS = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400}
+DEFAULT_EXPIRATION = "15m"
+
+# ------------------------------------------------------------- risk management
+# Deposit protection comes first. These limits are enforced in the execution
+# engine (services/autotrader.py), not only in the UI.
+MAX_RISK_PCT = 1.0             # hard cap on risk per trade, % of deposit
+MAX_LEVERAGE = 5               # absolute leverage ceiling (default per level is 2-5x)
+MAX_OPEN_RISK_PCT = 5.0        # total risk of all open positions, % of deposit
+MAX_OPEN_POSITIONS = 5         # per user, across all sources
+CORRELATION_LIMIT = 0.8        # same-direction positions on pairs correlated above this are refused
+MIN_ORDER_USD = 5.0            # minimal notional for any order
+MANUAL_MAX_STAKE_PCT = 20.0    # manual trade margin cap, % of balance
+DAILY_LOSS_LIMIT_PCT = 3.0     # trading pauses until the next UTC day after this daily loss
+DRAWDOWN_HALVE_PCT = 10.0      # drawdown from the equity peak that halves risk per trade
+KILL_SWITCH_PCT = 20.0         # drawdown from the peak that stops all trading until the user resets it
+ATR_PERCENTILE_LIMIT = 95.0    # no new entries when ATR(14, 1h) is above this percentile of its history
+ATR_SL_MULT = 1.5              # stop = 1.5 x ATR(1h), clamped to [0.5, 2] x level stop
+MIN_REWARD_RISK = 2.0          # take-profit at least 2R
+BREAKEVEN_AT_R = 1.0           # move the stop to breakeven once price is +1R
+PYRAMID_AT_R = 1.0             # optional pyramiding: add once the position is +1R ...
+PYRAMID_SIZE = 0.5             # ... with half the original size, stop at the original entry
+REGIME_TIMEFRAME = "4h"        # trend regime: MA50 vs MA200
+ENTRY_TIMEFRAME = "1h"         # entries: RSI pullback + MACD histogram turn on closed candles
+SLIPPAGE_BPS = 3               # DEMO / backtest slippage, basis points
+
+# ------------------------------------------------------------------ Mint economy
+MINTS_ON_REGISTER = 25
+MINTS_PER_CYCLE = 1
+REFERRAL_JOIN_BONUS = 10        # friend started the bot
+REFERRAL_FUNDED_BONUS = 250     # friend connected a funded real account (>= BEGINNER tier)
+STREAK_SESSIONS = 3             # profitable sessions in a row ...
+STREAK_BONUS = 10               # ... give this many Mints
+WHEEL_COOLDOWN_HOURS = 24
+WHEEL_SECTORS = [1, 2, 1, 3, 1, 2, 5, 1, 2, 4]  # weighted by repetition
+
+# Mint packages purchasable with Telegram Stars (XTR). 1 Mint ~ $1 reference value.
+MINT_PACKAGES = [
+    {"id": "m25", "mints": 25, "stars": 50, "bonus": 0},
+    {"id": "m100", "mints": 100, "stars": 180, "bonus": 10},
+    {"id": "m500", "mints": 500, "stars": 800, "bonus": 75},
+]
+
+# ------------------------------------------------------------------- deposits
+DEPOSIT_NETWORKS = {
+    "TRC20": {"label": "USDT TRC20 (Tron)", "ccxt": "TRX"},
+    "BEP20": {"label": "USDT BEP20 (BSC)", "ccxt": "BSC"},
+    "TON": {"label": "USDT TON", "ccxt": "TON"},
+    "ARBITRUM": {"label": "USDT Arbitrum One", "ccxt": "ARBONE"},
+}
+
+# ---------------------------------------------------------------- copytrading
+COPY_SCAN_INTERVAL = _env_int("COPY_SCAN_INTERVAL", 300)  # seconds between system-strategy scans
+COPY_EXPIRATION = "1h"
