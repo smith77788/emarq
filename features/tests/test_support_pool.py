@@ -40,7 +40,7 @@ def test_empty_pool_pays_nothing():
 
 
 def test_eligible_payout_capped_by_loss_rate():
-    # убыток $100, ставка 25% => 25 Минтов, в пределах лимитов
+    # убыток $100, ставка 25% => 25 Orbis, в пределах лимитов
     d = assess_claim(ClaimRequest("u1", 0.2, 100), good_conduct(), PoolState(10000))
     assert d.eligible and d.payout_mints == pytest.approx(25.0)
 

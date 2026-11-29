@@ -1,9 +1,9 @@
-"""#5 Фонд взаимной поддержки на Mint-токенах.
+"""#5 Фонд взаимной поддержки на Orbis.
 
 ВАЖНО по честности (docs/specs/05-insurance-pool.md):
 - Это НЕ страховка и НЕ гарантия компенсации убытков. Это бонусная механика:
-  частичный возврат БЕСПЛАТНЫХ циклов (Минтов) из общего фонда, ЕСЛИ фонд не пуст.
-- Выплаты только в Минтах (= бесплатные циклы автотрейда), никогда в деньгах/USDT.
+  частичный возврат БЕСПЛАТНЫХ циклов (Orbis) из общего фонда, ЕСЛИ фонд не пуст.
+- Выплаты только в Orbis (= бесплатные циклы автотрейда), никогда в деньгах/USDT.
 - Право на бонус — только при соблюдении правил риск-менеджмента, что поощряет
   безопасное поведение, а не азарт.
 - Денежная версия потребовала бы лицензирования и здесь не реализуется.
@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass
 
 DISCLAIMER = (
     "Фонд взаимной поддержки — это бонусная механика, а не страховка и не "
-    "гарантия компенсации убытков. Возврат начисляется только в Минтах "
+    "гарантия компенсации убытков. Возврат начисляется только в Orbis "
     "(бесплатные циклы) и только если в фонде есть средства. Деньги не "
     "компенсируются."
 )
@@ -24,9 +24,9 @@ DISCLAIMER = (
 
 @dataclass(frozen=True)
 class PoolConfig:
-    contribution_rate: float = 0.10     # доля потраченных Минтов в фонд
+    contribution_rate: float = 0.10     # доля потраченных Orbis в фонд
     min_drawdown_pct: float = 0.10      # порог просадки для права на бонус
-    max_compensation_rate: float = 0.25 # до 25% подтверждённого убытка (в Минтах)
+    max_compensation_rate: float = 0.25 # до 25% подтверждённого убытка (в Orbis)
     user_monthly_cap_mints: float = 100.0   # лимит на пользователя в месяц
     pool_monthly_payout_rate: float = 0.20   # не больше 20% фонда в месяц суммарно
 
@@ -57,7 +57,7 @@ class UserRiskConduct:
 class ClaimRequest:
     user_id: str
     drawdown_pct: float          # фактическая просадка за период, доля
-    loss_usd: float              # подтверждённый убыток, $ (для расчёта объёма в Минтах)
+    loss_usd: float              # подтверждённый убыток, $ (для расчёта объёма в Orbis)
 
 
 @dataclass(frozen=True)
@@ -73,7 +73,7 @@ class ClaimDecision:
 
 
 def contribution_from_spend(spent_mints: float, cfg: PoolConfig = PoolConfig()) -> float:
-    """Сколько Минтов с потраченных пользователем уходит в фонд."""
+    """Сколько Orbis с потраченных пользователем уходит в фонд."""
     if spent_mints < 0:
         raise ValueError("spent_mints не может быть отрицательным")
     return round(spent_mints * cfg.contribution_rate, 4)
@@ -120,6 +120,6 @@ def assess_claim(req: ClaimRequest, conduct: UserRiskConduct, pool: PoolState,
 
     return ClaimDecision(
         True, payout,
-        f"Начислено {payout:g} Минтов ({cfg.max_compensation_rate:.0%} убытка, "
+        f"Начислено {payout:g} Orbis ({cfg.max_compensation_rate:.0%} убытка, "
         "в пределах лимитов фонда)",
     )
