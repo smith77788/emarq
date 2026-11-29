@@ -18,7 +18,7 @@ SS = 2  # supersample factor
 
 BG = config.COLORS["bg"]
 CARD = config.COLORS["card"]
-ACCENT = config.COLORS["accent"]      # brand accent (BLACKBOX signal-orange)
+ACCENT = config.COLORS["accent"]      # brand accent (mint)
 UP = config.COLORS["up"]              # profit / positive (green)
 ON_ACCENT = config.COLORS.get("on_accent", BG)
 MINT = UP                            # back-compat alias

@@ -64,16 +64,16 @@ SENSITIVE_AUTH_MAX_AGE = _env_int("SENSITIVE_AUTH_MAX_AGE", 15 * 60)
 # ----------------------------------------------------------------------- brand
 BRAND = "BLACKBOX"
 SLOGAN = "Записывает всё. Не врёт никогда."
-COLORS = {  # see docs/BRAND.md; "accent" is the brand colour, "up"/"red" are PnL colours only
-    "bg": "#0d0e10",
-    "card": "#18191d",
-    "accent": "#ff7a1a",
-    "on_accent": "#0d0e10",
-    "up": "#2ee59d",
-    "red": "#ff4d6d",
-    "text": "#eceef1",
-    "muted": "#8d929b",
-    "gold": "#f5c451",
+COLORS = {  # mint theme per docs/DESIGN-SPEC.md §5; "accent" is the brand mint, "up"/"red" are PnL
+    "bg": "#0b0e13",        # deep near-black with a green undertone
+    "card": "#141615",
+    "accent": "#7ef3af",    # mint key light / brand accent (no orange anywhere)
+    "on_accent": "#0e3b24", # dark text on a mint fill
+    "up": "#78f0a9",        # profit / positive
+    "red": "#ff6b7a",       # loss / negative
+    "text": "#e6e8eb",
+    "muted": "#9ca2a0",
+    "gold": "#f5c451",      # money only
 }
 
 # Internal unit that pays for autotrade cycles: Orbis (1 Orbis = 1 cycle). Code, DB columns and
