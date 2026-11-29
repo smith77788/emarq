@@ -372,7 +372,7 @@ def qr_png(text: str, label: str = "СКАНИРУЙ ДЛЯ ДЕПОЗИТА") -
     white.paste(plate, (pad // 2, pad // 2), pm)
     canvas.paste(plate, (pad // 2, pad // 2), pm)
     canvas.paste(img, (pad, pad))
-    f = ImageFont.truetype(R._MONO.format("Bold"), int(strip * 0.22))
+    f = R.load_font(R._MONO, "Bold", int(strip * 0.22))
     tw = sum(f.getlength(ch) + 2 for ch in label)
     cx = (W - tw) / 2
     ly = inner + pad + (strip - int(strip * 0.22)) / 2 - 4

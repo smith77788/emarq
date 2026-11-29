@@ -117,11 +117,14 @@ async def main() -> int:
     bot: Bot | None = None
     dp: Dispatcher | None = None
     if config.BOT_TOKEN:
+        from bot import funnel
         from bot.handlers import router, setup
 
         bot = Bot(config.BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
         dp = Dispatcher()
+        dp.include_router(funnel.router)
         dp.include_router(router)
+        autotrader.on_first_deposit = funnel.make_first_deposit_hook(bot)
         await setup(bot)
         app.state.bot = bot
     else:
@@ -157,6 +160,7 @@ async def main() -> int:
             dp.start_polling(bot, handle_signals=False, allowed_updates=dp.resolve_used_update_types()),
             name="bot"))
         tasks.append(asyncio.create_task(_digest_scheduler(bot), name="digest"))
+        tasks.append(asyncio.create_task(funnel.run_forever(bot), name="funnel"))
     tasks.append(asyncio.create_task(_shadow_scanner(), name="shadow"))
     tasks.append(asyncio.create_task(_backup_scheduler(), name="backup"))
     log.info("BLACKBOX started: http://%s:%s  (Mini App URL: %s)", config.HOST, config.PORT, config.WEBAPP_URL)
@@ -178,7 +182,7 @@ async def main() -> int:
     await autotrader.monitor.stop()
     await autotrader.copy_worker.stop()
     for t in tasks:  # background loops (digest, shadow) don't self-terminate
-        if t.get_name() in ("digest", "shadow", "backup"):
+        if t.get_name() in ("digest", "shadow", "backup", "funnel"):
             t.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
     if bot:

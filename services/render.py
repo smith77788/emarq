@@ -9,6 +9,7 @@ import io
 import math
 import random
 from functools import lru_cache
+from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
@@ -29,9 +30,51 @@ GOLD = config.COLORS["gold"]
 BLUE = "#4c8dff"
 VIOLET = "#a46bff"
 
-_INTER = "/usr/share/fonts/opentype/inter/Inter-{}.otf"
-_DISPLAY = "/usr/share/fonts/opentype/inter/InterDisplay-{}.otf"
-_MONO = "/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-{}.ttf"
+# Fonts ship inside the repo (assets/fonts) because the Railway/Nixpacks image has no
+# Inter/JetBrains Mono packages: a hard-coded /usr/share path raised OSError on every
+# render, which surfaced as "Ошибка 500" on the deposit QR and as the "internal error"
+# when launching autotrade (the level banner). System paths stay as a second choice.
+_FONT_DIRS = (
+    Path(__file__).resolve().parent.parent / "assets" / "fonts",
+    Path("/usr/share/fonts/opentype/inter"),
+    Path("/usr/share/fonts/truetype/jetbrains-mono"),
+)
+_INTER = "Inter-{}.otf"
+_DISPLAY = "InterDisplay-{}.otf"
+_MONO = "JetBrainsMono-{}.ttf"
+_WEIGHT_FALLBACK = ("Bold", "SemiBold", "Medium", "ExtraBold", "Black", "Regular")
+
+
+def _mpl_font(mono: bool) -> str | None:
+    """DejaVu that ships inside matplotlib — present wherever the bot runs."""
+    try:
+        import matplotlib
+        name = "DejaVuSansMono-Bold.ttf" if mono else "DejaVuSans-Bold.ttf"
+        path = Path(matplotlib.get_data_path()) / "fonts" / "ttf" / name
+        return str(path) if path.exists() else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def find_font(template: str, weight: str = "Bold") -> str | None:
+    """Absolute path of the best available face for ``template`` (e.g. "Inter-{}.otf")."""
+    for w in (weight, *_WEIGHT_FALLBACK):
+        for d in _FONT_DIRS:
+            path = d / template.format(w)
+            if path.exists():
+                return str(path)
+    return None
+
+
+def load_font(template: str, weight: str, px: int) -> ImageFont.FreeTypeFont:
+    """Never raises: bundled font → system font → matplotlib DejaVu → Pillow default."""
+    for path in (find_font(template, weight), _mpl_font(template == _MONO)):
+        if path:
+            try:
+                return ImageFont.truetype(path, px)
+            except OSError:
+                continue
+    return ImageFont.load_default(px)
 
 
 def hex2rgb(h: str) -> tuple[int, int, int]:
@@ -46,16 +89,12 @@ def mix(a: str, b: str, t: float) -> tuple[int, int, int]:
 
 @lru_cache(maxsize=128)
 def font(size: int, weight: str = "Bold", display: bool = False) -> ImageFont.FreeTypeFont:
-    tmpl = _DISPLAY if display else _INTER
-    try:
-        return ImageFont.truetype(tmpl.format(weight), size * SS)
-    except OSError:
-        return ImageFont.truetype(tmpl.format("Bold"), size * SS)
+    return load_font(_DISPLAY if display else _INTER, weight, size * SS)
 
 
 @lru_cache(maxsize=64)
 def mono(size: int, weight: str = "Bold") -> ImageFont.FreeTypeFont:
-    return ImageFont.truetype(_MONO.format(weight), size * SS)
+    return load_font(_MONO, weight, size * SS)
 
 
 # --------------------------------------------------------------- canvas helpers

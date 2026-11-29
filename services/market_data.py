@@ -667,15 +667,61 @@ async def available_deposit_networks(mode: str, keys: tuple[str, str]) -> list[d
     return await _with_client(mode, keys, run)
 
 
+# Bybit names one chain in several ways (chain code, chainType, display label); ccxt maps
+# them through its own table. Match on every alias so a naming change on either side does
+# not turn into "network was not found".
+_CHAIN_ALIASES = {
+    "TRC20": {"TRC20", "TRX", "TRON"},
+    "BEP20": {"BEP20", "BSC", "BEP20(BSC)", "BNB SMART CHAIN"},
+    "TON": {"TON"},
+    "ARBITRUM": {"ARBITRUM", "ARBI", "ARBONE", "ARBITRUM ONE", "ARBITRUMONE"},
+}
+
+
+_CHAIN_CODES = {"TRC20": ("TRX", "TRC20"), "BEP20": ("BSC", "BEP20"), "TON": ("TON",),
+                "ARBITRUM": ("ARBI", "ARBITRUM")}
+
+
+def _pick_chain(chains: list[dict], network: str) -> dict | None:
+    aliases = _CHAIN_ALIASES.get(network, {network})
+    for c in chains:
+        names = {str(c.get(k) or "").upper().strip() for k in ("chain", "chainType")}
+        if names & aliases and c.get("addressDeposit"):
+            return c
+    return None
+
+
 async def fetch_deposit_address(mode: str, keys: tuple[str, str], network: str) -> dict:
     net = config.DEPOSIT_NETWORKS.get(network)
     if not net:
         raise ExchangeError("Неизвестная сеть")
 
     async def run(ex):
-        addr = await ex.fetch_deposit_address("USDT", {"network": net["ccxt"]})
-        return {"address": addr.get("address"), "tag": addr.get("tag"), "network": network,
-                "label": net["label"]}
+        # One raw call returns every USDT chain of the account; no dependency on ccxt's
+        # currency/network tables (empty when markets came from the shared public cache).
+        resp = await ex.privateGetV5AssetDepositQueryAddress({"coin": "USDT"})
+        chains = ((resp or {}).get("result") or {}).get("chains") or []
+        hit = _pick_chain(chains, network)
+        if not hit:
+            # Some accounts list only chains whose address was already generated; asking for
+            # the chain explicitly (Bybit wants the coin-info "chain" code) creates it.
+            for code in _CHAIN_CODES.get(network, ()):
+                try:
+                    resp = await ex.privateGetV5AssetDepositQueryAddress({"coin": "USDT", "chainType": code})
+                except ccxt.ExchangeError as exc:
+                    log.info("deposit address %s/%s: %s", network, code, exc)
+                    continue
+                hit = _pick_chain(((resp or {}).get("result") or {}).get("chains") or [], network)
+                if hit:
+                    break
+        if not hit:
+            log.info("deposit chains for %s: %s", network,
+                     [(c.get("chain"), c.get("chainType")) for c in chains])
+            raise ExchangeError(f"Bybit пока не выдал адрес USDT в сети {net['label']}. "
+                                "Выберите другую сеть или создайте адрес в приложении Bybit "
+                                "(Активы → Депозит → USDT) и повторите.")
+        tag = hit.get("tagDeposit") or None
+        return {"address": hit["addressDeposit"], "tag": tag, "network": network, "label": net["label"]}
     return await _with_client(mode, keys, run)
 
 

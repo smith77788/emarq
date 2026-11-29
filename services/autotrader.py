@@ -39,6 +39,8 @@ on_trade_closed: TradeHook | None = None
 on_trade_opened: TradeHook | None = None
 on_balance_changed: UserHook | None = None
 on_risk_alert: Callable[[int, str, float], Awaitable[None]] | None = None
+# (user_id, mainnet_balance) — fired once, when the first real deposit bonus is paid.
+on_first_deposit: Callable[[int, float], Awaitable[None]] | None = None
 # Operator alert for execution anomalies (orphan positions, unreconciled pending orders).
 on_alert: Callable[[str], Awaitable[None]] | None = None
 
@@ -140,8 +142,18 @@ async def _check_tier_bonus(user_id: int, balance: float) -> None:
     reached = tier_for_balance(balance)
     if reached > int(user["tier_claimed"]):
         total = sum(lv.tier_bonus for lv in config.LEVELS[int(user["tier_claimed"]):reached])
+        first = int(user["tier_claimed"]) == 0
         await db.update_user(user_id, tier_claimed=reached)
         await db.add_mints(user_id, total, f"tier:{reached}")
+        if first and config.FIRST_DEPOSIT_BONUS > 0:
+            await db.add_mints(user_id, config.FIRST_DEPOSIT_BONUS, "first_deposit")
+            await db.add_notification(user_id, f"🎁 Бонус за первый депозит: +{config.units(config.FIRST_DEPOSIT_BONUS)}",
+                                      "bonus")
+            if on_first_deposit:
+                try:
+                    await on_first_deposit(user_id, balance)
+                except Exception:  # noqa: BLE001 — a congratulation must never break balance refresh
+                    log.exception("first deposit hook failed")
         lv = config.get_level(reached)
         await db.add_notification(user_id, f"🏆 Достигнут уровень {lv.tier_emoji} {lv.tier}: +{config.units(total)}", "bonus")
         if user.get("ref_by") and not user["ref_funded_paid"]:
