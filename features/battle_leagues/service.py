@@ -1,0 +1,73 @@
+"""Обработчики API #4 без FastAPI. База оборачивает их в роуты:
+
+    GET  /api/leagues/current          -> api_current(conn)
+    GET  /api/leagues/{league}/table   -> api_table(conn, league)
+    POST /api/battles                  -> api_create_battle(conn, body)
+    GET  /api/battles/{id}             -> api_get_battle(conn, id)
+
+Пересчёт таблицы (по расписанию базы) — recompute_league() на данных трек-рекорда #8.
+"""
+from __future__ import annotations
+
+import sqlite3
+from datetime import datetime, timezone
+
+from . import store
+from .battle import BattleSide, run_battle
+from .ranking import League, StrategyResult, rank_league
+
+# Колонки таблицы лиги в UI: доход, макс. просадка, риск, рейтинг.
+TABLE_COLUMNS = [
+    {"key": "return_pct", "title": "Доход"},
+    {"key": "max_dd", "title": "Макс. просадка"},
+    {"key": "p_ruin", "title": "Риск"},
+    {"key": "score", "title": "Рейтинг"},
+]
+RANKING_NOTE = ("Рейтинг учитывает риск и просадку, а не только доход: стратегия на большом "
+                "плече с глубокой просадкой стоит в таблице ниже, даже если заработала больше.")
+
+
+def recompute_league(conn: sqlite3.Connection, season_id: int, results: list[StrategyResult],
+                     now: datetime | None = None) -> list[dict]:
+    """Строит рейтинг по лигам и сохраняет. results — из трек-рекорда #8 (реальные сделки)."""
+    entries = []
+    for league in League:
+        entries += rank_league([r for r in results if r.league is league])
+    store.upsert_entries(conn, season_id, entries, now)
+    return [e.to_dict() for e in entries]
+
+
+def api_current(conn: sqlite3.Connection) -> dict:
+    season = store.current_season(conn)
+    if season is None:
+        return {"season": None, "leagues": [l.value for l in League], "columns": TABLE_COLUMNS,
+                "ranking_note": RANKING_NOTE}
+    return {"season": season, "leagues": [l.value for l in League], "columns": TABLE_COLUMNS,
+            "ranking_note": RANKING_NOTE}
+
+
+def api_table(conn: sqlite3.Connection, league: str) -> dict:
+    league = League(league).value   # валидация имени лиги
+    season = store.current_season(conn)
+    if season is None:
+        return {"league": league, "season": None, "rows": [], "columns": TABLE_COLUMNS,
+                "ranking_note": RANKING_NOTE}
+    rows = store.league_table(conn, season["id"], league)
+    return {"league": league, "season": season, "rows": rows, "columns": TABLE_COLUMNS,
+            "ranking_note": RANKING_NOTE}
+
+
+def api_create_battle(conn: sqlite3.Connection, body: dict, now: datetime | None = None) -> dict:
+    """body: {a: {...}, b: {...}, starts_at, ends_at}. Победитель — по риск-скорр. счёту."""
+    a, b = body["a"], body["b"]
+    side_a = BattleSide(a["strategy_id"], a["return_pct"], a["max_dd"], a.get("p_ruin", 0.0))
+    side_b = BattleSide(b["strategy_id"], b["return_pct"], b["max_dd"], b.get("p_ruin", 0.0))
+    result = run_battle(side_a, side_b)
+    bid = store.save_battle(conn, result, body["starts_at"], body["ends_at"])
+    out = result.to_dict()
+    out["id"] = bid
+    return out
+
+
+def api_get_battle(conn: sqlite3.Connection, battle_id: int) -> dict | None:
+    return store.get_battle(conn, battle_id)
