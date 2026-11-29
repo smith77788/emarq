@@ -75,6 +75,20 @@ python run.py
 и воркер копитрейдинга. Без `BOT_TOKEN` запускается только веб-часть; с `DEV_MODE=1` Mini App можно открыть
 в браузере: `http://localhost:8080/?dev_uid=123`.
 
+## Деплой на Railway
+
+Ветка для деплоя — `railway`. В репозитории уже есть `railway.json` (старт `python run.py`, healthcheck
+`/api/health`), `Procfile` и `.python-version` (Python 3.12).
+
+1. Railway → New Project → Deploy from GitHub repo → `emarq`, в настройках сервиса укажите ветку **`railway`**.
+2. Settings → Networking → **Generate Domain**. `WEBAPP_URL` подставится сам из `RAILWAY_PUBLIC_DOMAIN`
+   (или задайте его вручную).
+3. Добавьте **Volume** с точкой монтирования `/data` — база SQLite сохранится между деплоями
+   (путь берётся из `RAILWAY_VOLUME_MOUNT_PATH` автоматически).
+4. Variables: `BOT_TOKEN`, `ENCRYPTION_KEY` (обязательно задайте постоянный ключ), по желанию `ADMIN_IDS`,
+   `SUPPORT_USERNAME`. `PORT` Railway выставляет сам.
+5. Держите **одну реплику**: бот работает через long polling, а SQLite — локальный файл.
+
 ## Подключение Bybit
 
 1. Bybit → Профиль → API → Создать новый ключ → «Системный».

@@ -28,9 +28,13 @@ def _env_bool(name: str, default: bool = False) -> bool:
 
 # --------------------------------------------------------------------------- env
 BOT_TOKEN = _env("BOT_TOKEN")
-WEBAPP_URL = _env("WEBAPP_URL", "http://localhost:8080").rstrip("/")
+# On Railway the public domain and the volume path are provided automatically.
+_RAILWAY_DOMAIN = _env("RAILWAY_PUBLIC_DOMAIN")
+_RAILWAY_VOLUME = _env("RAILWAY_VOLUME_MOUNT_PATH")
+WEBAPP_URL = _env("WEBAPP_URL", f"https://{_RAILWAY_DOMAIN}" if _RAILWAY_DOMAIN else "http://localhost:8080").rstrip("/")
 ENCRYPTION_KEY = _env("ENCRYPTION_KEY")
-DATABASE_PATH = _env("DATABASE_PATH", str(BASE_DIR / "data" / "mint.db"))
+DATABASE_PATH = _env("DATABASE_PATH", str(Path(_RAILWAY_VOLUME) / "mint.db") if _RAILWAY_VOLUME
+                     else str(BASE_DIR / "data" / "mint.db"))
 HOST = _env("HOST", "0.0.0.0")
 PORT = _env_int("PORT", 8080)
 SUPPORT_USERNAME = _env("SUPPORT_USERNAME", "")  # e.g. my_support (without @)
