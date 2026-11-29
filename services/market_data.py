@@ -254,7 +254,8 @@ class MarketData:
         self._offline = OfflineFeed()
         self._tickers: dict[str, dict] = {}
         self._tickers_ts = 0.0
-        self._ohlcv_cache: dict[tuple[str, str, int], tuple[float, list]] = {}
+        self._ohlcv_cache: dict[tuple, tuple[float, list]] = {}
+        self._frame_cache: dict[tuple, tuple[list, pd.DataFrame]] = {}
         self._lock = asyncio.Lock()
         self._live_ok: bool | None = None
         self._last_live_try = 0.0
@@ -360,7 +361,22 @@ class MarketData:
 
     async def frame(self, pair: str, timeframe: str = "5m", limit: int = 250,
                     end_ts: float | None = None) -> pd.DataFrame:
-        return add_indicators(ohlcv_to_df(await self.ohlcv(pair, timeframe, limit, end_ts=end_ts)))
+        """Candles + indicators. Indicators are recomputed only when the candle data changed
+        (audit P1-22): a scan of 15 pairs used to redo RSI/MACD/ATR on 1000 bars for every
+        session, copy-worker tick and /api/signal call, blocking the event loop each time."""
+        rows = await self.ohlcv(pair, timeframe, limit, end_ts=end_ts)
+        key = (pair, timeframe, limit, end_ts)
+        hit = self._frame_cache.get(key)
+        if hit is not None and hit[0] is rows:
+            return hit[1]
+        if len(rows) >= 500:  # heavy: keep the loop (position monitor, API) responsive
+            df = await asyncio.to_thread(lambda: add_indicators(ohlcv_to_df(rows)))
+        else:
+            df = add_indicators(ohlcv_to_df(rows))
+        if len(self._frame_cache) > 400:
+            self._frame_cache.clear()
+        self._frame_cache[key] = (rows, df)
+        return df
 
     async def analyze(self, pair: str) -> Signal:
         regime_df = await self.frame(pair, config.REGIME_TIMEFRAME, 250)
