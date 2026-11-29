@@ -34,7 +34,10 @@ import config  # noqa: E402
 from services import render as R  # noqa: E402
 
 SS = R.SS
-ASSETS = Path(__file__).resolve().parent.parent / "assets" / "cards"
+_ROOT = Path(__file__).resolve().parent.parent
+# background scenes may live in either directory; the illustration pipeline renders into
+# assets/illustrations/, the hand-placed slots live in assets/cards/.
+ASSET_DIRS = (_ROOT / "assets" / "cards", _ROOT / "assets" / "illustrations")
 
 # mint palette (DESIGN-SPEC §5) -------------------------------------------------
 BG, BG_EDGE, CARD = "#0b0e13", "#0c1210", "#141615"
@@ -62,13 +65,13 @@ def _money(v: float) -> str:
 # ---------------------------------------------------------- background / scenes
 def _scene(name: str, W: int, H: int) -> Image.Image:
     """Background raster for a card, or a clean navy gradient when the asset is absent."""
-    path = ASSETS / f"{name}.png"
-    if path.exists():
-        try:
-            raster = Image.open(path).convert("RGB").resize((W * SS, H * SS), Image.LANCZOS)
-            return raster
-        except Exception:  # noqa: BLE001 - never let a bad asset break card generation
-            pass
+    for d in ASSET_DIRS:
+        path = d / f"{name}.png"
+        if path.exists():
+            try:
+                return Image.open(path).convert("RGB").resize((W * SS, H * SS), Image.LANCZOS)
+            except Exception:  # noqa: BLE001 - never let a bad asset break card generation
+                pass
     # fallback: deep navy with a slight green-tinted vignette toward the edges
     img = R.vertical_gradient(W, H, BG, BG_EDGE)
     return img
@@ -226,34 +229,36 @@ def session_banner(pair: str, stake: float, expiration: str, level: config.Level
 def profit_card(*, pnl: float, pair: str, direction: str, cycles: list[dict], level_name: str,
                 start_balance: float, mode_label: str, when: datetime | None = None) -> bytes:
     when = when or datetime.now(timezone.utc)
-    W, H, M = 1280, 1340, 52
+    W, H, TM, PM = 1280, 1240, 52, 39     # DESIGN-SPEC §5.3 (text margin 52, panel/tiles margin 39)
     pos = pnl >= 0
     val = PROFIT if pos else LOSS
     img = _scene("profit", W, H)
     _left_scrim(img, 0.62)
     _inner_frame(img, W, H)
 
-    _logo(img, M, 44)
-    R.tracked(img, (W - M, 62), mode_label.upper(), R.mono(14, "Medium"), MUTED, tracking=2, anchor="rm")
+    _logo(img, TM, 35)
+    R.tracked(img, (W - TM, 53), mode_label.upper(), R.mono(14, "Medium"), MUTED, tracking=2, anchor="rm")
 
-    R.tracked(img, (M, 300), "РЕЗУЛЬТАТ СЕССИИ", R.mono(22, "Bold"), LABEL, tracking=4)
+    R.tracked(img, (TM, 159), "РЕЗУЛЬТАТ СЕССИИ", R.mono(24, "Bold"), LABEL, tracking=5)
     title = "PROFIT" if pos else "LOSS"
-    _grad_text(img, (M - 2, 330), title, R.font(150, "Black", display=True), "#ffffff",
-               "#e8fbf1" if pos else "#ffe3e5", tracking=-2, glow=val, glow_r=20)
-    R.tracked(img, (W - M, 420), _money(pnl), R.font(84, "ExtraBold"), val, anchor="rm")
+    _grad_text(img, (TM - 2, 190), title, R.font(178, "Black", display=True), HEAD_TOP,
+               HEAD_BOT if pos else "#ffe3e5", tracking=-3, glow=val, glow_r=22)
+    R.tracked(img, (W - 52, 254), _money(pnl), R.font(80, "ExtraBold"), val, anchor="rm",
+              glow=val, glow_r=16)
     arrow = "▲ LONG" if direction == "buy" else "▼ SHORT"
-    R.tracked(img, (M, 500), f"{pair} · {arrow}", R.mono(22, "SemiBold"), "#b4bdba", tracking=2)
+    R.tracked(img, (W - 52, 304), f"{pair} · {arrow}", R.mono(22, "SemiBold"), "#b4bdba",
+              tracking=2, anchor="ra")
 
-    # ---- chart panel
-    px, py, pw, ph = M, 556, W - 2 * M, 520
+    # ---- chart panel (x 39…1221, y 409…898)
+    px, py, pw, ph = PM, 409, 1221 - PM, 898 - 409
     _rrect(img, px, py, pw, ph, 24, fill=PANEL, border=HAIR, width=1)
     n_trades = sum(len(c["trades"]) for c in cycles)
-    R.tracked(img, (px + 28, py + 26), "ГРАФИК СЕССИИ", R.mono(16, "Bold"), "#9ca2a0", tracking=3)
-    R.tracked(img, (px + pw - 28, py + 26 + 9), f"{len(cycles)} циклов · {n_trades} сделок",
+    R.tracked(img, (px + 24, py + 24), "ГРАФИК СЕССИИ", R.mono(16, "Bold"), "#9ca2a0", tracking=3)
+    R.tracked(img, (px + pw - 24, py + 24 + 9), f"{len(cycles)} циклов · {n_trades} сделок",
               R.mono(14, "Medium"), FAINT, anchor="rm")
 
-    ax0, ay0 = (px + 30) * SS, (py + 96) * SS
-    ax1, ay1 = (px + pw - 92) * SS, (py + ph - 44) * SS
+    ax0, ay0 = (px + 28) * SS, (py + 96) * SS
+    ax1, ay1 = (px + pw - 108) * SS, (py + ph - 40) * SS
     bal = start_balance
     series, kinds, starts = [bal], ["start"], [0]
     for c in cycles:
@@ -299,20 +304,31 @@ def profit_card(*, pnl: float, pair: str, direction: str, cycles: list[dict], le
         d.ellipse([X(i) - r, Y(v) - r, X(i) + r, Y(v) + r], fill=R.hex2rgb(BG),
                   outline=R.hex2rgb(col), width=3 * SS)
 
-    # ---- per-cycle tiles
-    ty = py + ph + 24
+    # ---- per-cycle tiles (y 1046…1137, 5 × 224, gap 15, from x 39)
+    ty, th = 1046, 1137 - 1046
     k = max(1, len(cycles))
-    gap = 16
-    cw = (W - 2 * M - gap * (k - 1)) / k
+    gap = 15
+    cw = (W - 2 * PM - gap * (k - 1)) / k
     for i, c in enumerate(cycles):
         cp = sum(float(t.get("pnl") or 0) for t in c["trades"])
-        cx = int(M + i * (cw + gap))
-        _rrect(img, cx, ty, int(cw), 84, 12, fill="#111513", border=HAIR, width=1)
-        R.tracked(img, (cx + 18, ty + 24), f"ЦИКЛ {c['cycle']}", R.mono(12, "Medium"), "#8a918e", tracking=2)
-        R.tracked(img, (cx + 18, ty + 46), _money(cp), R.font(26, "ExtraBold"),
+        cx = int(PM + i * (cw + gap))
+        _rrect(img, cx, ty, int(cw), th, 12, fill="#111513", border=HAIR, width=1)
+        R.tracked(img, (cx + 18, ty + 22), f"ЦИКЛ {c['cycle']}", R.mono(12, "Medium"), "#8a918e", tracking=2)
+        R.tracked(img, (cx + 18, ty + 44), _money(cp), R.font(26, "ExtraBold"),
                   PROFIT if cp >= 0 else "#eb4e5f")
 
-    _footer(img, W, M, H, when)
+    # ---- legend (x 52, top 1180) + footer (divider top 1216)
+    ly = 1180
+    for lx, col, lab in ((TM, BLUE, "старт цикла"), (TM + 150, PROFIT, "плюс"),
+                         (TM + 250, "#eb4e5f", "минус")):
+        d.ellipse([lx * SS, (ly + 2) * SS, (lx + 8) * SS, (ly + 10) * SS], fill=R.hex2rgb(col))
+        R.tracked(img, (lx + 14, ly + 1), lab, R.mono(14, "Medium"), MUTED)
+    _hline(img, PM, W - PM, 1214)
+    d.rectangle([TM * SS, 1225 * SS, (TM + 9) * SS, 1234 * SS], fill=R.hex2rgb(MINT))
+    tag = BRAND + (f" · {SLOGAN}" if SLOGAN else "")
+    R.tracked(img, (TM + 18, 1222), tag, R.mono(14, "Medium"), FAINT, tracking=2)
+    R.tracked(img, (W - PM, 1229), when.strftime("%d.%m.%Y · %H:%M UTC"),
+              R.mono(14, "Medium"), FAINT, anchor="rm")
     return R.export(img)
 
 
