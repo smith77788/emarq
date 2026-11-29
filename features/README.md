@@ -9,6 +9,10 @@
 |--------|------|--------|
 | `risk_of_ruin/` | #2 Risk-of-ruin движок и guard (ALLOW / REDUCE / HALT) | движок готов, хук в autotrader — после базы |
 | `trade_explainer/` | #3 Объяснение сделки (правила + фильтр обещаний прибыли) | готов, вставка в карточку сигнала — после базы |
+| `track_record/` | #8 Hash-chain трек-рекорд, Merkle-якоря, честная статистика | готов, запись из trade_closed_listeners — после базы |
+| `news_autostop/` | #7 Авто-стоп на новостях + реактивный фильтр волатильности | готов, guard в pre_order_hooks — после базы |
+
+Точки подключения к базовой платформе: [`../docs/INTEGRATION.md`](../docs/INTEGRATION.md).
 
 ## Пример
 

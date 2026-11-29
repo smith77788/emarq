@@ -100,5 +100,9 @@
 - [x] ROADMAP и спеки всех фич (`docs/`)
 - [x] #2 движок risk-of-ruin + guard (`features/risk_of_ruin/`, тесты)
 - [x] #3 детерминированный объяснитель сделки (`features/trade_explainer/`, тесты)
-- [ ] Хуки в autotrader / bot / webapp — после слияния базовой платформы
+- [x] #8 проверяемый трек-рекорд: hash-chain + Merkle + честная статистика (`features/track_record/`, тесты)
+- [x] #7 авто-стоп на новостях: окна событий + реактивный фильтр волатильности (`features/news_autostop/`, тесты)
+- [ ] #6 риск-профиль, #11 тихий режим — в PR #5 (другой тред)
+- [ ] #9 обучение на демо — другой тред
+- [ ] Хуки в autotrader / bot / webapp — после слияния базы (PR #6), см. `docs/INTEGRATION.md`
 - [ ] UI-виджеты Mini App
