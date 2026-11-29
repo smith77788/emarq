@@ -9,9 +9,84 @@ guard при ошибке разрешает сделку (fail-open), карт�
 from __future__ import annotations
 
 import logging
+import sqlite3
 from datetime import datetime, timezone
 
 log = logging.getLogger("features.integration")
+
+
+# ---------------------------------------------------------------- shared helpers
+def _feature_conn() -> sqlite3.Connection:
+    """Соединение к той же SQLite-базе, что и у платформы (config.DATABASE_PATH).
+
+    Фичи хранят свои таблицы в общем файле; схемы аддитивны и создаются
+    init_feature_schemas(). Короткий busy_timeout — чтобы не конфликтовать с базой.
+    """
+    import config
+
+    conn = sqlite3.connect(config.DATABASE_PATH, timeout=5)
+    conn.execute("PRAGMA busy_timeout=5000")
+    return conn
+
+
+def init_feature_schemas(conn: sqlite3.Connection | None = None) -> None:
+    """Создаёт таблицы всех фич (идемпотентно). Вызвать из run.py после db.init_db()."""
+    close = conn is None
+    conn = conn or _feature_conn()
+    try:
+        from features.battle_leagues import store as league_store
+        from features.demo_shadow import store as shadow_store
+        from features.quiet_mode import store as quiet_store
+        from features.risk_profile import store as rp_store
+
+        for store in (quiet_store, rp_store, shadow_store, league_store):
+            store.init_schema(conn)
+        log.info("features: schemas initialised")
+    finally:
+        if close:
+            conn.close()
+
+
+def guard_config_for(conn: sqlite3.Connection, user_id: int):
+    """Потолки guard (#2) из риск-профиля пользователя (#6). Без опроса — conservative."""
+    from features.risk_profile import service as rp
+
+    return rp.current_profile(conn, user_id).to_guard_config()
+
+
+def brand_from_config():
+    """Собирает брендинг для карточек из config (features/ остаётся брендо-нейтральным)."""
+    import config
+
+    from features.presentation import Brand
+
+    return Brand(
+        name=getattr(config, "BRAND", ""),
+        slogan=getattr(config, "SLOGAN", ""),
+        unit_emoji=getattr(config, "UNIT_EMOJI", ""),
+        risk_note="Торговля с плечом рискованна: возможны убытки.",
+    )
+
+
+async def route_user_notification(user_id: int, kind: str, text: str, send,
+                                  severity: str = "info", payload: dict | None = None,
+                                  conn: sqlite3.Connection | None = None):
+    """Хук notify(): все пользовательские рассылки бота идут через тихий режим (#11).
+
+    `send(user_id, text, silent)` — функция базы поверх bot.send_message(..., disable_notification=silent).
+    """
+    close = conn is None
+    conn = conn or _feature_conn()
+    try:
+        from features.quiet_mode.prefs import Severity
+        from features.quiet_mode.router import Event
+        from features.quiet_mode.service import notify
+
+        event = Event(kind, Severity(severity), payload or {})
+        return await notify(conn, user_id, event, text, send)
+    finally:
+        if close:
+            conn.close()
 
 _MACD_BULL = ("bull",)  # "bullish cross" / "bullish turn"
 
@@ -64,7 +139,18 @@ async def pre_order_guard(state: dict, order: dict) -> dict:
             balance=balance, peak_equity=peak, day_start_balance=day_start,
             consecutive_losses=streak, last_loss_at=last_loss, r_multiples=tuple(r_multiples),
         )
-        result = evaluate(acct, OrderRisk(risk_per_trade=risk_per_trade, reward_risk=reward_risk))
+        # Потолки риска берём из профиля пользователя (#6); без опроса — conservative.
+        cfg = None
+        try:
+            fconn = _feature_conn()
+            try:
+                cfg = guard_config_for(fconn, state["user_id"])
+            finally:
+                fconn.close()
+        except Exception:  # noqa: BLE001 — нет профиля/таблицы → дефолтные потолки guard
+            cfg = None
+        order_risk = OrderRisk(risk_per_trade=risk_per_trade, reward_risk=reward_risk)
+        result = evaluate(acct, order_risk, cfg) if cfg is not None else evaluate(acct, order_risk)
         if result.decision is Decision.HALT:
             return {"action": "halt", "reason": result.reason}
         if result.decision is Decision.REDUCE:
