@@ -945,7 +945,7 @@ class TelegramSessionUI:
         await self._send(f"⚠️ {e(message)}", reply_markup=markup)
 
 
-async def launch_autotrade(bot: Bot, chat_id: int, user_id: int) -> None:
+async def _launch_autotrade(bot: Bot, chat_id: int, user_id: int) -> None:
     user = await db.get_user(user_id)
     if not user:
         return
@@ -974,6 +974,23 @@ async def launch_autotrade(bot: Bot, chat_id: int, user_id: int) -> None:
     except at.TradeError as exc:
         await bot.send_message(chat_id, f"⚠️ {e(str(exc))}", reply_markup=kb.back_main())
     await schedule_pin_update(user_id)
+
+
+async def launch_autotrade(bot: Bot, chat_id: int, user_id: int) -> None:
+    """Wrapper that guarantees the user always gets a reply: a silent exception (e.g. a failed
+    banner render) used to leave the button with zero reaction. Never fail silently."""
+    try:
+        await _launch_autotrade(bot, chat_id, user_id)
+    except Exception:  # noqa: BLE001 — a command must answer, even on an unexpected error
+        log.exception("launch_autotrade failed for user %s", user_id)
+        try:
+            await bot.send_message(
+                chat_id,
+                "⚠️ Не удалось запустить автотрейд из-за внутренней ошибки. Мы уже разбираемся — "
+                "попробуйте ещё раз через минуту.",
+                reply_markup=kb.back_main())
+        except Exception:  # noqa: BLE001 — never let the error handler itself raise
+            log.exception("failed to notify user %s about launch_autotrade error", user_id)
 
 
 @router.message(F.text.startswith("🚀 Запустить АВТОТРЕЙД"))
