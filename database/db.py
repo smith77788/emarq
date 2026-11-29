@@ -800,7 +800,7 @@ async def leaderboard(since: float, search: str = "", limit: int = 20) -> list[d
     if search:
         sql += " AND (LOWER(COALESCE(u.nickname, u.username, u.first_name, '')) LIKE ?)"
         params.append(f"%{search.lower()}%")
-    sql += " GROUP BY u.id ORDER BY pnl DESC, trades DESC LIMIT ?"
+    sql += " GROUP BY u.id ORDER BY (COUNT(t.id) > 0) DESC, pnl DESC, trades DESC LIMIT ?"
     params.append(limit)
     rows = await fetchall(sql, params)
     for r in rows:

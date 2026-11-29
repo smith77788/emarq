@@ -994,9 +994,13 @@ def _cycle_steps(signal: Signal, t: dict, elapsed: float) -> list[str]:
 # ---------------------------------------------------------------- copytrading
 async def mirror_to_followers(leader_id: int, pair: str, side: str, level_id: int,
                               signal: Signal | None) -> None:
+    leader = await db.get_user(leader_id)
+    demo_only = bool(leader and int(leader.get("is_system") or 0) == 2)  # demo trader: copy on DEMO only
     for follower_id in await db.followers_of(leader_id):
         follower = await db.get_user(follower_id)
         if not follower:
+            continue
+        if demo_only and follower["mode"] != config.MODE_DEMO:
             continue
         if not await db.spend_mint(follower_id, config.MINTS_PER_CYCLE, f"copy:{leader_id}"):
             await db.add_notification(follower_id, "⏸ Копитрейдинг на паузе: закончились Orbis", "warning")
@@ -1041,6 +1045,9 @@ class CopyWorker:
             await asyncio.sleep(config.COPY_SCAN_INTERVAL)
 
     async def tick(self) -> None:
+        if config.DEMO_TRADERS:
+            from services import sample_traders
+            await sample_traders.live_tick(config.COPY_SCAN_INTERVAL)
         _, signals = await market.scan()
         if not signals:
             return

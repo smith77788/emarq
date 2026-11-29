@@ -500,6 +500,17 @@ async def wheel_spin(user: dict = Depends(current_user)):
 PERIODS = {"24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400}
 
 
+def _badge(r: dict) -> str:
+    from services import sample_traders
+    if int(r["is_system"] or 0) == sample_traders.SAMPLE_FLAG:
+        r["demo_only"] = True
+        r["avatar"] = sample_traders.avatar_for(r["id"])
+        return "Demo"
+    if r["is_system"]:
+        return "AI"
+    return "Diamond" if r["pnl"] > 1000 else "Pro"
+
+
 @app.get("/api/copytrade")
 async def copytrade(period: str = Query("24h"), search: str = Query("", max_length=40),
                     user: dict = Depends(current_user)):
@@ -509,7 +520,7 @@ async def copytrade(period: str = Query("24h"), search: str = Query("", max_leng
     for i, r in enumerate(rows, 1):
         r["rank"] = i
         r["following"] = r["id"] in mine
-        r["badge"] = "AI" if r["is_system"] else ("Diamond" if r["pnl"] > 1000 else "Pro")
+        r["badge"] = _badge(r)
         r["is_me"] = r["id"] == user["id"]
     return {"leaders": rows, "following_count": len(mine)}
 
@@ -520,7 +531,7 @@ async def copytrade_mine(user: dict = Depends(current_user)):
     rows = [r for r in await db.leaderboard(0, limit=1000) if r["id"] in ids]
     for r in rows:
         r["following"] = True
-        r["badge"] = "AI" if r["is_system"] else "Pro"
+        r["badge"] = _badge(r)
     return {"leaders": rows}
 
 
@@ -531,6 +542,8 @@ async def follow(leader_id: int, user: dict = Depends(current_user)):
         raise HTTPException(404, "Трейдер не найден")
     if leader_id == user["id"]:
         raise HTTPException(400, "Нельзя копировать самого себя")
+    if int(leader.get("is_system") or 0) == 2 and user["mode"] != config.MODE_DEMO:
+        raise HTTPException(400, "Это демо-профиль: копировать его можно только на демо-счёте")
     await db.follow(user["id"], leader_id)
     name = leader.get("nickname") or leader.get("username") or leader.get("first_name")
     await db.add_notification(user["id"], f"📋 Вы копируете {name}", "copy")

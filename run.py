@@ -137,6 +137,8 @@ async def main() -> None:
         autotrader.on_alert = _admin_alert
 
     autotrader.monitor.start()
+    from services import sample_traders
+    _demo_traders = asyncio.create_task(sample_traders.ensure())  # noqa: F841 — keep ref
     autotrader.copy_worker.start()
     # P0-3: reconcile pending orders and orphan exchange positions once at startup
     # (a deploy/crash between order ack and DB write would otherwise leave an untracked position)

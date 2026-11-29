@@ -390,12 +390,16 @@
   const CHECK_IC = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
   function leaderRow(r) {
     const initials = esc((r.name || "?").replace(/^AI /, "").slice(0, 2).toUpperCase());
-    const badge = r.badge === "AI" ? '<span class="lb ai">AI</span>' : r.badge === "Diamond" ? '<span class="lb diamond">Diamond</span>' : '<span class="lb">Pro</span>';
+    const badge = { AI: '<span class="lb ai">AI</span>', Diamond: '<span class="lb diamond">Diamond</span>', Demo: '<span class="lb demo">Демо</span>' }[r.badge] || '<span class="lb">Pro</span>';
     const rank = r.rank ? `<span class="rank r${r.rank}">${r.rank}</span>` : '<span class="rank">•</span>';
-    const btn = r.is_me ? '<span class="muted">это вы</span>' : `<div class="copy-col"><button class="copy-btn ${r.following ? "on" : ""}" data-follow="${r.id}" data-on="${r.following ? 1 : 0}" aria-label="${r.following ? "Копирую" : "Копировать"}">${r.following ? CHECK_IC : COPY_IC}</button><small>${r.following ? "копирую" : "копировать"}</small></div>`;
-    return `<div class="leader">${rank}<div class="avatar" style="background-image:url('/static/img/avatar-${String(Math.abs(r.id) % 12 + 1).padStart(2, "0")}.webp')">${initials}</div>
-      <div><div class="nm"><span>${esc(r.name)}</span>${badge}</div>
-      <div class="meta">Сделок <b>${r.trades}</b> · Винрейт <b>${r.winrate}%</b> · PnL <b class="${r.pnl >= 0 ? "up" : "down"}">${money(r.pnl, true)}</b><br>Макс. вин <b>${money(r.best)}</b> · Копируют <b>${r.followers}</b></div></div>${btn}</div>`;
+    const locked = r.demo_only && S.user && S.user.mode !== "demo";
+    const btn = r.is_me ? '<span class="muted">это вы</span>'
+      : `<div class="copy-col"><button class="copy-btn ${r.following ? "on" : ""} ${locked ? "locked" : ""}" data-follow="${r.id}" data-on="${r.following ? 1 : 0}" data-demo="${r.demo_only ? 1 : 0}" aria-label="${r.following ? "Копирую" : "Копировать"}">${r.following ? CHECK_IC : COPY_IC}</button><small>${locked ? "только демо" : r.following ? "копирую" : "копировать"}</small></div>`;
+    const av = r.avatar ? `style="background-image:url('/static/img/avatar-${String(r.avatar).padStart(2, "0")}.webp')"` : "";
+    return `<div class="leader">${rank}<div class="avatar ${r.avatar ? "img" : ""}" ${av}>${initials}</div>
+      <div class="ld-main"><div class="nm"><span>${esc(r.name)}</span>${badge}</div>
+      <div class="meta">Сделок ${r.trades} · Винрейт ${r.winrate}% · Макс. вин ${money(r.best)}</div></div>
+      <div class="ld-pnl"><b class="${r.pnl >= 0 ? "up" : "down"}">${money(r.pnl, true)}</b><small>${r.followers ? "копируют " + r.followers : "PnL"}</small></div>${btn}</div>`;
   }
   let copyTimer;
   async function loadCopy() {
@@ -418,6 +422,9 @@
   async function toggleFollow(btn) {
     const id = btn.dataset.follow;
     const on = btn.dataset.on === "1";
+    if (!on && btn.dataset.demo === "1" && S.user && S.user.mode !== "demo") {
+      return toast("Это демо-профиль: копировать его можно только на демо-счёте", "err");
+    }
     if (!on) {
       const ok = await confirmBox("Новые сделки трейдера будут повторяться на вашем активном счёте с вашим уровнем риска. 1 Orbis за сделку. Каждая сделка попадёт в ваш журнал, прибыльная или нет. Продолжить?");
       if (!ok) return;
