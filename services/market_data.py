@@ -15,7 +15,6 @@ import logging
 import math
 import time
 from dataclasses import dataclass, field
-from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -591,26 +590,32 @@ def _usdt_from_balance(bal: dict) -> float:
     return float(total or 0)
 
 
+async def fetch_key_permissions(mode: str, keys: tuple[str, str]) -> dict:
+    """Raw ``/v5/user/query-api`` result for this key (permissions, readOnly, ips, userID)."""
+    async def run(ex: ccxt.bybit) -> dict:
+        resp = await ex.privateGetV5UserQueryApi()
+        return (resp or {}).get("result") or {}
+    return await _with_client(mode, keys, run)
+
+
 async def validate_keys(mode: str, keys: tuple[str, str]) -> dict:
-    """Check that keys work and that withdrawals are NOT permitted."""
+    """Check that keys work and that withdrawals are NOT permitted (see services/key_guard)."""
+    from services import key_guard
+
     async def run(ex: ccxt.bybit) -> dict:
         bal = await ex.fetch_balance({"type": "unified"})
-        info: dict[str, Any] = {"balance": _usdt_from_balance(bal), "withdraw": False, "read_only": False}
         try:
             resp = await ex.privateGetV5UserQueryApi()
-            res = resp.get("result", {})
-            perms = res.get("permissions", {}) or {}
-            wallet = perms.get("Wallet", []) or []
-            info["withdraw"] = any("Withdraw" in p for p in wallet)
-            info["read_only"] = str(res.get("readOnly")) == "1"
-            info["uid"] = res.get("userID")
-            info["permissions"] = {k: v for k, v in perms.items() if v}
+            res = (resp or {}).get("result")
         except Exception as exc:  # noqa: BLE001
             # Fail closed: if we cannot read the key's permissions we must NOT accept it,
             # otherwise a key with Withdraw rights could slip in defaulting to withdraw=False.
             log.info("query-api failed: %s", exc)
-            raise ExchangeError("Не удалось проверить права ключа на Bybit. Попробуйте ещё раз.") from exc
-        return info
+            raise ExchangeError(key_guard.UNREADABLE_TEXT) from exc
+        check = key_guard.assess(res)
+        if check.problem == key_guard.UNREADABLE_TEXT:
+            raise ExchangeError(key_guard.UNREADABLE_TEXT)
+        return {"balance": _usdt_from_balance(bal), **check.info()}
     return await _with_client(mode, keys, run)
 
 

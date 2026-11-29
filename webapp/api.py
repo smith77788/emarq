@@ -10,6 +10,7 @@ import base64
 import contextvars
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import time
@@ -29,6 +30,7 @@ from database import db
 from features import integration
 from services import autotrader as at
 from services import chart_generator as charts
+from services import key_guard
 from services import market_data as md
 from services.market_data import ExchangeError, market
 from webapp import ratelimit
@@ -59,6 +61,22 @@ CSP = ("default-src 'self'; script-src 'self' https://telegram.org; "
 
 
 def client_ip(request: Request) -> str:
+    """Caller IP for rate limits and the audit log.
+
+    uvicorn runs with ``forwarded_allow_ips="*"`` (Railway's edge IPs are not fixed), which makes
+    ``request.client`` the *leftmost* X-Forwarded-For entry, a value the caller controls. A
+    client could then rotate fake IPs to dodge the per-IP limits and poison the audit log. Proxies
+    append to the right, so the rightmost public address is the one our edge actually saw.
+    """
+    xff = request.headers.get("x-forwarded-for")
+    if xff and config.TRUST_FORWARDED_FOR:
+        for part in reversed([p.strip() for p in xff.split(",")]):
+            try:
+                addr = ipaddress.ip_address(part)
+            except ValueError:
+                continue
+            if addr.is_global:
+                return str(addr)
     return request.client.host if request.client else "?"
 
 
@@ -451,11 +469,14 @@ async def save_keys(body: KeysIn, user: dict = Depends(limit("exchange"))):
         raise HTTPException(409, "Этот счёт Bybit уже подключён к другому аккаунту. Для бота нужен отдельный "
                                  "субаккаунт Bybit со своим API-ключом.")
     if info.get("withdraw"):
-        raise HTTPException(400, "У ключа включено право Withdraw (вывод средств). В целях безопасности "
-                                 "создайте ключ БЕЗ права вывода и попробуйте снова.")
+        await audit(user, "keys.rejected_withdraw", {"mode": body.mode, "uid": uid})
+        raise HTTPException(400, key_guard.WITHDRAW_TEXT)
     if info.get("read_only"):
-        raise HTTPException(400, "Ключ только для чтения. Нужны права «Чтение и запись» для торговли.")
-    await db.save_api_keys(user["id"], body.mode, *keys, info={k: v for k, v in info.items() if k != "balance"})
+        raise HTTPException(400, key_guard.READ_ONLY_TEXT)
+    checked = time.time()
+    await db.save_api_keys(user["id"], body.mode, *keys,
+                           info={**{k: v for k, v in info.items() if k != "balance"}, "checked_at": checked})
+    key_guard.mark_ok(user["id"], body.mode, checked)
     await audit(user, "keys.save", {"mode": body.mode, "uid": uid, "key": keys[0][:4] + "…" + keys[0][-4:],
                                     "permissions": info.get("permissions")})
     await db.set_real_balance(user["id"], body.mode, info.get("balance", 0))
@@ -467,9 +488,12 @@ async def save_keys(body: KeysIn, user: dict = Depends(limit("exchange"))):
 
 @app.delete("/api/keys/{mode}")
 async def delete_keys(mode: str, user: dict = Depends(limit("write"))):
+    if mode not in (config.MODE_TESTNET, config.MODE_MAINNET):
+        raise HTTPException(400, "Неизвестный режим")
     if await db.open_trades(user["id"], mode):
         raise HTTPException(400, "Сначала закройте открытые позиции этого счёта")
     await db.delete_api_keys(user["id"], mode)
+    key_guard.forget(user["id"], mode)
     await audit(user, "keys.delete", {"mode": mode})
     if user["mode"] == mode:
         await db.update_user(user["id"], mode=config.MODE_DEMO)
@@ -516,6 +540,7 @@ async def deposit_sync(mode: str = Query(config.MODE_MAINNET), user: dict = Depe
     if not keys:
         raise HTTPException(400, f"Подключите API-ключ Bybit {config.MODE_LABELS[mode]}")
     require_fresh(user)
+    await at.ensure_key_safe(user["id"], mode)
     funding = await md.fetch_funding_balance(mode, keys)
     moved = 0.0
     if funding >= 0.01:
