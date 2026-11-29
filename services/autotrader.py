@@ -779,6 +779,11 @@ async def preflight(user: dict) -> tuple[config.Level, float]:
                          "пополните Orbis.")
     if mode != config.MODE_DEMO and not await keys_for(user["id"], mode):
         raise TradeError("Для режима Bybit подключите API-ключи в Mini App → «Пополнить / API».")
+    # Never open a real position on synthetic prices: if the live Bybit feed is unreachable the
+    # entry/TP/SL would be computed from the offline fallback. DEMO may use the offline feed.
+    if mode != config.MODE_DEMO and not await market.live_feed_ok():
+        raise TradeError("Биржевой фид Bybit сейчас недоступен — реальная торговля на паузе, чтобы "
+                         "не открыть сделку по неактуальной цене. Повторите чуть позже.")
     unlocked = await unlocked_levels(user, mode)
     level = config.get_level(min(int(user["level"]), unlocked))
     balance = await get_balance(user, mode, refresh=mode != config.MODE_DEMO)

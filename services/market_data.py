@@ -278,6 +278,19 @@ class MarketData:
         # After a failure, retry the live API at most once a minute.
         return self._live_ok is not False or time.time() - self._last_live_try > 60
 
+    async def live_feed_ok(self) -> bool:
+        """True only if the real Bybit public feed is reachable right now. Forces a fresh probe
+        (bypassing the offline-backoff and the 1s cache) so real-money trading is never gated on
+        a stale flag. Used to refuse real trades when prices would otherwise be synthetic."""
+        self._live_ok = None
+        self._last_live_try = 0.0
+        self._tickers_ts = 0.0
+        try:
+            await self.tickers()
+        except ExchangeError:
+            return False
+        return self._live_ok is True
+
     def _fail(self, exc: Exception) -> None:
         if self._live_ok is not False:
             log.warning("Bybit public API unavailable (%s). %s", type(exc).__name__,

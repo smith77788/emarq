@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import signal
 
 import uvicorn
@@ -96,7 +97,7 @@ async def _backup_scheduler() -> None:
             log.exception("database backup failed")
 
 
-async def main() -> None:
+async def main() -> int:
     await db.init_db()
     await db.mark_stale_sessions()
     # must run before any feature hook, so a halt is never "reduced" into a smaller order
@@ -162,8 +163,12 @@ async def main() -> None:
 
     waiter = asyncio.create_task(stop.wait())
     done, _ = await asyncio.wait([waiter, *tasks], return_when=asyncio.FIRST_COMPLETED)
+    # A core task (web or bot) ending on its own is a crash, not a clean stop: report a
+    # non-zero exit so Railway's restartPolicy=ON_FAILURE actually restarts the service.
+    crashed = False
     for t in done:
         if t is not waiter and t.exception():
+            crashed = True
             log.error("task %s crashed: %r", t.get_name(), t.exception())
 
     log.info("Shutting down…")
@@ -180,10 +185,19 @@ async def main() -> None:
         await bot.session.close()
     await market.close()
     await db.close_db()
+    return 1 if crashed else 0
 
 
 if __name__ == "__main__":
+    exit_code = 0
     try:
-        asyncio.run(main())
+        exit_code = asyncio.run(main()) or 0
     except KeyboardInterrupt:
         pass
+    except BaseException:  # noqa: BLE001 — a crash on startup must exit non-zero, never hang
+        log.exception("fatal error during startup/runtime")
+        exit_code = 1
+    # Force process exit: a lingering ccxt/aiohttp session or background thread can otherwise
+    # keep the interpreter alive after a fatal error, so Railway never sees the service die and
+    # never restarts it. os._exit guarantees the container stops and the restart policy fires.
+    os._exit(exit_code)
