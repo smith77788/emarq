@@ -209,21 +209,40 @@ BASE_PRICES = {
 
 
 class OfflineFeed:
-    """Deterministic synthetic prices: identical across calls and timeframes."""
+    """Deterministic synthetic prices: identical across calls and timeframes.
 
-    def _params(self, pair: str) -> list[tuple[float, float, float]]:
+    A random-walk look (not a sine wave, DESIGN-SPEC 10#13): multi-octave value noise whose
+    amplitude grows with the square root of the octave length, so every zoom level from
+    seconds to weeks shows Brownian-like structure. Pure function of (pair, t).
+    """
+
+    _OCTAVES = 17          # 8 s … ~6 days
+    _BASE_LEN = 8.0        # seconds of the finest octave
+    _SIGMA = 0.00011       # per-sqrt-second volatility (≈ 0.5% per hour for BTC)
+
+    @staticmethod
+    def _rand(pair: str, octave: int, idx: int) -> float:
+        h = hashlib.blake2b(f"{pair}|{octave}|{idx}".encode(), digest_size=4).digest()
+        return int.from_bytes(h, "big") / 0xFFFFFFFF * 2 - 1
+
+    def _vol_scale(self, pair: str) -> float:
         h = hashlib.sha256(pair.encode()).digest()
-        return [(0.004 + h[i] / 255 * 0.012, 300 * (i + 1) ** 2.2 + h[i + 5] * 7, h[i + 10] / 40)
-                for i in range(5)]
+        return 0.8 + h[0] / 255 * 0.9  # alts wiggle more than BTC
 
     def price_at(self, pair: str, t: float) -> float:
         base = BASE_PRICES.get(pair, 10.0)
+        sigma = self._SIGMA * self._vol_scale(pair)
         x = 0.0
-        for amp, period, phase in self._params(pair):
-            x += amp * math.sin(t / period + phase)
-        # small deterministic per-second jitter
+        for k in range(self._OCTAVES):
+            length = self._BASE_LEN * (2 ** k)
+            u = t / length
+            i = math.floor(u)
+            f = u - i
+            f = f * f * (3 - 2 * f)  # smoothstep
+            a, b = self._rand(pair, k, i), self._rand(pair, k, i + 1)
+            x += (a + (b - a) * f) * sigma * math.sqrt(length) * 0.5
         j = int(hashlib.md5(f"{pair}{int(t)}".encode()).hexdigest()[:6], 16) / 0xFFFFFF - 0.5
-        return base * math.exp(x + j * 0.0006)
+        return base * math.exp(x + j * sigma * 1.5)
 
     def ohlcv(self, pair: str, timeframe: str, limit: int, end_ts: float | None = None) -> list[list[float]]:
         step = TF_SECONDS.get(timeframe, 60)

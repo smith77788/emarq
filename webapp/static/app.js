@@ -48,7 +48,7 @@
       account: "Account", amount: "Trade amount", expiration: "Expiration", profit: "Profit", history: "History",
       historySub: "Open positions and closed trades", openTrades: "Open trades", closedTrades: "Trade history",
       copy: "Copytrading", copySub: "Follow the best. Multiply results.", top20: "Top 20", myTraders: "My traders",
-      howHelp: "How can we help?", supportSub: "Describe your question — an operator will reply here", trade: "Trade", support: "Support",
+      howHelp: "How can we help?", supportSub: "Describe your question — an operator will reply here", trade: "Trade", support: "Support", modes: "Modes",
     },
   };
   const RU_DEFAULTS = {};
@@ -101,6 +101,8 @@
     if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred(kind === "err" ? "error" : "success");
   }
   const haptic = (s = "light") => tg && tg.HapticFeedback && tg.HapticFeedback.impactOccurred(s);
+  const selHaptic = () => tg && tg.HapticFeedback && tg.HapticFeedback.selectionChanged();
+  const SKELETON = '<div class="skeleton"></div>'.repeat(3);
   function fmtPrice(p) {
     if (p == null) return "—";
     p = Number(p);
@@ -137,7 +139,7 @@
     if ($("#sheet-menu").hidden) $("#scrim").hidden = true;
     if (tg && tg.BackButton) tg.BackButton.hide();
   }
-  function openMenu() { closeSheet(); $("#sheet-menu").hidden = false; $("#scrim").hidden = false; $("#menuBtn").innerHTML = "✕"; }
+  function openMenu() { closeSheet(); $("#sheet-menu").hidden = false; $("#scrim").hidden = false; $("#menuBtn").innerHTML = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>'; }
   function closeMenu() {
     $("#sheet-menu").hidden = true;
     if ($("#sheet").hidden) $("#scrim").hidden = true;
@@ -216,7 +218,14 @@
     const chg = Number(t.percentage || 0);
     $("#pairChg").textContent = (chg >= 0 ? "+" : "") + chg.toFixed(2) + "%";
     $("#pairChg").className = "chg " + (chg >= 0 ? "up" : "down");
-    $("#pairPrice").textContent = fmtPrice(t.last);
+    const pp = $("#pairPrice");
+    const prev = Number(pp.dataset.v || 0), last = Number(t.last || 0);
+    pp.textContent = fmtPrice(t.last);
+    if (prev && last && prev !== last) {
+      pp.classList.toggle("flash-up", false); pp.classList.toggle("flash-down", false); void pp.offsetWidth;
+      pp.classList.add(last > prev ? "flash-up" : "flash-down");
+    }
+    pp.dataset.v = last;
   }
 
   let chartToken = 0;
@@ -289,8 +298,11 @@
       const ok = await confirmBox(`Открыть РЕАЛЬНЫЙ ордер ${side.toUpperCase()} ${S.pair} на Bybit ${u.mode.toUpperCase()} с маржой ${money(amount)}?`);
       if (!ok) return;
     }
-    haptic("medium");
+    haptic("light");
     const btns = [$("#buyBtn"), $("#sellBtn")];
+    const btn = side === "buy" ? btns[0] : btns[1];
+    const label = btn.innerHTML;
+    btn.innerHTML = '<span class="spinner"></span>';
     btns.forEach((b) => (b.disabled = true));
     try {
       const d = await api("/api/trade", { method: "POST", body: { pair: S.pair, side, amount: Math.round(amount * 100) / 100, expiration: $("#expiration").value } });
@@ -299,7 +311,7 @@
       toast(`${side === "buy" ? "▲ BUY" : "▼ SELL"} ${S.pair} открыта @ ${fmtPrice(d.trade.entry)}`, "good");
       await pollOpen();
     } catch (e) { toast(e.message, "err"); }
-    finally { btns.forEach((b) => (b.disabled = false)); }
+    finally { btn.innerHTML = label; btns.forEach((b) => (b.disabled = false)); }
   }
 
   // ------------------------------------------------------------------ history
@@ -347,7 +359,7 @@
     }
     if (reset) S.historyOffset = 0;
     const list = $("#historyList");
-    if (reset) list.innerHTML = '<div class="spinner"></div>';
+    if (reset) list.innerHTML = SKELETON;
     try {
       const d = await api(`/api/trades/history?limit=20&offset=${S.historyOffset}`);
       const st = d.stats;
@@ -374,14 +386,14 @@
   }
 
   // ------------------------------------------------------------------ copytrading
-  const AV_COLORS = ["#2ee59d", "#4c8dff", "#a46bff", "#f5c451", "#ff7a59", "#36c2ff"];
+  const COPY_IC = '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>';
+  const CHECK_IC = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
   function leaderRow(r) {
     const initials = esc((r.name || "?").replace(/^AI /, "").slice(0, 2).toUpperCase());
-    const color = AV_COLORS[Math.abs(r.id) % AV_COLORS.length];
     const badge = r.badge === "AI" ? '<span class="lb ai">AI</span>' : r.badge === "Diamond" ? '<span class="lb diamond">Diamond</span>' : '<span class="lb">Pro</span>';
     const rank = r.rank ? `<span class="rank r${r.rank}">${r.rank}</span>` : '<span class="rank">•</span>';
-    const btn = r.is_me ? '<span class="muted">это вы</span>' : `<button class="copy-btn ${r.following ? "on" : ""}" data-follow="${r.id}" data-on="${r.following ? 1 : 0}">${r.following ? "Копирую" : "Копировать"}</button>`;
-    return `<div class="leader">${rank}<div class="avatar" style="background:${color}">${initials}</div>
+    const btn = r.is_me ? '<span class="muted">это вы</span>' : `<div class="copy-col"><button class="copy-btn ${r.following ? "on" : ""}" data-follow="${r.id}" data-on="${r.following ? 1 : 0}" aria-label="${r.following ? "Копирую" : "Копировать"}">${r.following ? CHECK_IC : COPY_IC}</button><small>${r.following ? "копирую" : "копировать"}</small></div>`;
+    return `<div class="leader">${rank}<div class="avatar" style="background-image:url('/static/img/avatar-${String(Math.abs(r.id) % 12 + 1).padStart(2, "0")}.webp')">${initials}</div>
       <div><div class="nm"><span>${esc(r.name)}</span>${badge}</div>
       <div class="meta">Сделок <b>${r.trades}</b> · Винрейт <b>${r.winrate}%</b> · PnL <b class="${r.pnl >= 0 ? "up" : "down"}">${money(r.pnl, true)}</b><br>Макс. вин <b>${money(r.best)}</b> · Копируют <b>${r.followers}</b></div></div>${btn}</div>`;
   }
@@ -390,7 +402,7 @@
     $$("#copyTabs button").forEach((b) => b.classList.toggle("on", b.dataset.c === S.copyTab));
     $("#publicToggle").checked = !!(S.user && S.user.public_profile);
     const list = $("#copyList");
-    list.innerHTML = '<div class="spinner"></div>';
+    list.innerHTML = SKELETON;
     try {
       if (S.copyTab === "top") {
         const d = await api(`/api/copytrade?period=${$("#copyPeriod").value}&search=${encodeURIComponent($("#copySearch").value)}`);
@@ -845,7 +857,7 @@
     ["[data-tour=amount]", "Сумма сделки", "Маржа позиции в $ или в % от свободного баланса. Ниже — потенциальный доход при достижении TP."],
     ["[data-tour=direction]", "Направление сделки", "BUY — ставка на рост, SELL — на падение. Позиция сразу получает TakeProfit и StopLoss вашего уровня."],
     ["[data-tour=expiration]", "Экспирация", "Максимальное время позиции. Если TP/SL не сработали — сделка закроется по рынку."],
-    ["[data-tour=modes]", "Копитрейдинг + AI Trading", "Центральная кнопка открывает меню режимов: AI-автобот, копитрейдинг, профиль, пополнение и вывод."],
+    ["[data-tour=modes]", "Режимы: копитрейдинг и AI", "Центральная кнопка открывает меню режимов: AI-автобот, копитрейдинг, профиль, пополнение и вывод."],
     ["[data-tour=settings]", "Настройки", "Язык, часовой пояс, тема (тёмная, OLED, светлая), звук и помощники. Тур можно пройти снова здесь."],
   ];
   let tourStep = 0;
@@ -874,16 +886,60 @@
     $("#tourCount").textContent = `${tourStep + 1} / ${TOUR.length}`;
     $$("#tourDots i").forEach((d, i) => d.classList.toggle("on", i === tourStep));
     $("#tourPrev").disabled = tourStep === 0;
-    $("#tourNext").textContent = tourStep === TOUR.length - 1 ? "Понятно" : "Вперед";
+    $("#tourNext").textContent = tourStep === TOUR.length - 1 ? "Понятно" : "Вперёд";
   }
   function endTour() {
     $("#tour").hidden = true;
     saveSettings({ onboarding_done: true });
   }
 
+  // ------------------------------------------------------------------ onboarding cards (spec 4.10)
+  // Art: /static/img/onboarding-NN.webp (text is never baked into the raster; we overlay it here).
+  const ONB = [
+    ["Записывает всё.", "Не врёт никогда.", "Добро пожаловать в BLACKBOX", "Автотрейдинг на Bybit, где каждая сделка — прибыльная или убыточная — остаётся в журнале."],
+    ["Демо-счёт", "$10 000", "Начните без риска", "Виртуальные деньги на реальных котировках Bybit. Смотрите, как работает бот, прежде чем подключать свой счёт."],
+    ["Теперь", "в Telegram", "Всё в одном окне", "График, сделки, история и поддержка — прямо в Telegram, без отдельных приложений."],
+    ["5 уровней", "5 стратегий", "Растите постепенно", "От NEWBIE до HIGH-PROFIT: с каждым уровнем меняются риск на сделку, плечо и строгость входа."],
+    ["Защита", "депозита", "Риск под контролем", "0,5–1% риска на сделку, биржевые стоп-лоссы, дневной стоп и kill switch. Без мартингейла."],
+    ["Копитрейдинг", "и AI-бот", "Следуйте за лучшими", "Копируйте сделки трейдеров с реальной статистикой или включите автобота."],
+    ["Ваши деньги", "у вас", "Вывод — только на Bybit", "API-ключ без права вывода: у платформы нет доступа к вашим средствам."],
+    ["Три темы", "интерфейса", "Тёмная, OLED, светлая", "Выберите тему в настройках — график и цвета подстроятся автоматически."],
+    ["RSI · MACD", "MA50 · MA200", "Индикаторы на графике", "Те же индикаторы, по которым принимает решения автобот, включаются одной кнопкой."],
+    ["Прозрачность", "каждой сделки", "Ничего не прячем", "Вход, выход, стоп, причина закрытия и результат — для каждой сделки в истории."],
+    ["Готово.", "Поехали", "Короткий тур по экрану", "Покажем, где что находится. Тур можно пройти снова в меню."],
+  ];
+  let onbStep = 0;
+  function startOnboarding() {
+    onbStep = 0;
+    $("#onbDots").innerHTML = ONB.map(() => "<i></i>").join("");
+    $("#onb").hidden = false;
+    renderOnb();
+  }
+  function renderOnb() {
+    const [cap1, cap2, title, text] = ONB[onbStep];
+    const n = String(onbStep + 1).padStart(2, "0");
+    $("#onbArt").style.backgroundImage = `url("/static/img/onboarding-${n}.webp")`;
+    $("#onbCap").innerHTML = `<span>${esc(cap1)}</span>${esc(cap2)}`;
+    $("#onbTitle").textContent = title;
+    $("#onbText").textContent = text;
+    $$("#onbDots i").forEach((d, i) => d.classList.toggle("on", i === onbStep));
+    $("#onbPrev").disabled = onbStep === 0;
+    $("#onbNext").textContent = onbStep === ONB.length - 1 ? "Понятно" : "Далее";
+  }
+  function endOnboarding(thenTour) { $("#onb").hidden = true; if (thenTour) startTour(); else saveSettings({ onboarding_done: true }); }
+  function probeArt() {
+    const img = new Image();
+    img.onload = () => $("#supportArt").classList.toggle("no-img", false);
+    img.src = "/static/img/support-hero.webp";
+  }
+
   // ------------------------------------------------------------------ events
   function bind() {
-    $("#tabbar").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) { haptic(); showTab(b.dataset.tab); } };
+    $("#onbPrev").onclick = () => { if (onbStep > 0) { onbStep--; selHaptic(); renderOnb(); } };
+    $("#onbNext").onclick = () => { selHaptic(); if (onbStep >= ONB.length - 1) endOnboarding(true); else { onbStep++; renderOnb(); } };
+    $("#onbClose").onclick = () => endOnboarding(false);
+    probeArt();
+    $("#tabbar").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) { selHaptic(); showTab(b.dataset.tab); } };
     $("#menuBtn").onclick = () => ($("#sheet-menu").hidden ? openMenu() : closeMenu());
     $("#scrim").onclick = () => { closeSheet(); closeMenu(); };
     $("#sheetClose").onclick = closeSheet;
@@ -896,7 +952,6 @@
     $("#tfBtn").onclick = tfSheet;
     $("#typeBtn").onclick = () => { const t = S.chart.type === "candles" ? "line" : "candles"; S.chart.setType(t); $("#typeBtn").classList.toggle("active", t === "line"); toast(t === "line" ? "Линейный график" : "Свечной график"); };
     $("#indBtn").onclick = indSheet;
-    $("#aiBtn").onclick = aiSheet;
     $("#buyBtn").onclick = () => placeTrade("buy");
     $("#sellBtn").onclick = () => placeTrade("sell");
     $("#amount").oninput = updatePotential;
@@ -1006,7 +1061,7 @@
     const tab = params.get("tab") || (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param);
     if (["history", "copy", "support", "trade"].includes(tab)) showTab(tab);
     else if (["wallet", "settings", "profile", "levels", "withdraw", "ai", "wheel", "notifications", "funding"].includes(tab)) openByName(tab);
-    if (!(S.user.settings || {}).onboarding_done && !tab) setTimeout(startTour, 600);
+    if (!(S.user.settings || {}).onboarding_done && !tab) setTimeout(startOnboarding, 600);
   }
   boot();
 })();
