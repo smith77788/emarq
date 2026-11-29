@@ -83,7 +83,7 @@ def capture(conn: sqlite3.Connection, pair: str, direction: str, entry: float, s
 def all_pending(conn: sqlite3.Connection) -> list[dict]:
     cols = ["id", "pair", "direction", "entry", "sl", "tp", "size_usd", "captured_at", "expires_at"]
     return [dict(zip(cols, r)) for r in
-            conn.execute(f"SELECT {', '.join(cols)} FROM shadow_pending ORDER BY id").fetchall()]
+            conn.execute(f"SELECT {', '.join(cols)} FROM shadow_pending ORDER BY id").fetchall()]  # guard: allow (fixed column list)
 
 
 # ---------------------------------------------------------------- resolution
