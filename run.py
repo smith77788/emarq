@@ -73,9 +73,34 @@ async def _shadow_scanner() -> None:
         await asyncio.sleep(300)
 
 
+async def _halt_guard(_state: dict, _order: dict) -> dict | None:
+    """Global emergency stop (/halt or TRADING_HALTED=1): refuse every new position."""
+    reason = await db.trading_halted()
+    if reason:
+        return {"action": "halt", "reason": f"Торговля временно остановлена: {reason}. Открытые позиции "
+                                             "защищены биржевыми стопами."}
+    return None
+
+
+async def _backup_scheduler() -> None:
+    """Hourly consistent copy of the SQLite file, verified with integrity_check."""
+    if config.BACKUP_INTERVAL <= 0:
+        return
+    while True:
+        await asyncio.sleep(config.BACKUP_INTERVAL)
+        try:
+            path = await db.backup()
+            if not await db.verify_backup(path):
+                log.error("backup %s failed integrity_check", path)
+        except Exception:  # noqa: BLE001 - keep trying next hour
+            log.exception("database backup failed")
+
+
 async def main() -> None:
     await db.init_db()
     await db.mark_stale_sessions()
+    # must run before any feature hook, so a halt is never "reduced" into a smaller order
+    autotrader.pre_order_hooks.insert(0, _halt_guard)
 
     # features/ package: additive schemas + platform hooks (guard, notify, signal card, brand).
     try:
@@ -119,6 +144,7 @@ async def main() -> None:
             name="bot"))
         tasks.append(asyncio.create_task(_digest_scheduler(bot), name="digest"))
     tasks.append(asyncio.create_task(_shadow_scanner(), name="shadow"))
+    tasks.append(asyncio.create_task(_backup_scheduler(), name="backup"))
     log.info("BLACKBOX started: http://%s:%s  (Mini App URL: %s)", config.HOST, config.PORT, config.WEBAPP_URL)
 
     waiter = asyncio.create_task(stop.wait())
@@ -134,7 +160,7 @@ async def main() -> None:
     await autotrader.monitor.stop()
     await autotrader.copy_worker.stop()
     for t in tasks:  # background loops (digest, shadow) don't self-terminate
-        if t.get_name() in ("digest", "shadow"):
+        if t.get_name() in ("digest", "shadow", "backup"):
             t.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
     if bot:

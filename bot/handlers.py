@@ -578,9 +578,11 @@ async def on_paid(message: Message) -> None:
     if not pkg:
         return
     total = pkg["mints"] + pkg["bonus"]
-    if await db.record_payment(message.from_user.id, pkg["id"], sp.total_amount, total,
-                               sp.telegram_payment_charge_id):
-        mints = await db.add_mints(message.from_user.id, total, f"purchase:{pkg['id']}")
+    mints = await db.credit_purchase(message.from_user.id, pkg["id"], sp.total_amount, total,
+                                     sp.telegram_payment_charge_id)
+    if mints is not None:
+        await db.audit(message.from_user.id, "payment.stars", {"package": pkg["id"], "stars": sp.total_amount,
+                                                               "mints": total})
         await message.answer(f"✅ Оплата получена! +{config.units(total)} {config.UNIT_EMOJI}\nТеперь у тебя <b>{config.units(mints)}</b>.",
                              reply_markup=kb.main_menu((await db.get_user(message.from_user.id))["mode"]))
 
@@ -1006,7 +1008,8 @@ async def cb_stop(event) -> None:
 
 # ------------------------------------------------------------ engine hooks
 REASON_TEXT = {"tp": "Take-Profit ✅", "sl": "Stop-Loss ⛔", "expiry": "экспирация ⌛", "manual": "вручную",
-               "stop": "остановка", "exchange": "на бирже", "error": "ошибка"}
+               "stop": "остановка", "exchange": "на бирже", "error": "ошибка",
+               "admin": "оператором"}
 
 
 async def _on_trade_closed(trade: dict) -> None:
@@ -1083,13 +1086,74 @@ async def cmd_reply(message: Message, command: CommandObject) -> None:
     await message.answer("✅ Отправлено")
 
 
+@router.message(Command("halt"))
+async def cmd_halt(message: Message, command: CommandObject) -> None:
+    """Emergency stop: no new positions for anyone until /resume. Open positions keep exchange TP/SL."""
+    if message.from_user.id not in config.ADMIN_IDS:
+        return
+    reason = (command.args or "").strip()[:200] or "техническая пауза"
+    await db.set_trading_halted(True, reason, message.from_user.id)
+    stopped = sum(1 for uid in list(at._sessions) if at.request_stop(uid))
+    open_real = [t for t in await db.open_trades() if t["mode"] != config.MODE_DEMO]
+    await message.answer(f"⛔ Торговля остановлена: {e(reason)}\n"
+                         f"Сессий остановлено: {stopped}. Открытых реальных позиций: {len(open_real)}.\n"
+                         "Закрыть их по рынку: <code>/closeall mainnet confirm</code>. Возобновить: /resume")
+
+
+@router.message(Command("resume"))
+async def cmd_resume(message: Message) -> None:
+    if message.from_user.id not in config.ADMIN_IDS:
+        return
+    if config.TRADING_HALTED:
+        await message.answer("Остановка задана переменной TRADING_HALTED — снимите её в Railway.")
+        return
+    await db.set_trading_halted(False, "", message.from_user.id)
+    await message.answer("✅ Торговля возобновлена.")
+
+
+@router.message(Command("closeall"))
+async def cmd_closeall(message: Message, command: CommandObject) -> None:
+    """Close every open position of one account type at market. Needs an explicit 'confirm'."""
+    if message.from_user.id not in config.ADMIN_IDS:
+        return
+    args = (command.args or "").split()
+    if len(args) != 2 or args[0] not in config.MODES or args[1] != "confirm":
+        await message.answer("Формат: <code>/closeall mainnet confirm</code> (или testnet / demo)")
+        return
+    mode = args[0]
+    await db.audit(message.from_user.id, "admin.closeall", {"mode": mode})
+    trades = [t for t in await db.open_trades(mode=mode) if not t.get("parent_id")]
+    ok, failed = 0, []
+    for t in trades:
+        try:
+            await at.close_trade(t["user_id"], t["id"], "admin")
+            ok += 1
+        except Exception as exc:  # noqa: BLE001 - report every failure, keep closing the rest
+            failed.append(f"#{t['id']} {t['pair']}: {exc}")
+    text = f"Закрыто {ok} из {len(trades)} позиций {config.MODE_LABELS[mode]}."
+    if failed:
+        text += "\n\nНе закрылись (проверьте вручную на Bybit):\n" + e("\n".join(failed[:20]))
+    await message.answer(text)
+
+
+@router.message(Command("backup"))
+async def cmd_backup(message: Message) -> None:
+    if message.from_user.id not in config.ADMIN_IDS:
+        return
+    path = await db.backup(tag="manual")
+    ok = await db.verify_backup(path)
+    await message.answer(f"{'✅' if ok else '⚠️'} Бэкап: <code>{e(str(path))}</code>"
+                         + ("" if ok else " — не прошёл integrity_check"))
+
+
 @router.message(Command("stats"))
 async def cmd_stats(message: Message) -> None:
     if message.from_user.id not in config.ADMIN_IDS:
         return
     await message.answer(f"👥 Пользователей: {await db.count_users()}\n"
                          f"📈 Открытых позиций: {len(await db.open_trades())}\n"
-                         f"📡 Источник котировок: {market.source}")
+                         f"📡 Источник котировок: {market.source}\n"
+                         f"⛔ Остановка торговли: {e(await db.trading_halted() or 'нет')}")
 
 
 @router.message(F.text)

@@ -35,6 +35,18 @@ WEBAPP_URL = _env("WEBAPP_URL", f"https://{_RAILWAY_DOMAIN}" if _RAILWAY_DOMAIN 
 ENCRYPTION_KEY = _env("ENCRYPTION_KEY")
 DATABASE_PATH = _env("DATABASE_PATH", str(Path(_RAILWAY_VOLUME) / "mint.db") if _RAILWAY_VOLUME
                      else str(BASE_DIR / "data" / "mint.db"))
+# Running on Railway (any of these is injected into every Railway service).
+ON_RAILWAY = any(os.getenv(k) for k in ("RAILWAY_ENVIRONMENT", "RAILWAY_ENVIRONMENT_NAME", "RAILWAY_PROJECT_ID"))
+DB_ON_VOLUME = bool(_RAILWAY_VOLUME) and str(Path(DATABASE_PATH).resolve()).startswith(
+    str(Path(_RAILWAY_VOLUME).resolve())) if _RAILWAY_VOLUME else False
+ALLOW_EPHEMERAL_DB = _env_bool("ALLOW_EPHEMERAL_DB", False)  # only for throwaway preview environments
+# Local online backups of the SQLite file (protect against corruption / a bad migration; ship
+# them off-box too — a copy on the same volume does not survive losing the volume).
+BACKUP_DIR = _env("BACKUP_DIR")                      # default: <db dir>/backups
+BACKUP_INTERVAL = _env_int("BACKUP_INTERVAL", 3600)  # seconds; 0 disables the scheduler
+BACKUP_KEEP = _env_int("BACKUP_KEEP", 48)
+# Emergency stop for every account without touching the database (see also /halt).
+TRADING_HALTED = _env_bool("TRADING_HALTED", False)
 HOST = _env("HOST", "0.0.0.0")
 PORT = _env_int("PORT", 8080)
 SUPPORT_USERNAME = _env("SUPPORT_USERNAME", "")  # e.g. my_support (without @)
