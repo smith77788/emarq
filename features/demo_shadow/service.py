@@ -76,6 +76,45 @@ def api_answer(conn: sqlite3.Connection, user_id: int, trade_id: int, answer: st
     return {"ok": ok, "trade_id": trade_id, "answer": answer}
 
 
+_OUTCOME_RU = {"tp": "достигнут тейк", "sl": "сработал стоп", "timeout": "вышли по таймауту"}
+
+
+def api_enroll(conn: sqlite3.Connection, user_id: int, enabled: bool) -> dict:
+    """Записать/снять пользователя с «Обучения» (поток упущенных сигналов #9)."""
+    from .resolver import enroll
+    return {"enrolled": enroll(conn, user_id, bool(enabled))}
+
+
+def api_enroll_get(conn: sqlite3.Connection, user_id: int) -> dict:
+    from .resolver import is_enrolled
+    return {"enrolled": is_enrolled(conn, user_id)}
+
+
+def api_lesson_next(conn: sqlite3.Connection, user_id: int) -> dict:
+    """Следующий вопрос режима «урок»: разбор упущенного сигнала и его честный исход.
+
+    Возвращает {"lesson": None}, когда неотвеченных упущенных сигналов нет.
+    Ответ сохраняется через существующий POST /api/shadow/trades/{id}/answer.
+    """
+    row = store.next_for_lesson(conn, user_id)
+    if row is None:
+        return {"lesson": None}
+    pnl = f"{row['pnl_usd']:+,.2f}".replace(",", " ")
+    return {"lesson": {
+        "trade_id": row["id"],
+        "pair": row["pair"],
+        "direction": row["direction"],
+        "question": "Вы бы вошли в эту сделку?",
+        "answers": [
+            {"id": UserAction.WOULD_TAKE.value, "text": "Да, вошёл бы"},
+            {"id": UserAction.WOULD_SKIP.value, "text": "Нет, пропустил бы"},
+        ],
+        "actual_outcome": row["outcome"],
+        "actual_outcome_text": f"Фактически: {_OUTCOME_RU.get(row['outcome'], row['outcome'])}, результат ${pnl}",
+        "disclaimer": "Виртуальная сделка. Реальные деньги не участвуют.",
+    }}
+
+
 def lesson_card(result: ShadowResult, signal: Signal, plan: OrderPlan,
                 p_ruin: float | None = None) -> dict:
     """Карточка режима «урок»: разбор из #3 + вопрос «Вы бы вошли?» + фактический исход.

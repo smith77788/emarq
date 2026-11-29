@@ -59,6 +59,20 @@ async def _digest_scheduler(bot: Bot) -> None:
         await asyncio.sleep(60)
 
 
+async def _shadow_scanner() -> None:
+    """Фоновая демо-тень (#9): ловит реальные сигналы сканера и доигрывает их по свечам.
+
+    Лёгкий no-op, пока никто не записан на «Обучение». Интервал — 5 минут (сканер базы
+    работает на 1h, чаще нет смысла). Market-данные только читаются, автотрейд не трогается.
+    """
+    while True:
+        try:
+            await integration.tick_shadow_scanner(market.analyze, market.frame)
+        except Exception:  # noqa: BLE001 — сканер не должен падать
+            log.exception("shadow scanner tick failed")
+        await asyncio.sleep(300)
+
+
 async def main() -> None:
     await db.init_db()
     await db.mark_stale_sessions()
@@ -104,6 +118,7 @@ async def main() -> None:
             dp.start_polling(bot, handle_signals=False, allowed_updates=dp.resolve_used_update_types()),
             name="bot"))
         tasks.append(asyncio.create_task(_digest_scheduler(bot), name="digest"))
+    tasks.append(asyncio.create_task(_shadow_scanner(), name="shadow"))
     log.info("BLACKBOX started: http://%s:%s  (Mini App URL: %s)", config.HOST, config.PORT, config.WEBAPP_URL)
 
     waiter = asyncio.create_task(stop.wait())
@@ -118,8 +133,8 @@ async def main() -> None:
         await dp.stop_polling()
     await autotrader.monitor.stop()
     await autotrader.copy_worker.stop()
-    for t in tasks:  # background loops (e.g. digest) don't self-terminate
-        if t.get_name() == "digest":
+    for t in tasks:  # background loops (digest, shadow) don't self-terminate
+        if t.get_name() in ("digest", "shadow"):
             t.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
     if bot:

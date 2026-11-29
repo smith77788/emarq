@@ -66,6 +66,17 @@ def rows_for_period(conn: sqlite3.Connection, user_id: int, since_iso: str | Non
             for r in conn.execute(sql, params).fetchall()]
 
 
+def next_for_lesson(conn: sqlite3.Connection, user_id: int) -> dict | None:
+    """Следующий неотвеченный «упущенный» сигнал для режима «урок» (самый старый)."""
+    cols = ["id", "pair", "direction", "outcome", "pnl_usd"]
+    row = conn.execute(
+        f"""SELECT {', '.join(cols)} FROM shadow_trades
+            WHERE user_id = ? AND user_action = ? ORDER BY closed_at LIMIT 1""",
+        (user_id, UserAction.SKIPPED.value),
+    ).fetchone()
+    return dict(zip(cols, row)) if row else None
+
+
 def get_trade(conn: sqlite3.Connection, user_id: int, trade_id: int) -> dict | None:
     cols = ["id", "signal_id", "pair", "direction", "entry", "exit", "sl", "tp", "size_usd",
             "fee_usd", "pnl_usd", "outcome", "opened_at", "closed_at", "user_action"]
