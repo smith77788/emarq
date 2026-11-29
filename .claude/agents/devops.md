@@ -17,4 +17,4 @@ Rules:
 - Pin exact versions; upgrades are deliberate (bump, full tests, TESTNET).
 - Backups are verified (integrity check) and rotated; restore procedure documented.
 
-Verify: `python tools/release_gate.py`; for CI changes, push the branch and read the run result.
+Runbook: `docs/DEVOPS.md`. Verify: `python tools/release_gate.py`; for CI changes, push the branch and read the run result.
