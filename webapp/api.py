@@ -395,12 +395,13 @@ async def tickers():
 
 
 @app.get("/api/candles")
-async def candles(pair: str = Query("BTC/USDT"), tf: str = Query("1m"), limit: int = Query(300, ge=50, le=1000)):
+async def candles(pair: str = Query("BTC/USDT"), tf: str = Query("1m"), limit: int = Query(300, ge=50, le=1000),
+                  before: int | None = Query(None, description="unix seconds; return bars ending before this time")):
     if pair not in config.PAIRS:
         raise HTTPException(400, "Неизвестная пара")
     if tf not in config.TIMEFRAMES:
         raise HTTPException(400, "Неизвестный таймфрейм")
-    df = await market.frame(pair, tf, limit)
+    df = await market.frame(pair, tf, limit, end_ts=float(before) if before else None)
     rows = []
     for ts, r in df.iterrows():
         rows.append({"time": int(ts.timestamp()), "open": r["open"], "high": r["high"], "low": r["low"],
