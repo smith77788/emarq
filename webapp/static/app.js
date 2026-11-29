@@ -582,7 +582,7 @@
       b.querySelectorAll("[data-net]").forEach((el) => (el.onclick = () => { net = el.dataset.net; b.querySelectorAll("[data-net]").forEach((x) => x.classList.toggle("on", x === el)); }));
       // Verify which networks Bybit actually offers for this account; mark the list as confirmed.
       (async () => {
-        const mode = S.user.api.mainnet ? "mainnet" : S.user.api.testnet ? "testnet" : null;
+        const mode = S.user.api.mainnet ? "mainnet" : null; // on-chain deposits: MAINNET only
         if (!mode) return;
         try {
           const d = await api(`/api/deposit-networks?mode=${mode}`);
@@ -613,7 +613,7 @@
           const d = await api(`/api/deposit/sync?mode=${mode}`, { method: "POST" });
           S.user = d.user;
           renderHeader();
-          toast(d.moved >= 0.01 ? `Зачислено ${d.moved.toFixed(2)} USDT на торговый счёт` : "На Funding нет средств для перевода", d.moved >= 0.01 ? "good" : "");
+          toast(d.status === "ok" ? `Зачислено ${d.moved.toFixed(2)} USDT на торговый счёт` : d.status === "pending" ? `Перевод ${d.moved.toFixed(2)} USDT обрабатывается Bybit — не повторяйте` : "На Funding нет средств для перевода", d.status === "ok" ? "good" : "");
           walletSheet();
         } catch (e) { toast(e.message, "err"); ev.currentTarget.disabled = false; }
       };
@@ -635,13 +635,14 @@
         } catch (e) { toast(e.message, "err"); btn.disabled = false; btn.textContent = "Проверить и сохранить"; }
       };
       $("#getAddr").onclick = async () => {
-        const mode = S.user.api.mainnet ? "mainnet" : S.user.api.testnet ? "testnet" : null;
-        if (!mode) return toast("Сначала подключите API-ключ Bybit", "err");
+        const mode = S.user.api.mainnet ? "mainnet" : null; // testnet accounts do not credit real coins
+        if (!mode) return toast("Депозит доступен только для счёта Bybit MAINNET — подключите MAINNET-ключ", "err");
         $("#depositBox").innerHTML = '<div class="spinner"></div>';
         try {
           const a = await api(`/api/deposit-address?network=${net}&mode=${mode}`);
           $("#depositBox").innerHTML = `${a.qr ? `<img class="qr" src="${a.qr}" alt="QR">` : ""}<div class="addr" id="addrText">${esc(a.address)}</div>
-            ${a.tag ? `<div class="kv"><span>Memo / Tag</span><b>${esc(a.tag)}</b></div>` : ""}
+            ${a.tag ? `<div class="kv"><span>Memo / Tag</span><b>${esc(a.tag)}</b></div><div class="warn">Обязательно укажите Memo / Tag — без него депозит не будет зачислен.</div>` : ""}
+            ${a.min ? `<div class="kv"><span>Минимальный депозит</span><b>${esc(String(a.min))} USDT</b></div>` : ""}
             <button class="btn ghost wide" id="copyAddr">${ic('copy')} Скопировать адрес</button>
             <div class="warn">Отправляйте только USDT в сети ${esc(a.label)}. Адрес принадлежит вашему счёту Bybit ${mode.toUpperCase()}.</div>`;
           $("#copyAddr").onclick = () => { navigator.clipboard && navigator.clipboard.writeText(a.address).then(() => toast("Адрес скопирован", "good")); };

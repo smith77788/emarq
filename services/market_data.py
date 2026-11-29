@@ -14,6 +14,8 @@ import hashlib
 import logging
 import math
 import time
+import uuid
+from decimal import ROUND_DOWN, Decimal, InvalidOperation
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -23,6 +25,7 @@ import pandas as pd
 import ccxt.async_support as ccxt
 
 import config
+from services import chain_address
 
 log = logging.getLogger(__name__)
 
@@ -630,49 +633,13 @@ async def fetch_funding_balance(mode: str, keys: tuple[str, str]) -> float:
     return await _with_client(mode, keys, run)
 
 
-async def transfer_funding_to_unified(mode: str, keys: tuple[str, str], amount: float) -> dict:
-    """Move USDT from Funding to the Unified Trading account so the bot can trade it."""
-    async def run(ex):
-        res = await ex.transfer("USDT", amount, "funding", "unified")
-        return {"id": res.get("id"), "status": res.get("status"), "amount": amount}
-    return await _with_client(mode, keys, run)
-
-
-async def available_deposit_networks(mode: str, keys: tuple[str, str]) -> list[dict]:
-    """Chains Bybit actually offers for USDT deposits on this account, intersected with ours."""
-    async def run(ex):
-        try:
-            resp = await ex.privateGetV5AssetCoinQueryInfo({"coin": "USDT"})
-        except ccxt.ExchangeError:
-            return []
-        rows = (resp.get("result", {}) or {}).get("rows", []) or []
-        usdt = next((r for r in rows if r.get("coin") == "USDT"), None)
-        if not usdt:
-            return []
-        can_deposit = {c.get("chainType"): c for c in usdt.get("chains", [])
-                       if str(c.get("chainDeposit")) == "1"}
-        # Bybit exposes both a human chainType ("TRX", "BSC", "Arbitrum One") and a chain code.
-        out = []
-        for net_id, net in config.DEPOSIT_NETWORKS.items():
-            match = None
-            for key, c in can_deposit.items():
-                if net["ccxt"].upper() in (str(key).upper(), str(c.get("chain")).upper()):
-                    match = c
-                    break
-            if match:
-                out.append({"id": net_id, "label": net["label"],
-                            "min": float(match.get("depositMin") or 0),
-                            "confirmations": match.get("confirmation")})
-        return out
-    return await _with_client(mode, keys, run)
-
-
+# ------------------------------------------------------------------ deposits & transfers
 # Bybit names one chain in several ways (chain code, chainType, display label); ccxt maps
 # them through its own table. Match on every alias so a naming change on either side does
-# not turn into "network was not found".
+# not turn into "network was not found". Matching is exact per alias, never substring.
 _CHAIN_ALIASES = {
     "TRC20": {"TRC20", "TRX", "TRON"},
-    "BEP20": {"BEP20", "BSC", "BEP20(BSC)", "BNB SMART CHAIN"},
+    "BEP20": {"BEP20", "BSC", "BEP20(BSC)", "BSC(BEP20)", "BSC (BEP20)", "BEP20 (BSC)", "BNB SMART CHAIN"},
     "TON": {"TON"},
     "ARBITRUM": {"ARBITRUM", "ARBI", "ARBONE", "ARBITRUM ONE", "ARBITRUMONE"},
 }
@@ -682,21 +649,84 @@ _CHAIN_CODES = {"TRC20": ("TRX", "TRC20"), "BEP20": ("BSC", "BEP20"), "TON": ("T
                 "ARBITRUM": ("ARBI", "ARBITRUM")}
 
 
+def _chain_names(c: dict) -> set[str]:
+    return {str(c.get(k) or "").upper().strip() for k in ("chain", "chainType")} - {""}
+
+
+def _match_network(c: dict, network: str) -> bool:
+    return bool(_chain_names(c) & _CHAIN_ALIASES.get(network, {network}))
+
+
 def _pick_chain(chains: list[dict], network: str) -> dict | None:
-    aliases = _CHAIN_ALIASES.get(network, {network})
     for c in chains:
-        names = {str(c.get(k) or "").upper().strip() for k in ("chain", "chainType")}
-        if names & aliases and c.get("addressDeposit"):
+        if _match_network(c, network) and c.get("addressDeposit"):
             return c
     return None
+
+
+async def _usdt_chain_info(ex) -> list[dict] | None:
+    """USDT rows of /v5/asset/coin/query-info, or None if Bybit could not be asked."""
+    try:
+        resp = await ex.privateGetV5AssetCoinQueryInfo({"coin": "USDT"})
+    except ccxt.ExchangeError as exc:
+        log.info("coin-info USDT failed: %s", exc)
+        return None
+    rows = ((resp or {}).get("result") or {}).get("rows") or []
+    usdt = next((r for r in rows if r.get("coin") == "USDT"), None)
+    if usdt is None:
+        return None
+    return usdt.get("chains") or []
+
+
+def _chain_terms(c: dict) -> dict:
+    return {"min": float(Decimal(str(c.get("depositMin") or 0))),
+            "confirmations": c.get("confirmation") or None}
+
+
+def _require_mainnet_deposit(mode: str) -> None:
+    # A testnet account address is not a place for real coins: Bybit TESTNET does not credit
+    # on-chain deposits, so anything sent there is lost. Deposits are MAINNET-only.
+    if mode != config.MODE_MAINNET:
+        raise ExchangeError("Депозит в блокчейне доступен только для счёта Bybit MAINNET. "
+                            "На TESTNET используйте тестовые монеты из раздела Bybit Testnet.")
+
+
+async def available_deposit_networks(mode: str, keys: tuple[str, str]) -> list[dict]:
+    """Chains Bybit actually offers for USDT deposits on this account, intersected with ours."""
+    _require_mainnet_deposit(mode)
+
+    async def run(ex):
+        chains = await _usdt_chain_info(ex)
+        if not chains:
+            return []
+        out = []
+        for net_id, net in config.DEPOSIT_NETWORKS.items():
+            match = next((c for c in chains if _match_network(c, net_id)
+                          and str(c.get("chainDeposit")) == "1"), None)
+            if match:
+                out.append({"id": net_id, "label": net["label"], **_chain_terms(match)})
+        return out
+    return await _with_client(mode, keys, run)
 
 
 async def fetch_deposit_address(mode: str, keys: tuple[str, str], network: str) -> dict:
     net = config.DEPOSIT_NETWORKS.get(network)
     if not net:
         raise ExchangeError("Неизвестная сеть")
+    _require_mainnet_deposit(mode)
 
     async def run(ex):
+        # Deposits suspended on this chain (maintenance, delisting) => do not hand out the
+        # address at all: coins sent now are stuck or credited days later.
+        info = await _usdt_chain_info(ex)
+        terms = {"min": None, "confirmations": None}
+        if info:
+            row = next((c for c in info if _match_network(c, network)), None)
+            if row is not None:
+                if str(row.get("chainDeposit")) != "1":
+                    raise ExchangeError(f"Bybit сейчас не принимает депозиты USDT в сети {net['label']}. "
+                                        "Выберите другую сеть.")
+                terms = _chain_terms(row)
         # One raw call returns every USDT chain of the account; no dependency on ccxt's
         # currency/network tables (empty when markets came from the shared public cache).
         resp = await ex.privateGetV5AssetDepositQueryAddress({"coin": "USDT"})
@@ -720,9 +750,86 @@ async def fetch_deposit_address(mode: str, keys: tuple[str, str], network: str) 
             raise ExchangeError(f"Bybit пока не выдал адрес USDT в сети {net['label']}. "
                                 "Выберите другую сеть или создайте адрес в приложении Bybit "
                                 "(Активы → Депозит → USDT) и повторите.")
-        tag = hit.get("tagDeposit") or None
-        return {"address": hit["addressDeposit"], "tag": tag, "network": network, "label": net["label"]}
+        # Fail closed: never show an address that does not belong to the chosen network.
+        try:
+            address = chain_address.validate_deposit_address(network, str(hit["addressDeposit"]))
+        except chain_address.AddressError as exc:
+            log.error("deposit address rejected for %s (%s/%s): %s", network,
+                      hit.get("chain"), hit.get("chainType"), exc)
+            raise ExchangeError(f"Bybit вернул адрес, не похожий на адрес сети {net['label']}. "
+                                "Не отправляйте средства — возьмите адрес в приложении Bybit.") from exc
+        tag = str(hit.get("tagDeposit") or "").strip() or None
+        return {"address": address, "tag": tag, "network": network, "label": net["label"], **terms}
     return await _with_client(mode, keys, run)
+
+
+_TRANSFER_STEP = Decimal("0.0001")
+_TRANSFER_MIN = Decimal("0.01")
+_sweep_locks: dict[tuple[str, str], asyncio.Lock] = {}
+
+
+async def _fund_transferable(ex) -> Decimal:
+    """USDT that can leave the Funding wallet right now (excludes frozen/locked amounts)."""
+    resp = await ex.privateGetV5AssetTransferQueryAccountCoinBalance(
+        {"accountType": "FUND", "coin": "USDT"})
+    bal = ((resp or {}).get("result") or {}).get("balance") or {}
+    raw = bal.get("transferBalance")
+    if raw in (None, ""):
+        raw = bal.get("walletBalance") or "0"
+    try:
+        value = Decimal(str(raw))
+    except InvalidOperation:
+        return Decimal(0)
+    return value if value.is_finite() and value > 0 else Decimal(0)
+
+
+async def _transfer_status(ex, transfer_id: str) -> str | None:
+    try:
+        resp = await ex.privateGetV5AssetTransferQueryInterTransferList(
+            {"transferId": transfer_id, "coin": "USDT"})
+    except Exception as exc:  # noqa: BLE001 - status lookup is best effort
+        log.info("inter-transfer lookup %s failed: %s", transfer_id, exc)
+        return None
+    rows = ((resp or {}).get("result") or {}).get("list") or []
+    row = next((r for r in rows if r.get("transferId") == transfer_id), None)
+    return str(row.get("status")).upper() if row else None
+
+
+async def sweep_funding_to_unified(mode: str, keys: tuple[str, str]) -> dict:
+    """Move all transferable USDT from Funding to Unified Trading, exactly once.
+
+    * amount comes from Bybit's transferBalance as Decimal, floored to 0.0001 (never rounded
+      up past what is available);
+    * one sweep at a time per key, so a double tap cannot fire two transfers;
+    * a client transferId (UUID) makes the request idempotent: if the response is lost we
+      ask Bybit for that id instead of guessing, and report "pending" rather than success.
+    Returns {"moved": Decimal, "status": "ok"|"pending"|"none", "transfer_id": str|None}.
+    """
+    lock = _sweep_locks.setdefault((mode, keys[0]), asyncio.Lock())
+
+    async def run(ex):
+        amount = (await _fund_transferable(ex)).quantize(_TRANSFER_STEP, rounding=ROUND_DOWN)
+        if amount < _TRANSFER_MIN:
+            return {"moved": Decimal(0), "status": "none", "transfer_id": None}
+        transfer_id = str(uuid.uuid4())
+        req = {"transferId": transfer_id, "coin": "USDT", "amount": format(amount, "f"),
+               "fromAccountType": "FUND", "toAccountType": "UNIFIED"}
+        try:
+            resp = await ex.privatePostV5AssetTransferInterTransfer(req)
+            status = str(((resp or {}).get("result") or {}).get("status") or "").upper()
+            if not status:  # accepted but no status in the reply: ask instead of assuming
+                status = await _transfer_status(ex, transfer_id) or "PENDING"
+        except (ccxt.NetworkError, asyncio.TimeoutError):
+            status = await _transfer_status(ex, transfer_id) or "PENDING"
+            log.warning("inter-transfer %s response lost, Bybit status=%s", transfer_id, status)
+        if status == "FAILED":
+            raise ExchangeError("Bybit отклонил перевод Funding → Unified. Средства остались на Funding.")
+        log.info("inter-transfer %s FUND->UNIFIED %s USDT status=%s", transfer_id, amount, status)
+        return {"moved": amount, "status": "ok" if status == "SUCCESS" else "pending",
+                "transfer_id": transfer_id}
+
+    async with lock:
+        return await _with_client(mode, keys, run)
 
 
 def _round_qty(ex: ccxt.bybit, symbol: str, qty: float) -> float:
