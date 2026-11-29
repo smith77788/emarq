@@ -40,8 +40,10 @@ def init_feature_schemas(conn: sqlite3.Connection | None = None) -> None:
         from features.news_autostop import store as news_store
         from features.quiet_mode import store as quiet_store
         from features.risk_profile import store as rp_store
+        from features.track_record import store as track_store
 
-        for store in (quiet_store, rp_store, shadow_store, shadow_resolver, news_store, league_store):
+        for store in (quiet_store, rp_store, shadow_store, shadow_resolver, news_store,
+                      track_store, league_store):
             store.init_schema(conn)
         log.info("features: schemas initialised")
     finally:
@@ -342,13 +344,15 @@ async def pre_order_guard(state: dict, order: dict) -> dict:
 
 # ---------------------------------------------------------------- #8 track record
 async def record_closed_trade(trade: dict) -> None:
-    """trade_closed_listener: пишет закрытую сделку в hash-chain трек-рекорд (#8).
+    """trade_closed_listener: добавляет закрытую сделку в hash-chain трек-рекорд (#8).
 
-    Хранилище цепочки (таблица ledger_entries) появится отдельной миграцией;
-    пока функция строит запись и логирует её hash, чтобы связать с рядом trades.
+    Цепочка на добавление (ledger_entries), демо и реальные режимы — разные цепочки.
+    Fail-safe: ошибка записи не влияет на закрытие сделки.
     """
     try:
-        from features.track_record import TradeRecord, canonical_json, entry_hash
+        from features.track_record import TradeRecord
+        from features.track_record import service as tr
+        from features.track_record import store as tr_store
 
         def _iso(ts) -> str:
             try:
@@ -356,11 +360,12 @@ async def record_closed_trade(trade: dict) -> None:
             except (TypeError, ValueError, OSError):
                 return datetime.now(timezone.utc).isoformat()
 
+        mode = str(trade.get("mode") or "demo")
         rec = TradeRecord(
             trade_id=str(trade.get("id")),
             pair=str(trade.get("pair") or ""),
             direction=str(trade.get("side") or trade.get("direction") or "BUY"),
-            mode=str(trade.get("mode") or "demo"),
+            mode=mode,
             entry_price=float(trade.get("entry") or trade.get("entry_price") or 0),
             exit_price=float(trade.get("exit_price") or 0),
             size_usd=float(trade.get("notional") or 0),
@@ -370,8 +375,17 @@ async def record_closed_trade(trade: dict) -> None:
             closed_at=_iso(trade.get("closed_at")),
             exchange_order_id=trade.get("exchange_order_id"),
         )
-        h = entry_hash("0" * 64, canonical_json(rec))
-        log.info("track_record: trade %s hashed %s", rec.trade_id, h[:12])
+        user_id = int(trade.get("user_id") or 0)
+        if user_id <= 0:
+            return
+        chain_id = tr.chain_id_for(user_id, mode)
+        conn = _feature_conn()
+        try:
+            entry = tr_store.append(conn, chain_id, rec)
+        finally:
+            conn.close()
+        if entry is not None:
+            log.info("track_record: %s seq=%s hash=%s", chain_id, entry.seq, entry.hash[:12])
     except Exception:  # noqa: BLE001
         log.exception("record_closed_trade failed")
 

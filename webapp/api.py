@@ -912,6 +912,53 @@ async def autostop_status(pair: str = Query("BTC/USDT", max_length=20), user: di
         conn.close()
 
 
+async def _track_access(user: dict, chain_id: str) -> None:
+    """Трек-рекорд публичен только для публичных профилей; свою цепочку видно всегда."""
+    parts = chain_id.split(":")
+    if len(parts) >= 2 and parts[0] == "user" and parts[1].isdigit():
+        owner_id = int(parts[1])
+        if owner_id == user["id"]:
+            return
+        owner = await db.get_user(owner_id)
+        if owner and owner.get("public_profile"):
+            return
+    raise HTTPException(403, "Этот трек-рекорд не публичный")
+
+
+@app.get("/api/track/{chain_id}")
+async def track_stats(chain_id: str, user: dict = Depends(current_user)):
+    await _track_access(user, chain_id)
+    from features.track_record import service as tr
+    conn = integration._feature_conn()
+    try:
+        return tr.api_stats(conn, chain_id)
+    finally:
+        conn.close()
+
+
+@app.get("/api/track/{chain_id}/entries")
+async def track_entries(chain_id: str, limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0),
+                        user: dict = Depends(current_user)):
+    await _track_access(user, chain_id)
+    from features.track_record import service as tr
+    conn = integration._feature_conn()
+    try:
+        return tr.api_entries(conn, chain_id, limit, offset)
+    finally:
+        conn.close()
+
+
+@app.get("/api/track/{chain_id}/verify")
+async def track_verify(chain_id: str, user: dict = Depends(current_user)):
+    await _track_access(user, chain_id)
+    from features.track_record import service as tr
+    conn = integration._feature_conn()
+    try:
+        return tr.api_verify(conn, chain_id)
+    finally:
+        conn.close()
+
+
 @app.get("/api/leagues/current")
 async def leagues_current(_user: dict = Depends(current_user)):
     from features.battle_leagues import service as leagues
