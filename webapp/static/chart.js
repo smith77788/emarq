@@ -15,13 +15,14 @@
       this.el = el;
       this.rsiEl = rsiEl;
       this.type = "candles";
-      this.indicators = { ma50: true, ma200: true, rsi: false };
+      this.indicators = { ma50: false, ma200: false, rsi: false }; // spec 10#13: MA off by default
       this.data = [];
       this.priceLines = [];
       this.precision = 2;
       this.loadingHistory = false;
       this.onNeedHistory = null; // set by app: (oldestTime) => Promise
       this._build();
+      this._applyVisibility();
       new ResizeObserver(() => this._resize()).observe(el);
     }
 
@@ -45,7 +46,7 @@
     _build() {
       const LW = window.LightweightCharts;
       this.chart = LW.createChart(this.el, Object.assign({ autoSize: false, width: this.el.clientWidth, height: this.el.clientHeight }, this._theme()));
-      const cUp = css("--candle-up") || css("--up"), cDown = css("--red");
+      const cUp = css("--candle-up") || css("--up"), cDown = css("--candle-down") || css("--red");
       this.candles = this.chart.addCandlestickSeries({
         upColor: cUp, downColor: cDown, borderVisible: false,
         wickUpColor: cUp, wickDownColor: cDown,
@@ -78,7 +79,7 @@
     applyTheme() {
       this.chart.applyOptions(this._theme());
       this.rsiChart.applyOptions(this._theme());
-      const cUp = css("--candle-up") || css("--up"), cDown = css("--red");
+      const cUp = css("--candle-up") || css("--up"), cDown = css("--candle-down") || css("--red");
       this.candles.applyOptions({ upColor: cUp, downColor: cDown, wickUpColor: cUp, wickDownColor: cDown });
       this.line.applyOptions({ lineColor: cUp });
       this._updateLastPrice();

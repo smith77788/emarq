@@ -240,3 +240,6 @@ DEPOSIT_NETWORKS = {
 # ---------------------------------------------------------------- copytrading
 COPY_SCAN_INTERVAL = _env_int("COPY_SCAN_INTERVAL", 300)  # seconds between system-strategy scans
 COPY_EXPIRATION = "1h"
+# Demo traders on the copytrading board (badge «Демо», history simulated on real quotes,
+# copying allowed on DEMO only) — see services/sample_traders.py
+DEMO_TRADERS = _env_bool("DEMO_TRADERS", True)

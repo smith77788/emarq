@@ -207,19 +207,16 @@ async def on_error(event: ErrorEvent) -> bool:
 # ----------------------------------------------------------------- texts
 WELCOME = (
     "◼ <b>BLACKBOX</b>\n<i>Записывает всё. Не врёт никогда.</i>\n\n"
-    "🤖 Бот, который сам сканирует рынок Bybit и торгует по сигналам "
-    "<b>RSI · MACD · MA50 · MA200</b> со строгим риск-менеджментом: 0,5–1% риска на сделку, "
-    "биржевые стоп-лоссы, дневной стоп и kill switch. Без мартингейла.\n\n"
-    "<b>5 уровней · 5 стратегий.</b> Начни на демо-счёте и посмотри, как работает бот. "
-    "Каждая сделка, прибыльная или убыточная, записывается в журнал.\n\n"
-    "<blockquote>🟠 <b>{units}</b> — 1 Orbis = 1 цикл автотрейда\n"
-    "🎰 Колесо Фортуны — бонусные Orbis раз в сутки\n"
-    "🎁 +{ref} за каждого друга\n"
-    f"💎 +{config.FIRST_DEPOSIT_BONUS} Orbis к первому депозиту на реальный счёт</blockquote>\n\n"
-    "💰 Демо-баланс: <b>{balance}</b>\n"
-    "🔐 Реальная торговля — только на <b>вашем</b> счёте Bybit по API-ключу без права вывода.\n"
-    "⚠️ Торговля с плечом рискованна: возможны убытки, прибыль не гарантируется.\n\n"
-    "Готов? Запускаем Уровень {level} 👇"
+    "Бот сам сканирует рынок Bybit и открывает сделки со стоп-лоссом на бирже. "
+    "Начни с разминки на демо-счёте: котировки реальные, деньги виртуальные.\n\n"
+    "<blockquote>5 уровней разминки · по 3–5 циклов\n"
+    "1 Orbis = 1 цикл · у тебя {units}\n"
+    "Демо-баланс {balance}\n"
+    "+{ref} Orbis за друга · "
+    f"+{config.FIRST_DEPOSIT_BONUS} Orbis к первому депозиту\n"
+    "Каждая сделка, в плюс и в минус, остаётся в журнале</blockquote>\n\n"
+    "<i>Торговля с плечом рискованна, прибыль не гарантируется.</i>\n\n"
+    "Запускаем уровень {level}."
 )
 
 FAQ: list[tuple[str, str]] = [
@@ -348,8 +345,8 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
     else:
         await message.answer(
             f"<b>С возвращением, {e(u.first_name or 'трейдер')}.</b>\n\n"
-            f"У тебя <b>{config.units(user['mints'])}</b> и {money(await at.get_balance(user))} "
-            f"на счёте {mode_label(user)}.",
+            f"<blockquote>{config.units(user['mints'])} · {money(await at.get_balance(user))} · "
+            f"{mode_label(user)}</blockquote>",
             reply_markup=kb.main_menu(user["mode"]),
         )
     await message.answer("📲 Меню всегда под рукой — кнопки внизу экрана 👇",
@@ -847,9 +844,10 @@ class TelegramSessionUI:
             return None
 
     async def scanning(self, scanned: int, total: int) -> None:
-        text = ("🧠 <b>ИИ читает рынок...</b>\n\n"
-                f"🔎 Просканировано активов: <b>{scanned}/{total}</b>\n"
-                "<blockquote>📊 RSI · MACD · MA50 · MA200</blockquote>")
+        bar_n = round(10 * scanned / max(1, total))
+        text = (f"<b>Сканирую рынок</b> · {scanned}/{total}\n"
+                f"<code>{'■' * bar_n}{'□' * (10 - bar_n)}</code>\n"
+                "<blockquote>RSI · MACD · MA50 · MA200 · таймфрейм 1h</blockquote>")
         if self.scan_msg is None:
             self.scan_msg = await self._send(text)
             return
@@ -861,11 +859,11 @@ class TelegramSessionUI:
     async def signal_found(self, signal: Signal, cycle: int) -> None:
         self.cycle = cycle
         self.scan_msg = None
-        arrow = "BUY 🟢" if signal.direction == "buy" else "SELL 🔴"
-        offline = "\n<i>⚠️ офлайн-котировки: Bybit недоступен</i>" if signal.source == "offline" else ""
-        card = (f"✅ <b>НАЙДЕН ЛУЧШИЙ СИГНАЛ</b>{' · цикл ' + str(cycle) if cycle > 1 else ''}\n\n"
+        arrow = "BUY ▲" if signal.direction == "buy" else "SELL ▼"
+        offline = "\n<i>Офлайн-котировки: Bybit недоступен</i>" if signal.source == "offline" else ""
+        card = (f"<b>Сигнал найден</b> · {signal.pair}{' · цикл ' + str(cycle) if cycle > 1 else ''}\n\n"
                 f"<pre>{e(signal.code())}</pre>\n"
-                f"{e(signal.reason)}\n\nНаправление: <b>{arrow}</b> · сила {signal.score:.0f}/100{offline}")
+                f"{e(signal.reason)}\n\nНаправление <b>{arrow}</b> · сила {signal.score:.0f}/100{offline}")
         lv = config.get_level(self.user["level"])
         plan_info = {"level": lv.name, "risk_pct": lv.risk_pct, "atr": signal.atr, "price": signal.price}
         for extra in signal_card_extras:
@@ -893,9 +891,9 @@ class TelegramSessionUI:
     async def no_setup(self, best: Signal, cycle: int) -> None:
         self.scan_msg = None
         why = "волатильность экстремальная" if best.vol_blocked else "ни один сетап не прошёл фильтры"
-        await self._send(f"⏸ <b>Цикл {cycle}: сделки нет</b> — {why}.\n"
-                         f"Лучший кандидат: {best.pair} ({best.score:.0f}/100, режим {best.regime}).\n"
-                         "🟠 Orbis возвращён. Бот не входит в рынок без подтверждённого сетапа.")
+        await self._send(f"<b>Цикл {cycle}: сделки нет</b>, {why}.\n"
+                         f"<blockquote>Лучший кандидат {best.pair} · {best.score:.0f}/100 · режим {best.regime}</blockquote>\n"
+                         "Orbis возвращён. Без подтверждённого сетапа бот в рынок не входит.")
 
     async def session_started(self, signal: Signal, info: dict) -> None:
         lv: config.Level = info["level"]
@@ -903,15 +901,15 @@ class TelegramSessionUI:
             png = await asyncio.to_thread(charts.session_banner, signal.pair, info["stake"], info["expiration"], lv)
             await self.bot.send_photo(
                 self.chat_id, BufferedInputFile(png, "session.png"),
-                caption=(f"🔷 Торговая пара: <b>{signal.pair}</b>\n"
-                         f"🔷 Маржа сделки: <b>{money(info['stake'])}</b> · плечо {info['leverage']}x\n"
-                         f"🔷 Экспирация: <b>{info['expiration']}</b> · циклов: {lv.cycles}\n"
-                         f"🔷 Стратегия: <b>{lv.title}</b> · риск {lv.risk_pct:g}%\n\n"
-                         "🚀 <b>Торговая сессия запущена…</b>"))
+                caption=("<b>Сессия запущена</b>\n"
+                         f"<blockquote>Пара <b>{signal.pair}</b>\n"
+                         f"Маржа {money(info['stake'])} · плечо {info['leverage']}x\n"
+                         f"Экспирация {info['expiration']} · циклов {lv.cycles}\n"
+                         f"Стратегия {lv.name} · риск {lv.risk_pct:g}%</blockquote>"))
         except Exception:  # noqa: BLE001
             log.exception("session banner failed")
-        self.stop_msg = await self._send("⏹ Сессию можно остановить в любой момент — открытая позиция "
-                                         "будет закрыта по рынку.", reply_markup=kb.stop_kb())
+        self.stop_msg = await self._send("Сессию можно остановить в любой момент: открытая позиция "
+                                         "закроется по рынку.", reply_markup=kb.stop_kb())
 
     async def cycle_done(self, cycle: dict) -> None:
         t = cycle["trade"]
@@ -920,14 +918,14 @@ class TelegramSessionUI:
         # экран помечен «виртуально»). Не влияет на доставку сообщения.
         if self.user.get("mode") == config.MODE_DEMO:
             integration.record_shadow_from_trade(self.user["id"], t)
-        mark = "✅" if pnl > 0 else "❌"
         steps = "\n".join(e(s) for s in cycle["steps"])
         # Тихий режим (#11): карточка цикла — мелкое событие (в live без звука, в calm/digest в сводку).
         do_send, silent = integration.decide_delivery(self.user["id"], "cycle_card")
         if do_send:
-            await self._send(f"⚡ <b>Цикл {cycle['cycle']}</b> · {mark} <b>{money(pnl, True)}</b> · Сделок: "
-                             f"{len(cycle['trades'])}\n{t['pair']} · {'BUY' if t['side'] == 'buy' else 'SELL'}\n"
-                             f"<blockquote expandable>📋 Шаги\n{steps}</blockquote>",
+            dot = "🟢" if pnl > 0 else "🔴"
+            await self._send(f"<b>Цикл {cycle['cycle']}</b> · {money(pnl, True)} {dot} · сделок {len(cycle['trades'])}\n"
+                             f"{t['pair']} · {'BUY ▲' if t['side'] == 'buy' else 'SELL ▼'}\n"
+                             f"<blockquote expandable>Шаги\n{steps}</blockquote>",
                              disable_notification=silent)
 
     async def finished(self, s: dict) -> None:
@@ -947,26 +945,28 @@ class TelegramSessionUI:
             log.exception("profit card failed")
             png = None
         n = s["wins"] + s["losses"]
-        head = (f"🟢 <b>Уровень {lv.id} — {lv.title} пройден!</b> 🏆" if s["level_passed"] else
-                f"{'🟢' if s['pnl'] >= 0 else '🔴'} <b>Сессия {lv.title} завершена</b>"
-                + (" (остановлена)" if s["status"] == "stopped" else ""))
-        table = (f"<pre>⏳ Экспирация    {s['expiration']}\n"
-                 f"🔄 Циклы         {len(s['cycles'])}\n"
-                 f"🎯 Точность      {s['accuracy']}% ({s['wins']}/{n})\n"
-                 f"💰 Профит        {money(s['pnl'], True)}\n"
-                 f"💼 Баланс        {money(s['start_balance'])} → {money(s['end_balance'])}\n"
-                 f"🟠 Orbis         {s['mints_left']}</pre>")
+        head = (f"<b>Уровень {lv.id} из {len(config.LEVELS)} пройден</b> · {lv.name}" if s["level_passed"] else
+                f"<b>Сессия {lv.name} завершена</b>" + (" (остановлена)" if s["status"] == "stopped" else ""))
+        table = (f"<pre>Экспирация   {s['expiration']}\n"
+                 f"Циклы        {len(s['cycles'])}\n"
+                 f"Точность     {s['accuracy']}% ({s['wins']}/{n})\n"
+                 f"Баланс       {money(s['start_balance'])} → {money(s['end_balance'])}\n"
+                 f"Orbis        {s['mints_left']}</pre>")
+        profit = f"Профит: <b>{money(s['pnl'], True)}</b> {'🟢' if s['pnl'] >= 0 else '🔴'}"
         extra = ""
+        if s["pnl"] < 0:
+            extra += (f"\n<i>Минус тоже записан в журнал. Стоп сработал как задумано: риск на сделку "
+                      f"был {lv.risk_pct:g}% депозита.</i>")
         if s["streak_bonus"]:
-            extra += f"\n🔥 Серия из {config.STREAK_SESSIONS} прибыльных сессий: +{config.units(s['streak_bonus'])}!"
+            extra += f"\nСерия из {config.STREAK_SESSIONS} прибыльных сессий: +{config.units(s['streak_bonus'])}"
         if s["level_passed"] and lv.id < len(config.LEVELS):
             nxt = config.get_level(lv.id + 1)
-            extra += f"\n🔓 Открыт уровень {nxt.id}: <b>{nxt.title}</b>"
+            extra += f"\nОткрыт уровень {nxt.id}: <b>{nxt.name}</b>"
             await db.update_user(self.user["id"], level=nxt.id)
         elif s["level_passed"]:
-            extra += ("\n🎉 <b>ПОЗДРАВЛЯЮ!</b> Ты прошёл все 5 уровней на DEMO. Дальше — TESTNET или свой "
-                      "счёт Bybit, когда будешь готов.")
-        caption = f"{head}\n\n{table}{extra}"
+            extra += ("\n<b>Все 5 уровней пройдены.</b> Ты видел, как бот работает на реальных котировках: "
+                      "и прибыльные циклы, и стопы. Дальше можно продолжать на демо или подключить свой счёт Bybit.")
+        caption = f"{head}\n\n{table}\n{profit}{extra}"
         markup = kb.after_session(s["mode"], s["level_passed"] and lv.id < len(config.LEVELS))
         # Тихий режим (#11): итог сессии — важное событие (в calm приходит без звука, в digest — в сводку).
         do_send, silent = integration.decide_delivery(self.user["id"], "session_summary", "important")
@@ -1002,15 +1002,15 @@ async def _launch_autotrade(bot: Bot, chat_id: int, user_id: int) -> None:
         await bot.send_message(chat_id, f"⚠️ {e(str(exc))}", reply_markup=markup)
         return
     stake_hint = (await at.get_balance(user)) * level.risk_pct / 100  # money at risk, not margin
-    caption = (f"🎯 <b>Уровень {level.id} из {len(config.LEVELS)}: {level.title}</b>\n\n{level.tagline}\n\n"
-               f"<pre>💰 Риск на сделку: {level.risk_pct:g}% (~{money(stake_hint)})\n"
-               f"🛡 Стоп / цель:    1,5 ATR / от 2R\n"
-               f"📈 Плечо:          до {level.leverage}x\n"
-               f"⏳ Экспирация:     {user['expiration']}\n"
-               f"🔄 Циклов:         {level.cycles} (1 Orbis за цикл)</pre>\n"
-               + ("💡 <i>Демо-счёт: реальные котировки Bybit, виртуальные деньги.</i>"
+    caption = (f"<b>Уровень {level.id} из {len(config.LEVELS)} · {level.name}</b>\n{level.tagline}\n\n"
+               f"<blockquote>Риск на сделку {level.risk_pct:g}% (~{money(stake_hint)})\n"
+               f"Стоп / цель 1,5 ATR / от 2R\n"
+               f"Плечо до {level.leverage}x\n"
+               f"Экспирация {user['expiration']}\n"
+               f"Циклов {level.cycles} · 1 Orbis за цикл</blockquote>\n"
+               + ("<i>Демо-счёт: реальные котировки Bybit, виртуальные деньги.</i>"
                   if user["mode"] == config.MODE_DEMO else
-                  f"⚠️ <i>Реальные ордера на Bybit {mode_label(user)} с биржевыми TP/SL.</i>"))
+                  f"<i>Реальные ордера на Bybit {mode_label(user)} с биржевыми TP/SL.</i>"))
     # The banner is decoration: a render or upload failure must never block the session itself.
     try:
         banner = await asyncio.to_thread(charts.level_banner, level, stake_hint, user["expiration"],
