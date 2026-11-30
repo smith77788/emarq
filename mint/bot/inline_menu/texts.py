@@ -14,12 +14,12 @@ TEXTS: dict[str, dict[str, str]] = {
         # the button above the results: a personal console
         "console_reg": "💎 {tokens} Минтов · мой MINT",
         "console_new": "🎁 Демо без депозита · {welcome} Минтов",
-        "console_pick": "📂 Разделы: раунд · пары · посты · чат",
+        "console_pick": "📂 Разделы: зал · раунд · пары · посты",
         # the picker the console opens in the bot (?start=cats)
         "picker": "<b>Что отправить в чат?</b>\n\n"
                   "Выберите раздел: вы вернётесь в нужный чат, и там откроется список готовых карточек. "
                   "Ничего не уйдёт, пока вы сами не нажмёте на карточку.",
-        "cat_round": "🌍 Мировой раунд", "cat_pairs": "💱 Пары и выплаты",
+        "cat_hall": "🏟 Живой зал", "cat_round": "🌍 Мировой раунд", "cat_pairs": "💱 Пары и выплаты",
         "cat_posts": "📣 Готовые посты", "cat_menu": "✨ Разделы MINT",
         "btn_home": "🏠 Главное меню",
         # pairs
@@ -75,11 +75,11 @@ TEXTS: dict[str, dict[str, str]] = {
     "en": {
         "console_reg": "💎 {tokens} Mints · my MINT",
         "console_new": "🎁 Demo, no deposit · {welcome} Mints",
-        "console_pick": "📂 Sections: round · pairs · posts · chat",
+        "console_pick": "📂 Sections: hall · round · pairs · posts",
         "picker": "<b>What to send to the chat?</b>\n\n"
                   "Pick a section: you go back to the chat and a list of ready cards opens there. "
                   "Nothing is sent until you tap a card yourself.",
-        "cat_round": "🌍 World Round", "cat_pairs": "💱 Pairs & payouts",
+        "cat_hall": "🏟 Live Hall", "cat_round": "🌍 World Round", "cat_pairs": "💱 Pairs & payouts",
         "cat_posts": "📣 Ready posts", "cat_menu": "✨ MINT sections",
         "btn_home": "🏠 Main menu",
         "pair_title": "{symbol} · payout {payout}%",

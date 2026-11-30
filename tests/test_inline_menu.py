@@ -59,6 +59,8 @@ class InlineMenu(unittest.IsolatedAsyncioTestCase):
         settings.bot_public_url = "https://t.me/mint_test_bot"
         await init_db()
         await store.init()
+        from bot.floor import store as hall_store
+        await hall_store.init()
         menu._pairs_cache = (0.0, [])
         FakeApi.calls, FakeApi.fail = 0, False
 
@@ -88,7 +90,8 @@ class InlineMenu(unittest.IsolatedAsyncioTestCase):
     async def test_home_list_and_paging(self):
         res, nxt = await menu.build_results("", "", x())
         got = ids(res)
-        self.assertTrue(got[0].startswith("round-"))      # the World Round leads
+        self.assertTrue(got[0].startswith("hall:"))       # the Live Hall leads
+        self.assertTrue(got[1].startswith("round-"))
         self.assertIn("qf:top", got); self.assertIn("qf:otc", got); self.assertIn("qf:crypto", got)
         self.assertIn("post:dare", got); self.assertIn("s:safe", got)
         self.assertEqual(sum(i.startswith("p:") for i in got), menu.HOME_PAIRS)
@@ -157,7 +160,7 @@ class InlineMenu(unittest.IsolatedAsyncioTestCase):
     async def test_handler_console_and_picker(self):
         await ensure_lead(42, "ru")
         bot = SimpleNamespace(me=AsyncMock(return_value=SimpleNamespace(username="mint_test_bot")))
-        q = SimpleNamespace(from_user=SimpleNamespace(id=42, language_code="ru"), query="посты", offset="",
+        q = SimpleNamespace(from_user=SimpleNamespace(id=42, language_code="ru", first_name="Ann"), query="посты", offset="",
                             bot=bot, answer=AsyncMock())
         await menu.on_inline(q)
         kw = q.answer.await_args.kwargs
@@ -166,11 +169,11 @@ class InlineMenu(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Демо", kw["button"].text)        # unregistered → the demo offer
         text, kb = menu.picker("ru")
         words = [row[0].switch_inline_query for row in kb.inline_keyboard[:-1]]
-        self.assertEqual(words, ["раунд", "пары", "посты", "разделы"])
+        self.assertEqual(words, ["зал", "раунд", "пары", "посты", "разделы"])
         self.assertEqual(kb.inline_keyboard[-1][0].callback_data, "trade:start")
         _, kb_en = menu.picker("en")
-        self.assertEqual(kb_en.inline_keyboard[0][0].switch_inline_query, "round")
-        for w in ("round", "pairs", "posts", "sections"):
+        self.assertEqual(kb_en.inline_keyboard[0][0].switch_inline_query, "hall")
+        for w in ("hall", "round", "pairs", "posts", "sections"):
             self.assertIsNotNone(menu.parse_query(w).category)
 
 unittest.main(verbosity=1)

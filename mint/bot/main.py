@@ -239,6 +239,8 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     dp.include_router(editor_router)
     from bot.inline_menu.menu import router as inline_menu_router
     dp.include_router(inline_menu_router)  # inline-меню (@бот в любом чате) + ?start=cats — ДО registration
+    from bot.floor.handlers import router as hall_router
+    dp.include_router(hall_router)  # Живой зал: живое inline-сообщение, чат торгует командой
     from bot.league.handlers import router as league_router
     dp.include_router(league_router)  # Мировой раунд: /league, inline-карточки, лиги чатов
     dp.include_router(warmup.router)  # разминка до регистрации (wu:*) — ДО registration
@@ -252,6 +254,8 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     await editor_store.init()
     from bot.league import store as league_store
     await league_store.init()
+    from bot.floor import store as hall_store
+    await hall_store.init()
     from bot import admin_access
     await admin_access.init()
     from bot.admin_console import commands as admin_commands
@@ -270,6 +274,8 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     from bot.editor.service import scheduler as editor_scheduler
     asyncio.create_task(editor_scheduler(bot))
     from bot.league.service import scheduler as league_scheduler
+    from bot.floor.engine import loop as hall_loop
+    asyncio.create_task(hall_loop(bot))  # Живой зал: общий раунд для всех чатов, живые правки сообщений
     asyncio.create_task(league_scheduler(bot))  # итоги прогнозов по котировке + недельные призы
     asyncio.create_task(_daily_stats_loop(bot))  # daily summary, no startup spam
     asyncio.create_task(result_push.scheduler_loop(bot))  # сквозной result-пуш 2×/день
