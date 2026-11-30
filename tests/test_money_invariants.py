@@ -170,6 +170,7 @@ async def test_concurrent_opens_respect_open_risk_and_position_caps(database):
 
 
 async def test_daily_loss_limit_blocks_new_trades(database):
+    # Fixed ATR keeps the daily-stop assertion independent of synthetic volatility.
     uid = 50_006
     await _demo_user(uid)
     loss = -config.DEMO_START_BALANCE * config.DAILY_LOSS_LIMIT_PCT / 100 - 1
@@ -179,7 +180,7 @@ async def test_daily_loss_limit_blocks_new_trades(database):
     await db.adjust_demo_balance(uid, loss)
     with pytest.raises(at.TradeError, match="Дневной стоп"):
         await at.open_trade(uid, pair="ETH/USDT", side="buy", level_id=1, expiration="15m",
-                            source="manual", stake=20)
+                            source="manual", stake=20, atr=1)
 
 
 async def test_breakeven_stop_never_loses_money(database, monkeypatch):

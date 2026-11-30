@@ -171,9 +171,10 @@ async def test_concurrent_settlements_do_not_lose_money(database):
 
 
 async def test_audit_detects_tampering(database):
+    # Use known ATR so synthetic market weather cannot mask the ledger assertion.
     await _user(database, 71006)
     trade = await at.open_trade(71006, pair="ETH/USDT", side="sell", level_id=1, expiration="15m",
-                                source="manual", stake=30)
+                                source="manual", stake=30, atr=1)
     await at.close_trade(71006, trade["id"])
     assert await inv.audit_user(db, 71006, FEE) == []
     # balance edited outside the journal
@@ -207,3 +208,4 @@ async def test_real_position_without_keys_is_not_closed_with_fake_pnl(database, 
     await at.monitor._check_real(t, 0)
     assert (await db.get_trade(tid))["status"] == "open"
     assert len(alerts) == 1 and "удалены" in alerts[0]
+

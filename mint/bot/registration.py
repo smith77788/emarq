@@ -377,6 +377,8 @@ async def cmd_start(message: Message, state: FSMContext, command: CommandObject)
         # Any non-referral start payload is a traffic tag (buyer / campaign from
         # the ad deep-link) → store first-touch for the Events-feed attribution.
         await set_src(message.from_user.id, payload)
+        from bot.editor.store import visit as editor_visit
+        await editor_visit(payload, message.from_user.id)
     if geo_cc:
         # Precise geo from the /go click-redirector (lead's ad-click IP) — overrides.
         await set_country_ip(message.from_user.id, geo_cc)

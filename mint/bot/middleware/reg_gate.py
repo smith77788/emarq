@@ -38,6 +38,8 @@ class RegGate(BaseMiddleware):
         if not isinstance(event, CallbackQuery) or not event.from_user or not event.message:
             return await handler(event, data)
         cb = event.data or ""
+        if cb.startswith("ed:") and event.from_user.id in settings.admin_ids:
+            return await handler(event, data)
         if cb.startswith(("wu:", "sup:", "ibx:")) or cb in _ALWAYS:   # ibx: — кнопки инбокс-группы
             return await handler(event, data)
         from bot import warmup

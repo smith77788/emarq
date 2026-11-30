@@ -72,7 +72,7 @@ async def test_new_entrypoint_handles_start_premium_ui_and_web(tmp_path, databas
     env.update({"BOT_TOKEN": "123456789:local-test-token-not-valid-for-telegram", "BLACKBOX_RUNTIME": "mint",
                 "TG_API_BASE": f"http://127.0.0.1:{api_port}", "MINT_DATA_DIR": str(tmp_path / "mint-data"),
                 "DATABASE_PATH": str(tmp_path / "legacy-does-not-exist.db"), "PORT": str(port),
-                "WEBAPP_BASE": f"http://localhost:{port}", "LIVE_TRADING_ENABLED": "false"})
+                "WEBAPP_BASE": f"http://localhost:{port}", "LIVE_TRADING_ENABLED": "false", "ADMIN_TG_IDS": str(user["id"])})
     if with_legacy:
         import config
         await database.create_user(989898, "legacy", "Legacy")
@@ -114,6 +114,23 @@ async def test_new_entrypoint_handles_start_premium_ui_and_web(tmp_path, databas
             assert "<tg-emoji" in payload
             assert "<pre>" not in payload
             assert "mintstyle_bot" not in payload and "mint.nfsspace.com" not in payload
+            queued.append({"update_id": 2, "message": {"message_id": 2, "date": int(time.time()),
+                           "from": user, "chat": {"id": user["id"], "type": "private"}, "text": "/channel",
+                           "entities": [{"type": "bot_command", "offset": 0, "length": 8}]}})
+            deadline = time.monotonic() + 8
+            while not any("request_chat" in json.dumps(data) for _, data in sent):
+                assert time.monotonic() < deadline, "Editor channel picker was not reachable"
+                await asyncio.sleep(0.1)
+            import sqlite3
+            with sqlite3.connect(tmp_path / "mint-data/mint.db") as editor_db:
+                editor_db.execute("INSERT INTO editor_channel(id,chat_id,owner_id,title) VALUES(1,-100123,50123,'BLACKBOX')")
+            queued.append({"update_id": 3, "callback_query": {"id": "editor-callback", "from": user,
+                           "chat_instance": "local-test", "data": "ed:queue", "message": {"message_id": 22,
+                           "date": int(time.time()), "from": bot_user, "chat": {"id": user["id"], "type": "private"}, "text": "Editor"}}})
+            deadline = time.monotonic() + 8
+            while not any("Очередь пуста" in data.get("text", "") or "· queued</b>" in data.get("text", "") for _, data in sent):
+                assert time.monotonic() < deadline, "Registration middleware blocked editorial controls"
+                await asyncio.sleep(0.1)
             page = await client.get("/reg-app?lang=ru&m=1")
             assert page.status_code == 200 and "@@" not in page.text
             asset = await client.get("/wheel-assets/minti3d.js")

@@ -16,7 +16,9 @@ replace stale lines instead of appending history).
 - Railway deployment `4460d240-92f8-48ed-8fc8-a7630f9dbe71` returned failure. Cause unknown: logs
   require Railway connection; private panel is signed out. GitHub Actions jobs again have no steps.
 - Railway connected: crash traced to open legacy positions. Legacy runtime temporarily restored.
-- Added supervised legacy monitor (no polling/new orders) for safe coexistence with MINT; rollout pending.
+- Live: `da24a01` deployed successfully (`a5ba5a7d-d4e4-4d54-8b8d-8668c840f4cd`).
+  New MINT dispatcher polls the existing BLACKBOX bot; isolated legacy monitor supervises Bybit.
+- OAuth Binodex credentials are absent in Railway (names inspected, no secrets read). Broker activation pending.
 
 - Tests: 450 passing, including 20 BLACKBOX workspace regressions. Release gate: OPEN in this workspace.
 - Mobile: Chromium/Playwright at 390×844; chart preferences, copy/TP-SL/close/CSV, conditional entries, AI start/stop and profile checked.
@@ -70,3 +72,7 @@ replace stale lines instead of appending history).
 - The owner reported 6% wins / −63% over 2406 trades. The production ledger was unavailable here;
   diagnosis of those exact trades and profitable out-of-sample performance remain UNVERIFIED.
 
+
+- Channel editor: owner-only /channel picker, durable 14-day queue, 23 curated scenarios,
+  photo/video drafts, Kyiv schedule, campaign starts and uncertain-send review.
+  No channel target exists yet; user-account channel creation/selection remains.

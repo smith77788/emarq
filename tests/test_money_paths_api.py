@@ -186,8 +186,10 @@ async def test_manual_demo_trade_open_and_close_over_api(client):
 async def test_user_cannot_close_someone_elses_trade(client):
     await db.create_user(61_011, "a", "A")
     await db.create_user(61_012, "b", "B")
-    r = await client.post("/api/trade", headers=h(61_011), json={"pair": "ETH/USDT", "side": "sell", "amount": 40})
-    tid = r.json()["trade"]["id"]
+    # Deterministic setup; this test checks ownership of close, not volatility.
+    trade = await at.open_trade(61_011, pair="ETH/USDT", side="sell", level_id=1,
+                                expiration="15m", source="manual", stake=40, atr=1)
+    tid = trade["id"]
     r = await client.post(f"/api/trade/{tid}/close", headers=h(61_012))
     assert r.status_code in (400, 404)
     assert (await db.get_trade(tid))["status"] == "open"

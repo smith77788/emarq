@@ -43,10 +43,11 @@ async def test_demo_trade_open_and_manual_close(database):
 
 
 async def test_same_pair_same_side_refused(database):
+    # Fixed market input: hourly synthetic volatility is unrelated to this guard.
     await _user(database, 4004)
-    await at.open_trade(4004, pair="ETH/USDT", side="buy", level_id=1, expiration="15m", source="manual", stake=20)
+    await at.open_trade(4004, pair="ETH/USDT", side="buy", level_id=1, expiration="15m", source="manual", stake=20, atr=1)
     with pytest.raises(at.TradeError):
-        await at.open_trade(4004, pair="ETH/USDT", side="buy", level_id=1, expiration="15m", source="manual", stake=20)
+        await at.open_trade(4004, pair="ETH/USDT", side="buy", level_id=1, expiration="15m", source="manual", stake=20, atr=1)
 
 
 async def test_unlocked_levels_demo_progression(database):
@@ -101,3 +102,4 @@ async def test_no_mints_blocks_session(database):
     u = await db.get_user(1010)
     with pytest.raises(at.TradeError):
         await at.preflight(u)
+

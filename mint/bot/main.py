@@ -233,6 +233,8 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     from bot.services.lead_msg_alert import reply_router as lead_reply_router
     dp.include_router(inbox_router)  # ПЕРВЫМ: группа-инбокс (тема на лида) — её сообщения никуда дальше
     dp.include_router(lead_reply_router)  # ответ ШЕФА реплаем на алерт → лиду
+    from bot.editor.handlers import router as editor_router
+    dp.include_router(editor_router)
     dp.include_router(warmup.router)  # разминка до регистрации (wu:*) — ДО registration
     dp.include_router(registration.router)
     dp.include_router(channel_join.router)  # канал: автоприём заявок + привет лиду
@@ -240,6 +242,8 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     dp.include_router(warmup.fallback_router)  # ПОСЛЕДНИМ: свободный текст лида в разминке
     await init_db()
     await antispam.load()
+    from bot.editor import store as editor_store
+    await editor_store.init()
     # Глобальная кнопка меню — стандартная (ШЕФ 22.11): «Платформа» в обход нашей реги не светится
     # до регистрации. Зарегистрированным её ставит registration.set_platform_menu (на их языке).
     try:
@@ -247,6 +251,8 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     except Exception as exc:  # noqa: BLE001
         logger.warning("default menu button set failed: %s", exc)
     background_before = set(asyncio.all_tasks())
+    from bot.editor.service import scheduler as editor_scheduler
+    asyncio.create_task(editor_scheduler(bot))
     asyncio.create_task(_daily_stats_loop(bot))  # daily summary, no startup spam
     asyncio.create_task(result_push.scheduler_loop(bot))  # сквозной result-пуш 2×/день
     asyncio.create_task(warm_push.scheduler_loop(bot))    # прогрев по подучасткам воронки
