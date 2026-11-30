@@ -40,11 +40,12 @@ def init_feature_schemas(conn: sqlite3.Connection | None = None) -> None:
         from features.news_autostop import store as news_store
         from features.quiet_mode import store as quiet_store
         from features.risk_profile import store as rp_store
+        from features.support_pool import store as pool_store
         from features.track_record import store as track_store
         from features.trust_wallet import store as trust_store
 
         for store in (quiet_store, rp_store, shadow_store, shadow_resolver, news_store,
-                      track_store, league_store, trust_store):
+                      track_store, league_store, trust_store, pool_store):
             store.init_schema(conn)
         log.info("features: schemas initialised")
     finally:
@@ -626,6 +627,97 @@ def recompute_trust(conn: sqlite3.Connection | None = None, now: datetime | None
     finally:
         if own:
             conn.close()
+
+
+# ---------------------------------------------------------------- #5 support pool
+def _window_drawdown(chain, now: datetime, days: int = 30) -> tuple[float, float]:
+    """Просадка по эквити за последние `days` дней: (доля, убыток в $). Нет сделок → (0, 0)."""
+    cutoff = now.timestamp() - days * 86400
+    pnls, sizes = [], []
+    for e in chain:
+        try:
+            ts = datetime.fromisoformat(e.trade.closed_at).timestamp()
+        except (ValueError, TypeError):
+            continue
+        if ts >= cutoff:
+            pnls.append(e.trade.pnl_usd)
+            sizes.append(e.trade.size_usd)
+    if not pnls:
+        return 0.0, 0.0
+    cap_base = _cap_base(sizes, sum(pnls), pnls)
+    cum = 0.0
+    peak = cap_base
+    max_dd_usd = 0.0
+    max_dd_pct = 0.0
+    for p in pnls:
+        cum += p
+        eq = cap_base + cum
+        peak = max(peak, eq)
+        dd = peak - eq
+        if dd > max_dd_usd:
+            max_dd_usd = dd
+        if peak > 0:
+            max_dd_pct = max(max_dd_pct, dd / peak)
+    return round(max_dd_pct, 6), round(max_dd_usd, 2)
+
+
+def pool_conduct(conn: sqlite3.Connection, user_id: int) -> dict:
+    """Соблюдение правил риска для права на бонус #5 — из реальных настроек (#6/#7).
+
+    guard_respected: нет записанных обходов риск-гарда (логов обхода нет → считаем да).
+    within_profile_risk: фактический макс. риск на сделку ≤ потолок профиля (#6).
+    news_stop_enabled: авто-стоп на новостях (#7) включён у пользователя.
+    """
+    from features.risk_profile import service as rp
+    from features.track_record import service as tr
+    from features.track_record import store as track_store
+
+    profile = rp.current_profile(conn, user_id)
+    ceil = profile.limits.max_risk_per_trade
+    chain = track_store.load_chain(conn, tr.chain_id_for(user_id, "mainnet"))
+    pnls = [e.trade.pnl_usd for e in chain]
+    sizes = [e.trade.size_usd for e in chain]
+    realized = 0.0
+    if pnls:
+        cap_base = _cap_base(sizes, sum(pnls), pnls)
+        losses = [abs(p) for p in pnls if p <= 0]
+        realized = (max(losses) / cap_base) if (losses and cap_base > 0) else 0.0
+    row = conn.execute("SELECT enabled FROM news_stop_prefs WHERE user_id = ?", (user_id,)).fetchone()
+    news_on = True if row is None else bool(row[0])   # по умолчанию авто-стоп включён (DDL default 1)
+    return {
+        "guard_respected": True,
+        "within_profile_risk": realized <= ceil,
+        "news_stop_enabled": news_on,
+    }
+
+
+def pool_claim_inputs(conn: sqlite3.Connection, user_id: int, now: datetime | None = None) -> dict:
+    """Готовит вход для заявки #5 из реальных данных: просадка за 30 дней + conduct."""
+    from features.track_record import service as tr
+    from features.track_record import store as track_store
+
+    now = now or datetime.now(timezone.utc)
+    chain = track_store.load_chain(conn, tr.chain_id_for(user_id, "mainnet"))
+    dd_pct, loss_usd = _window_drawdown(chain, now)
+    return {"drawdown_pct": dd_pct, "loss_usd": loss_usd, "conduct": pool_conduct(conn, user_id)}
+
+
+def record_pool_contribution(conn: sqlite3.Connection, user_id: int, spent_mints) -> dict | None:
+    """Взнос в фонд #5: доля (10%) потраченных пользователем Orbis. Fail-safe → None.
+
+    Вызывать при трате циклов (Orbis). Боевой хук на списание Orbis — за базой.
+    """
+    try:
+        from features.support_pool import store as pool_store
+        from features.support_pool.pool import contribution_from_spend
+
+        amount = contribution_from_spend(spent_mints)
+        if amount <= 0:
+            return None
+        return pool_store.record_contribution(conn, user_id, amount, "cycle")
+    except Exception:  # noqa: BLE001
+        log.exception("record_pool_contribution failed")
+        return None
 
 
 # ---------------------------------------------------------------- #9 demo shadow
