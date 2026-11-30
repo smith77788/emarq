@@ -17,7 +17,7 @@ from bot.db.database import init_db
 from bot.league import store as lg, service
 from bot.floor import store as hall_store
 from bot.inline_menu import store as istore, menu, quotes
-from bot.autopilot import core, handlers, retention, channel
+from bot.autopilot import core, handlers, retention, channel, challenge
 
 PAIRS = [{"id": 7, "symbol": "EURUSD", "type": "currency", "scheduled_until": 0, "payout": 92,
           "min_timeframe": 5, "max_timeframe": 3600}]
@@ -53,7 +53,7 @@ class Stage23(unittest.IsolatedAsyncioTestCase):
         settings.webapp_base = "https://mint.example"
         settings.bot_public_url = "https://t.me/mint_test_bot"
         await init_db(); await lg.init(); await hall_store.init(); await istore.init()
-        core.reset(); await core.init(); await retention.init(); await channel.init()
+        core.reset(); await core.init(); await retention.init(); await channel.init(); await challenge.init()
         channel._failed.clear()
         self.bot = bot(); core.S.bot = self.bot
         menu._pairs_cache = (0.0, []); quotes._cache.clear()

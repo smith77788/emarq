@@ -243,6 +243,10 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     dp.include_router(autopilot_router)  # /autopilot — пульт владельца (только админы)
     from bot.autopilot.retention import router as retention_router
     dp.include_router(retention_router)  # 🔕 rt:off и /notify — отписка/возврат личных поводов
+    from bot.autopilot.challenge import router as challenge_router
+    dp.include_router(challenge_router)  # /challenge — личная цель недели
+    from bot.autopilot.chats import router as chats_router
+    dp.include_router(chats_router)  # /mint_quiet, /mint_loud — админ чата про итоги недели
     from bot.floor.handlers import router as hall_router
     dp.include_router(hall_router)  # Живой зал: живое inline-сообщение, чат торгует командой
     from bot.league.handlers import router as league_router
@@ -267,6 +271,9 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     from bot.autopilot import channel as autopilot_channel, retention as autopilot_retention
     await autopilot_retention.init()
     await autopilot_channel.init()
+    from bot.autopilot import challenge as autopilot_challenge, chats as autopilot_chats
+    await autopilot_challenge.init()
+    await autopilot_chats.init()
     from bot import admin_access
     await admin_access.init()
     from bot.admin_console import commands as admin_commands
@@ -293,6 +300,8 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     autopilot.register("round", lambda: league_scheduler(bot), period=5)  # итоги прогнозов + недельные призы
     autopilot.register("retention", lambda: autopilot_retention.loop(bot), period=600)  # личные поводы вернуться
     autopilot.register("channel", lambda: autopilot_channel.loop(bot), period=60)       # канал: дайджест/вечер/итоги
+    autopilot.register("challenge", lambda: autopilot_challenge.loop(bot), period=300)  # личные цели недели + награды
+    autopilot.register("chats", lambda: autopilot_chats.loop(bot), period=120)          # итоги недели в чат-лигах
     asyncio.create_task(autopilot.run(bot), name="autopilot")
     asyncio.create_task(_daily_stats_loop(bot))  # daily summary, no startup spam
     asyncio.create_task(result_push.scheduler_loop(bot))  # сквозной result-пуш 2×/день

@@ -36,3 +36,18 @@ Kyiv schedule, each post at most once (`channel_post` claim) and only within 3 h
 in your chat» button), Monday 10:30 last week's results (World Round top 3 with prizes, hall top 3; skipped when
 nobody played). A failed post releases its claim, retries in 10 min and alerts the admins. Panel button
 «📣 Проверить канал» posts a digest now. Tests: `tests/test_retention_channel.py`.
+
+## Stage 4: personal goal of the week (`challenge.py`, switch `challenge`)
+
+Each active player gets one goal a week built from their own last week, one step above it: mostly Live Hall →
+hall votes (+20 %, at least +5); 10+ World Round calls → correct calls (+2); some calls → resolved calls (+3);
+nothing → 5 calls. Progress is read live from `league_pred` / `hall_vote`. A reached goal pays 20–30 Mints once
+(`challenge.paid_at` and `leads.tokens` in one transaction, like World Round prizes). `/challenge` shows the goal and
+progress. Retention adds two reasons: the new goal (Mon–Tue, nothing done yet) and "almost there" (Thu+, 60 %+).
+
+## Stage 5: chat leagues (`chats.py`, switch `chats`)
+
+Monday 11:00–14:00 Kyiv, each chat league with players last week gets its week: top 3, its place among chat leagues,
+buttons to play and to start a Live Hall in that chat. Once a week per chat (`chat_autopost`), never an empty post.
+A group admin turns it off with `/mint_quiet` and back with `/mint_loud`; a chat that removed the bot is switched off.
+Tests: `tests/test_challenge_chats.py`.

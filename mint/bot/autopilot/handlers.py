@@ -14,7 +14,8 @@ from bot.autopilot import core
 router = Router(name="mint_autopilot")
 
 LABELS = {"hall": "🏟 Живой зал", "ai_cards": "🤖 Прогнозы ИИ", "round": "🌍 Мировой раунд", "charts": "📈 Графики",
-          "retention": "🔔 Удержание игроков", "channel": "📣 Канал на автопилоте"}
+          "retention": "🔔 Удержание игроков", "channel": "📣 Канал на автопилоте",
+          "challenge": "🎯 Цели недели", "chats": "💬 Итоги в чатах"}
 CAP_STEP = 50
 
 

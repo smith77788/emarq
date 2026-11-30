@@ -33,7 +33,7 @@ DAY_S = 86400
 WEEK_MAX = 3
 PER_PASS = 200                        # messages per pass at most (gentle on Telegram)
 COOLDOWN = {"near_top": 2 * DAY_S, "streak": DAY_S, "hall_live": 2 * DAY_S, "week_end": 6 * DAY_S,
-            "fav_move": 2 * DAY_S, "rematch": 3 * DAY_S}
+            "fav_move": 2 * DAY_S, "rematch": 3 * DAY_S, "goal_new": 6 * DAY_S, "goal_close": 2 * DAY_S}
 FAV_MOVE = Decimal("0.5")             # % over the last hour
 PUSH_GAP_S = 4 * 3600                 # no reason while any other push reached the player in the last 4 h
 
@@ -50,6 +50,8 @@ TEXT = {
     "week_end": "⏳ Неделя закрывается через {hours} ч. Ты #{rank} в Мировом раунде, призы топ-3: {prizes} Минтов.",
     "fav_move": "📈 {symbol} из избранного: <b>{change}%</b> за час. Посмотри график и спроси MINT AI.",
     "rematch": "🤖 Вчера ты оказался точнее MINT AI. Реванш? Новый прогноз ИИ уже готов.",
+    "goal_new": "🎯 Твоя цель на эту неделю: {goal} {what}. Собрана из твоей прошлой недели. Награда {reward} Минтов.",
+    "goal_close": "🎯 До цели недели осталось {left}: {done}/{goal} {what}. Награда {reward} Минтов, неделя ещё идёт.",
     "btn_play": "🌍 Сыграть раунд", "btn_hall": "🏟 Открыть зал", "btn_chart": "📈 График", "btn_ai": "🤖 Прогноз ИИ",
     "btn_off": "🔕 Не присылать такое", "off": "Больше не пришлю. Вернуть можно командой /notify",
     "on": "Снова буду звать, когда в игре будет повод 🔔",
@@ -137,6 +139,19 @@ async def reasons(tg_id: int, now: float, board: list[dict] | None = None) -> li
         board = await lg.board(week, limit=100000)
     rank = next((i for i, r in enumerate(board, 1) if r["tg_id"] == tg_id), None)
     wd = datetime.fromtimestamp(now, core.KYIV)
+
+    # the personal goal of the week (stage 4)
+    if core.enabled("challenge"):
+        from bot.autopilot import challenge
+        ch = await challenge.ensure(tg_id, now)
+        if not ch["paid_at"]:
+            done, wd_now = await challenge.progress(ch, now), challenge.weekday(now)
+            fmt = dict(goal=ch["goal"], what=challenge.WHAT[ch["kind"]], reward=ch["reward"], done=done,
+                       left=ch["goal"] - done)
+            if wd_now >= 3 and 0 < ch["goal"] - done and done * 10 >= ch["goal"] * 6:      # Thu+, 60 %+ done
+                out.append(("goal_close", TEXT["goal_close"].format(**fmt), _kb(challenge.keyboard(ch["kind"]).inline_keyboard[0])))
+            elif wd_now <= 1 and done == 0:
+                out.append(("goal_new", TEXT["goal_new"].format(**fmt), _kb(challenge.keyboard(ch["kind"]).inline_keyboard[0])))
 
     # the week is closing and the player is in the prize zone or close to it
     if rank and rank <= 10 and wd.weekday() == 6 and wd.hour >= 12:
