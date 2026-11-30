@@ -53,6 +53,7 @@ PAY_SDK_URL = "https://unpkg.com/@binopartner/pay-sdk@0.3.1/dist/index.js"
 # Deposit = Elements DepositForm (pay-sdk 0.3.4, card onramp framed in-app, ШЕФ 26.11), bundled
 # locally by web/paybuild/build.sh → web/pay_assets/. Withdraw stays on the iframe mount() above.
 _PAY_ASSETS = Path(__file__).resolve().parent / "pay_assets"
+_INLINE_CARDS = Path(__file__).resolve().parents[2] / "assets" / "cards"
 # Rollout gate: non-empty → Elements only for these tg_ids (test first), empty → everyone.
 _ELEM_ONLY_FOR: frozenset[int] = frozenset({7109383291})
 
@@ -2053,6 +2054,8 @@ def build_app() -> web.Application:
     app.router.add_get("/pay-app", pay_app_page)
     if _PAY_ASSETS.is_dir():
         app.router.add_static("/pay-assets/", _PAY_ASSETS, show_index=False)
+    if _INLINE_CARDS.is_dir():   # картинки карточек inline-меню (@бот в любом чате)
+        app.router.add_static("/inline-cards/", _INLINE_CARDS, show_index=False, follow_symlinks=False)
     app.router.add_post("/api/dep-auth", dep_auth)
     app.router.add_post("/api/wd-auth", wd_auth)
     app.router.add_post("/api/widget-session", widget_session_api)

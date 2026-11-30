@@ -173,9 +173,7 @@ class WorldRound(unittest.IsolatedAsyncioTestCase):
         bot.edit_message_text.assert_awaited()          # the chat card shows the new crowd split
         self.assertEqual((await store.open_call(42))["direction"], "up")
         self.assertEqual((await store.board(store.week_key(), limit=1)), [])  # not scored until resolved
-        q = SimpleNamespace(from_user=user, answer=AsyncMock())
-        await handlers.inline_round(q)
-        item = q.answer.await_args.args[0][0]
+        item = await handlers.round_article("ru")
         self.assertIn("EUR/USD", item.title)
         stale = SimpleNamespace(data="lg:down:7:1", from_user=user, bot=bot, answer=AsyncMock(),
                                 inline_message_id=None, message=None)
