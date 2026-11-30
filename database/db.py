@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from decimal import ROUND_HALF_EVEN, Decimal
 import logging
 import os
 import time
@@ -167,6 +168,23 @@ CREATE TABLE IF NOT EXISTS audit_log (
 );
 CREATE INDEX IF NOT EXISTS ix_audit_user ON audit_log(user_id, id);
 
+-- Append-only journal of every DEMO balance change (trade settlement, top-up, reset).
+-- Invariant (services/invariants.py): balance_after[i] = balance_after[i-1] + applied, and the
+-- last balance_after equals users.demo_balance. `requested` != `applied` only when the 0-floor
+-- clamped a loss, so every difference is explained in the row itself.
+CREATE TABLE IF NOT EXISTS demo_ledger (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id       INTEGER NOT NULL,
+    requested     TEXT NOT NULL,                    -- exact Decimal strings, quantized to MONEY_QUANT
+    applied       TEXT NOT NULL,
+    balance_after TEXT NOT NULL,
+    reason        TEXT NOT NULL,                    -- trade | reset | topup
+    ref           TEXT,                             -- trade:<id> (unique: settle once)
+    created_at    INTEGER NOT NULL                  -- epoch seconds
+);
+CREATE INDEX IF NOT EXISTS ix_demo_ledger_user ON demo_ledger(user_id, id);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_demo_ledger_ref ON demo_ledger(ref) WHERE ref IS NOT NULL;
+
 CREATE TABLE IF NOT EXISTS mint_ledger (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id    INTEGER NOT NULL,
@@ -292,6 +310,22 @@ MIGRATIONS: list[tuple[int, str, list[str]]] = [
     ]),
     (2, "lookup of real orders by client id (orderLinkId)", [
         "CREATE INDEX IF NOT EXISTS ix_trades_link ON trades(order_link_id)",
+    ]),
+    (3, "demo balance journal (financial invariants)", [
+        "CREATE TABLE IF NOT EXISTS demo_ledger (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, "
+        "requested TEXT NOT NULL, applied TEXT NOT NULL, balance_after TEXT NOT NULL, reason TEXT NOT NULL, "
+        "ref TEXT, created_at INTEGER NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS ix_demo_ledger_user ON demo_ledger(user_id, id)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS ux_demo_ledger_ref ON demo_ledger(ref) WHERE ref IS NOT NULL",
+    ]),
+    (4, "persistent trigger tickets and copy execution receipts", [
+        "CREATE TABLE IF NOT EXISTS order_tickets (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, "
+        "mode TEXT NOT NULL, pair TEXT NOT NULL, side TEXT NOT NULL, kind TEXT NOT NULL, trigger_price TEXT NOT NULL, "
+        "payload TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', trade_id INTEGER, error TEXT, "
+        "created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS ix_tickets_user ON order_tickets(user_id, status)",
+        "CREATE TABLE IF NOT EXISTS copy_receipts (follower_id INTEGER NOT NULL, leader_trade_id INTEGER NOT NULL, "
+        "trade_id INTEGER NOT NULL, PRIMARY KEY (follower_id, leader_trade_id))",
     ]),
     # NB: a UNIQUE index on open real trades per pair was considered and rejected: it would make
     # the INSERT fail AFTER the exchange already filled the order, turning a duplicate into an
@@ -502,13 +536,68 @@ async def set_real_balance(user_id: int, mode: str, balance: float) -> None:
     await _merge_json("real_balance", user_id, {mode: round(float(balance), 4)})
 
 
-async def adjust_demo_balance(user_id: int, delta: float) -> float:
+_USD_Q = Decimal(config.MONEY_QUANT)
+
+
+def _q(x) -> Decimal:
+    """Exact USD amount (via str, so a float keeps the value it prints as), quantized."""
+    d = x if isinstance(x, Decimal) else Decimal(str(x))
+    if not d.is_finite():
+        raise ValueError(f"non-finite amount: {x!r}")
+    return d.quantize(_USD_Q, rounding=ROUND_HALF_EVEN)
+
+
+async def _journal_demo(user_id: int, compute, reason: str, ref: str | None) -> Decimal | None:
+    """Atomically change users.demo_balance and append the matching demo_ledger row.
+
+    `compute(old: Decimal) -> (requested: Decimal, new_balance: Decimal)`. Exact Decimal math;
+    the journal stores exact strings. Returns the new balance, or None if `ref` was already
+    settled (idempotent).
+    """
     async with _lock:
-        await conn().execute("UPDATE users SET demo_balance = MAX(0, demo_balance + ?) WHERE id = ?",
-                             (delta, user_id))
-        await conn().commit()
-    row = await fetchone("SELECT demo_balance FROM users WHERE id = ?", (user_id,))
-    return float(row["demo_balance"]) if row else 0.0
+        c = conn()
+        async with c.execute("SELECT demo_balance FROM users WHERE id = ?", (user_id,)) as cur:
+            row = await cur.fetchone()
+        if not row:
+            return Decimal(0)
+        old = _q(row["demo_balance"])
+        requested, new = compute(old)
+        requested, new = _q(requested), _q(new)
+        try:
+            await c.execute(
+                "INSERT INTO demo_ledger (user_id, requested, applied, balance_after, reason, ref, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (user_id, str(requested), str(new - old), str(new), reason, ref, int(time.time())))
+        except aiosqlite.IntegrityError:
+            await c.rollback()
+            return None  # this ref (e.g. trade:<id>) is already settled
+        await c.execute("UPDATE users SET demo_balance = ? WHERE id = ?", (str(new), user_id))
+        await c.commit()
+        return new
+
+
+async def adjust_demo_balance(user_id: int, delta: Decimal, reason: str = "trade",
+                              ref: str | None = None) -> Decimal:
+    """Add `delta` to the DEMO balance (floored at 0) and journal it. Idempotent per `ref`."""
+    d = _q(delta)
+    new = await _journal_demo(user_id, lambda old: (d, max(Decimal(0), old + d)), reason, ref)
+    if new is None:
+        row = await fetchone("SELECT demo_balance FROM users WHERE id = ?", (user_id,))
+        return _q(row["demo_balance"]) if row else Decimal(0)
+    return new
+
+
+async def set_demo_balance(user_id: int, value: Decimal, reason: str = "reset") -> Decimal:
+    """Set the DEMO balance to `value` through the journal (reset / system top-up)."""
+    v = _q(value)
+    if v < 0:
+        raise ValueError("demo balance cannot be negative")
+    new = await _journal_demo(user_id, lambda old: (v - old, v), reason, None)
+    return new if new is not None else v
+
+
+async def demo_ledger(user_id: int) -> list[dict]:
+    return await fetchall("SELECT * FROM demo_ledger WHERE user_id = ? ORDER BY id", (user_id,))
 
 
 async def count_users() -> int:
@@ -642,6 +731,41 @@ async def api_key_status(user_id: int) -> dict:
     return out
 
 
+async def get_api_key_info(user_id: int, mode: str) -> dict | None:
+    row = await fetchone("SELECT info FROM api_keys WHERE user_id = ? AND mode = ?", (user_id, mode))
+    if not row:
+        return None
+    try:
+        info = json.loads(row["info"] or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return info if isinstance(info, dict) else {}
+
+
+async def update_api_key_info(user_id: int, mode: str, patch: dict) -> None:
+    """Merge ``patch`` into the key's info JSON (None values remove the field)."""
+    async with _lock:
+        async with conn().execute("SELECT info FROM api_keys WHERE user_id = ? AND mode = ?",
+                                  (user_id, mode)) as cur:
+            row = await cur.fetchone()
+        if row is None:
+            return
+        try:
+            info = json.loads(row[0] or "{}")
+        except (TypeError, ValueError):
+            info = {}
+        if not isinstance(info, dict):
+            info = {}
+        for k, v in patch.items():
+            if v is None:
+                info.pop(k, None)
+            else:
+                info[k] = v
+        await conn().execute("UPDATE api_keys SET info = ? WHERE user_id = ? AND mode = ?",
+                             (json.dumps(info), user_id, mode))
+        await conn().commit()
+
+
 async def delete_api_keys(user_id: int, mode: str) -> None:
     await execute("DELETE FROM api_keys WHERE user_id = ? AND mode = ?", (user_id, mode))
 
@@ -699,11 +823,19 @@ async def pending_trades(older_than: float = 0.0) -> list[dict]:
 
 
 async def update_trade(trade_id: int, **fields: Any) -> None:
-    allowed = {"sl", "be_moved", "pyramided"}
+    allowed = {"sl", "tp", "expires_at", "be_moved", "pyramided", "risk_usd"}
     if set(fields) - allowed:
         raise ValueError("bad trade fields")
     cols = ", ".join(f"{k} = ?" for k in fields)
     await execute(f"UPDATE trades SET {cols} WHERE id = ?", (*fields.values(), trade_id))  # guard: allow (whitelisted identifiers)
+
+
+async def transition_ticket(order_id: int, user_id: int, expected: str, new_status: str) -> bool:
+    async with _lock:
+        cur = await conn().execute("UPDATE order_tickets SET status = ? WHERE id = ? AND user_id = ? AND status = ?",
+                                   (new_status, order_id, user_id, expected))
+        await conn().commit()
+        return cur.rowcount == 1
 
 
 async def child_trades(parent_id: int) -> list[dict]:
@@ -827,7 +959,7 @@ async def leaderboard(since: float, search: str = "", limit: int = 20) -> list[d
     if search:
         sql += " AND (LOWER(COALESCE(u.nickname, u.username, u.first_name, '')) LIKE ?)"
         params.append(f"%{search.lower()}%")
-    sql += " GROUP BY u.id ORDER BY pnl DESC, trades DESC LIMIT ?"
+    sql += " GROUP BY u.id ORDER BY (COUNT(t.id) > 0) DESC, pnl DESC, trades DESC LIMIT ?"
     params.append(limit)
     rows = await fetchall(sql, params)
     for r in rows:
@@ -934,3 +1066,4 @@ async def find_key_owner(mode: str, uid: str) -> int | None:
     row = await fetchone("SELECT user_id FROM api_keys WHERE mode = ? AND CAST(json_extract(info, '$.uid') AS TEXT) = ? LIMIT 1",
                          (mode, str(uid)))
     return int(row["user_id"]) if row else None
+

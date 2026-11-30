@@ -30,7 +30,7 @@ class FakePublic:
         return [[i * 3600_000, 1, 2, 0.5, 1.5, 10] for i in range(limit)]
 
     async def load_markets(self, reload=False):
-        return self._markets or {s: {"active": True, "linear": True} for s in GOOD}
+        return self._markets or {s: {"active": True, "linear": True, "swap": True, "settle": "USDT", "info": {"status": "Trading"}} for s in GOOD}
 
     async def close(self):
         pass
@@ -109,7 +109,7 @@ async def test_validate_pairs_names_missing_symbols(monkeypatch):
         alerts.append(msg)
 
     monkeypatch.setattr(md, "on_market_alert", alert)
-    markets = {s: {"active": True, "linear": True} for s in GOOD}
+    markets = {s: {"active": True, "linear": True, "swap": True, "settle": "USDT", "info": {"status": "Trading"}} for s in GOOD}
     gone = config.PAIRS[5]
     markets.pop(md.to_swap(gone))
     markets[md.to_swap(config.PAIRS[6])] = {"active": False, "linear": True}
@@ -153,3 +153,4 @@ async def test_check_tpsl(side, price, tp, sl, ok):
     else:
         with pytest.raises(md.ExchangeError):
             md.check_tpsl(side, price, tp, sl)
+
