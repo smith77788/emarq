@@ -222,7 +222,7 @@ WELCOME = (
 )
 
 FAQ: list[tuple[str, str]] = [
-    ("🟠 Что такое Orbis?",
+    ("🔹 Что такое Orbis?",
      "Orbis — внутренняя единица BLACKBOX. <b>1 Orbis = 1 цикл автотрейда</b> (скан рынка + одна сделка "
      "с TP/SL). Нет сетапа — Orbis возвращается. Копирование одной сделки трейдера тоже стоит 1 Orbis.\n\n"
      f"Где взять: регистрация — {config.MINTS_ON_REGISTER}, Колесо Фортуны — раз в сутки, "
@@ -582,7 +582,7 @@ async def cb_mints(cb: CallbackQuery) -> None:
         "• 1 Orbis — один цикл автотрейда\n"
         "• 1 Orbis — одна скопированная сделка\n"
         "• нет сетапа — Orbis возвращается\n"
-        f"🔴 {config.NO_UNITS_TEXT}\n\n"
+        f"⏸ {config.NO_UNITS_TEXT}\n\n"
         f"{pe('coin')} <b>Как пополнить</b>\n"
         f"{pe('gift')} Регистрация — {config.units(config.MINTS_ON_REGISTER)} новичку\n"
         f"{pe('wheel')} Колесо Фортуны — бонус раз в 24 часа\n"
