@@ -398,26 +398,27 @@ async def cb_webapp_off(cb: CallbackQuery) -> None:
 # ------------------------------------------------------------------ account
 async def account_text(user: dict, refresh: bool = False) -> str:
     demo = float(user["demo_balance"])
+    acct_icon = "demo" if user["mode"] == config.MODE_DEMO else "live"
     lines = [
-        "🕹️ <b>Мой аккаунт</b>\n",
-        f"👤 Логин: {e('@' + user['username']) if user.get('username') else e(user.get('first_name') or '—')}",
-        f"🔒 UID: <code>{user['id']}</code>",
-        f"🎮 Активный счёт: <b>{mode_label(user)}</b>\n",
-        f"💵 Демо баланс: <b>{money(demo)}</b>",
+        f"{pe('account')} <b>Мой аккаунт</b>\n",
+        f"{pe('user')} Логин: {e('@' + user['username']) if user.get('username') else e(user.get('first_name') or '—')}",
+        f"{pe('id')} UID: <code>{user['id']}</code>",
+        f"{pe(acct_icon)} Активный счёт: <b>{mode_label(user)}</b>\n",
+        f"{pe('balance')} Демо баланс: <b>{money(demo)}</b>",
     ]
     keys = await db.api_key_status(user["id"])
     for mode in (config.MODE_TESTNET, config.MODE_MAINNET):
         if mode in keys:
             bal = await at.get_balance(user, mode, refresh=refresh)
-            lines.append(f"🏦 Bybit {config.MODE_LABELS[mode]}: <b>{bal:,.2f} USDT</b>")
+            lines.append(f"{pe('bank')} Bybit {config.MODE_LABELS[mode]}: <b>{bal:,.2f} USDT</b>")
         else:
-            lines.append(f"🏦 Bybit {config.MODE_LABELS[mode]}: не подключён")
+            lines.append(f"{pe('bank')} Bybit {config.MODE_LABELS[mode]}: не подключён")
     stats = await db.user_stats(user["id"])
     lines += [
-        f"\n{config.UNIT_EMOJI} Доступно: <b>{config.units(user['mints'])}</b>",
-        f"📈 Сделок: {stats['trades']} · винрейт {stats['winrate']}% · PnL {money(stats['pnl'], True)}",
-        f"🎯 Стратегия: {config.get_level(user['level']).title} · ⏳ экспирация {user['expiration']}",
-        f"👥 Приглашено друзей: {await db.count_referrals(user['id'])}",
+        f"\n{pe('coin')} Доступно: <b>{config.units(user['mints'])}</b>",
+        f"{pe('stats')} Сделок: {stats['trades']} · винрейт {stats['winrate']}% · PnL {money(stats['pnl'], True)}",
+        f"{pe('strategy')} Стратегия: {config.get_level(user['level']).title} · {pe('exp')} экспирация {user['expiration']}",
+        f"{pe('friends')} Приглашено друзей: {await db.count_referrals(user['id'])}",
     ]
     return "\n".join(lines)
 
@@ -444,11 +445,11 @@ async def cb_modes(cb: CallbackQuery) -> None:
     user = await ensure_user(cb)
     keys = await db.api_key_status(user["id"])
     await cb.answer()
-    await safe_edit(cb, "🎮 <b>Выбор счёта</b>\n\n"
+    await safe_edit(cb, f"{pe('mode')} <b>Выбор счёта</b>\n\n"
                         "• <b>DEMO</b> — виртуальные $10,000 на реальных котировках\n"
                         "• <b>TESTNET</b> — тестовый счёт Bybit по API-ключу\n"
                         "• <b>MAINNET</b> — твой реальный счёт Bybit (ключ без права вывода)\n\n"
-                        "🔒 — сначала подключи API-ключ в Mini App.",
+                        f"{pe('lock')} — сначала подключи API-ключ в Mini App.",
                     kb.modes_kb(user["mode"], keys))
 
 
@@ -481,19 +482,19 @@ async def cb_settings(cb: CallbackQuery) -> None:
     unlocked = await at.unlocked_levels(user)
     lv = config.get_level(user["level"])
     await cb.answer()
-    await safe_edit(cb, "⚙️ <b>Настройки автотрейдинга</b>\n\n"
-                        f"🎯 Стратегия: <b>{lv.title}</b>\n"
-                        f"⏳ Экспирация: <b>{user['expiration']}</b>\n"
-                        f"🌍 Язык: <b>{'🇷🇺 Русский' if user['lang'] == 'ru' else '🇬🇧 English'}</b>\n\n"
-                        f"🏆 Счёт {mode_label(user)} — разблокировано {unlocked}/{len(config.LEVELS)} стратегий.\n"
-                        "Выбери раздел ниже 👇", kb.settings_kb())
+    await safe_edit(cb, f"{pe('settings')} <b>Настройки автотрейдинга</b>\n\n"
+                        f"{pe('strategy')} Стратегия: <b>{lv.title}</b>\n"
+                        f"{pe('exp')} Экспирация: <b>{user['expiration']}</b>\n"
+                        f"{pe('lang')} Язык: <b>{'🇷🇺 Русский' if user['lang'] == 'ru' else '🇬🇧 English'}</b>\n\n"
+                        f"{pe('trophy')} Счёт {mode_label(user)} — разблокировано {unlocked}/{len(config.LEVELS)} стратегий.\n"
+                        "Выбери раздел ниже", kb.settings_kb())
 
 
 @router.callback_query(F.data == "settings:exp")
 async def cb_exp(cb: CallbackQuery) -> None:
     user = await ensure_user(cb)
     await cb.answer()
-    await safe_edit(cb, "⏳ <b>Экспирация цикла</b>\n\nСколько максимум держать позицию. Если за это время не "
+    await safe_edit(cb, f"{pe('exp')} <b>Экспирация цикла</b>\n\nСколько максимум держать позицию. Если за это время не "
                         "сработал TP или SL — позиция закрывается по рынку.", kb.expiration_kb(user["expiration"]))
 
 
@@ -503,14 +504,14 @@ async def cb_set_exp(cb: CallbackQuery) -> None:
     if value in config.EXPIRATIONS:
         await db.update_user(cb.from_user.id, expiration=value)
         await cb.answer(f"Экспирация: {value}")
-    await safe_edit(cb, "⏳ <b>Экспирация цикла</b>\n\nСохранено.", kb.expiration_kb(value))
+    await safe_edit(cb, f"{pe('exp')} <b>Экспирация цикла</b>\n\nСохранено.", kb.expiration_kb(value))
 
 
 @router.callback_query(F.data == "settings:lang")
 async def cb_lang(cb: CallbackQuery) -> None:
     user = await ensure_user(cb)
     await cb.answer()
-    await safe_edit(cb, "🌍 <b>Язык интерфейса</b>\n\nПрименяется в Mini App. Сообщения бота — на русском.",
+    await safe_edit(cb, f"{pe('lang')} <b>Язык интерфейса</b>\n\nПрименяется в Mini App. Сообщения бота — на русском.",
                     kb.lang_kb(user["lang"]))
 
 
@@ -520,18 +521,18 @@ async def cb_set_lang(cb: CallbackQuery) -> None:
     if lang in ("ru", "en"):
         await db.update_user(cb.from_user.id, lang=lang)
     await cb.answer("Сохранено")
-    await safe_edit(cb, "🌍 <b>Язык интерфейса</b>\n\nСохранено.", kb.lang_kb(lang))
+    await safe_edit(cb, f"{pe('lang')} <b>Язык интерфейса</b>\n\nСохранено.", kb.lang_kb(lang))
 
 
 # ------------------------------------------------------------------- levels
 async def levels_text(user: dict) -> str:
     unlocked = await at.unlocked_levels(user)
-    lines = ["🏆 <b>УРОВНИ BLACKBOX</b>", "<i>5 риск-профилей автотрейдинга</i>\n"]
+    lines = [f"{pe('trophy')} <b>УРОВНИ BLACKBOX</b>", "<i>5 риск-профилей автотрейдинга</i>\n"]
     for lv in config.LEVELS:
         state = "✅" if lv.id <= unlocked else "🔒"
         lines.append(
             f"<blockquote>{state} <b>{lv.id}. {lv.name}</b> {lv.emoji}\n"
-            f"📊 Риск {lv.risk_pct:g}% депозита · цель от +{lv.tp_pct:g}% · плечо до {lv.leverage}x\n"
+            f"{pe('stats')} Риск {lv.risk_pct:g}% депозита · цель от +{lv.tp_pct:g}% · плечо до {lv.leverage}x\n"
             f"{lv.tier_emoji} MAINNET: {lv.tier} — от ${lv.min_deposit:,.0f} · бонус +{config.units(lv.tier_bonus)}</blockquote>"
         )
     if user["mode"] == config.MODE_DEMO:
@@ -574,24 +575,24 @@ async def cb_mints(cb: CallbackQuery) -> None:
     user = await ensure_user(cb)
     await cb.answer()
     text = (
-        "🟠 <b>ORBIS — оплата циклов</b>\n\n"
+        f"{pe('coin')} <b>ORBIS — оплата циклов</b>\n\n"
         "Orbis — внутренняя единица BLACKBOX. Каждый потраченный Orbis — запись в журнале сделок.\n"
         "<b>1 Orbis = 1 цикл автотрейда</b> (скан 15 пар + одна сделка с TP/SL).\n\n"
-        "💸 <b>Куда уходят</b>\n"
+        f"{pe('withdraw')} <b>Куда уходят</b>\n"
         "• 1 Orbis — один цикл автотрейда\n"
         "• 1 Orbis — одна скопированная сделка\n"
         "• нет сетапа — Orbis возвращается\n"
         f"🔴 {config.NO_UNITS_TEXT}\n\n"
-        "🟠 <b>Как пополнить</b>\n"
-        f"🎁 Регистрация — {config.units(config.MINTS_ON_REGISTER)} новичку\n"
-        "🎰 Колесо Фортуны — бонус раз в 24 часа\n"
-        f"👥 Друг по ссылке — +{config.REFERRAL_JOIN_BONUS}, подключил реальный счёт — +{config.REFERRAL_FUNDED_BONUS}\n"
-        f"🏆 Новый уровень MAINNET — бонус от +20 до +2,500\n"
-        f"🔥 Серия — {config.STREAK_SESSIONS} прибыльные сессии подряд = +{config.units(config.STREAK_BONUS)}\n"
-        "⭐ Пакеты за Telegram Stars\n\n"
+        f"{pe('coin')} <b>Как пополнить</b>\n"
+        f"{pe('gift')} Регистрация — {config.units(config.MINTS_ON_REGISTER)} новичку\n"
+        f"{pe('wheel')} Колесо Фортуны — бонус раз в 24 часа\n"
+        f"{pe('friends')} Друг по ссылке — +{config.REFERRAL_JOIN_BONUS}, подключил реальный счёт — +{config.REFERRAL_FUNDED_BONUS}\n"
+        f"{pe('trophy')} Новый уровень MAINNET — бонус от +20 до +2,500\n"
+        f"{pe('fire')} Серия — {config.STREAK_SESSIONS} прибыльные сессии подряд = +{config.units(config.STREAK_BONUS)}\n"
+        f"{pe('star')} Пакеты за Telegram Stars\n\n"
         "— — — — — — — — —\n"
-        f"💼 Баланс: <b>{config.units(user['mints'])}</b>\n"
-        f"⚡ Запас хода: <b>{user['mints']}</b> циклов"
+        f"{pe('wallet')} Баланс: <b>{config.units(user['mints'])}</b>\n"
+        f"{pe('rocket')} Запас хода: <b>{user['mints']}</b> циклов"
     )
     await safe_edit(cb, text, kb.mints_kb())
 
@@ -599,7 +600,7 @@ async def cb_mints(cb: CallbackQuery) -> None:
 @router.callback_query(F.data == "mints:buy")
 async def cb_mints_buy(cb: CallbackQuery) -> None:
     await cb.answer()
-    await safe_edit(cb, "⭐ <b>Пакеты Orbis</b>\n\nОплата через Telegram Stars. Orbis начисляются сразу после "
+    await safe_edit(cb, f"{pe('star')} <b>Пакеты Orbis</b>\n\nОплата через Telegram Stars. Orbis начисляются сразу после "
                         "оплаты и тратятся только на циклы автотрейда. Это не инвестиция и не гарантия прибыли.", kb.packages_kb())
 
 
@@ -710,7 +711,7 @@ async def cb_invite(cb: CallbackQuery) -> None:
             cb, f"{pe('gift')} <b>Пригласить друзей</b>\n\n"
             f"• +{config.units(config.REFERRAL_JOIN_BONUS)} за каждого друга, который запустит бота\n"
             f"• +{config.units(config.REFERRAL_FUNDED_BONUS)}, когда друг подключит реальный счёт Bybit от $20\n\n"
-            f"Твоя ссылка:\n<code>{link}</code>\n\n👥 Приглашено: <b>{n}</b>",
+            f"Твоя ссылка:\n<code>{link}</code>\n\n{pe('friends')} Приглашено: <b>{n}</b>",
             kb.invite_kb(link))
 
 
@@ -718,13 +719,13 @@ async def cb_invite(cb: CallbackQuery) -> None:
 @router.message(F.text.in_(kb.reply_texts("faq")))
 @router.message(Command("faq"))
 async def msg_faq(message: Message) -> None:
-    await message.answer("❓ <b>FAQ</b>\n\nВыбери вопрос 👇", reply_markup=kb.faq_kb(FAQ))
+    await message.answer(f"{pe('faq')} <b>FAQ</b>\n\nВыбери вопрос", reply_markup=kb.faq_kb(FAQ))
 
 
 @router.callback_query(F.data == "faq")
 async def cb_faq(cb: CallbackQuery) -> None:
     await cb.answer()
-    await safe_edit(cb, "❓ <b>FAQ</b>\n\nВыбери вопрос 👇", kb.faq_kb(FAQ))
+    await safe_edit(cb, f"{pe('faq')} <b>FAQ</b>\n\nВыбери вопрос", kb.faq_kb(FAQ))
 
 
 @router.callback_query(F.data.startswith("faq:"))
@@ -744,13 +745,13 @@ async def msg_deposit(message: Message) -> None:
 
 
 def _deposit_text() -> str:
-    return ("💰 <b>Пополнение и API Bybit</b>\n\n"
+    return (f"{pe('balance')} <b>Пополнение и API Bybit</b>\n\n"
             "Деньги зачисляются <b>на твой личный счёт Bybit</b> — вывод и контроль только у тебя. "
             "У бота нет кошельков.\n\n"
             "1️⃣ Подключи API-ключ Bybit (без права Withdraw) в Mini App.\n"
             "2️⃣ Выбери сеть — бот покажет твой личный адрес депозита USDT и QR-код.\n"
             "3️⃣ После зачисления нажми «Обновить баланс».\n\n"
-            "Пополнить можно прямо здесь или на платформе 👇")
+            "Пополнить можно прямо здесь или на платформе")
 
 
 @router.callback_query(F.data == "deposit")
@@ -767,7 +768,7 @@ async def cb_deposit_addr(cb: CallbackQuery) -> None:
         await cb.answer("Сначала подключи API-ключ Bybit MAINNET в Mini App", show_alert=True)
         return
     await cb.answer()
-    await safe_edit(cb, "🏦 <b>Выбери сеть для депозита USDT</b>", kb.networks_kb())
+    await safe_edit(cb, f"{pe('bank')} <b>Выбери сеть для депозита USDT</b>", kb.networks_kb())
 
 
 @router.callback_query(F.data.startswith("deposit:net:"))
@@ -791,14 +792,14 @@ async def cb_deposit_net(cb: CallbackQuery) -> None:
     except Exception:  # noqa: BLE001 — still give the address even if the QR cannot be drawn
         log.exception("deposit QR render failed")
         qr = None
-    caption = (f"🏦 <b>Депозит {e(addr['label'])}</b> · {config.MODE_LABELS[mode]}\n\n"
+    caption = (f"{pe('bank')} <b>Депозит {e(addr['label'])}</b> · {config.MODE_LABELS[mode]}\n\n"
                f"Адрес твоего счёта Bybit:\n<code>{e(addr['address'])}</code>\n"
                + (f"Memo/Tag: <code>{e(addr['tag'])}</code>\n"
                   "❗ Без Memo/Tag депозит не будет зачислен — укажи его обязательно.\n" if addr.get("tag") else "")
                + (f"Минимальный депозит: <b>{addr['min']:g} USDT</b> — меньше не зачисляется.\n" if addr.get("min") else "")
                + "\n⚠️ Отправляй только USDT и только в выбранной сети.\n"
                  "💡 Депозит приходит в кошелёк <b>Funding</b> на Bybit. После зачисления нажми "
-                 "«💸 Зачислить на торговый счёт» — средства перейдут в Unified Trading, откуда торгует бот.")
+                 "«{p} Зачислить на торговый счёт» — средства перейдут в Unified Trading, откуда торгует бот.".format(p=pe('withdraw')))
     if cb.message:
         if qr:
             await cb.message.answer_photo(BufferedInputFile(qr, "deposit.png"), caption=caption,
@@ -828,7 +829,7 @@ async def cb_deposit_sync(cb: CallbackQuery) -> None:
     if cb.message:
         if res["status"] == "ok":
             await cb.message.answer(f"✅ Зачислено <b>{moved:.2f} USDT</b> на торговый счёт.\n"
-                                    f"💰 Баланс {config.MODE_LABELS[mode]}: <b>{balance:,.2f} USDT</b>",
+                                    f"{pe('balance')} Баланс {config.MODE_LABELS[mode]}: <b>{balance:,.2f} USDT</b>",
                                     reply_markup=kb.back_main())
         elif res["status"] == "pending":
             await cb.message.answer(f"⏳ Перевод <b>{moved:.2f} USDT</b> Funding → Unified принят Bybit и "
@@ -844,7 +845,7 @@ async def cb_deposit_sync(cb: CallbackQuery) -> None:
 @router.callback_query(F.data == "withdraw")
 async def cb_withdraw(cb: CallbackQuery) -> None:
     await cb.answer()
-    await safe_edit(cb, "💸 <b>Вывод средств</b>\n\n"
+    await safe_edit(cb, f"{pe('withdraw')} <b>Вывод средств</b>\n\n"
                         "Вывод выполняется <b>только на самой бирже Bybit</b> — у бота нет права Withdraw "
                         "и нет доступа к твоим средствам. Ни бот, ни Telegram их не касаются.\n\n"
                         "Открой Bybit → Активы → Вывести.", kb.withdraw_kb())
@@ -1159,7 +1160,7 @@ async def _on_trade_closed(trade: dict) -> None:
     if not user:
         return
     pnl = float(trade["pnl"] or 0)
-    src = "📋 Копитрейдинг" if trade["source"] == "copy" else "🖐 Ручная сделка"
+    src = f"{pe('copy')} Копитрейдинг" if trade["source"] == "copy" else f"{pe('signal')} Ручная сделка"
     text = (f"{src} · {config.MODE_LABELS[trade['mode']]}\n"
             f"{trade['pair']} {'BUY 🟢' if trade['side'] == 'buy' else 'SELL 🔴'} закрыта: "
             f"{REASON_TEXT.get(trade['close_reason'], trade['close_reason'])}\n"
