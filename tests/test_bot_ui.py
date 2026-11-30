@@ -142,3 +142,13 @@ def test_funnel_texts_are_valid_html_with_premium(step, premium):
                      api_age_s=0, real_balance=50.0, idle_s=0, running=False)
     text, _ = bf.render(step, user, f)
     assert_tg_html(text)
+
+
+def test_static_bot_texts_are_valid_telegram_html():
+    """Every static screen text must be well-formed Telegram HTML (allowed tags, all closed),
+    or the screen renders broken. Guards the welcome and FAQ the same way the funnel is guarded."""
+    from bot import handlers as h
+    assert_tg_html(h.WELCOME)
+    for q, a in h.FAQ:
+        assert_tg_html(q)
+        assert_tg_html(a)
