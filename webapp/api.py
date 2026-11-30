@@ -1203,6 +1203,58 @@ async def battle_get(battle_id: int, _user: dict = Depends(current_user)):
     return battle
 
 
+# --------------------------------------------------- #10 кошелёк доверия / копитрейд
+@app.get("/api/strategies/{strategy_id}/trust")
+async def strategy_trust(strategy_id: int, _user: dict = Depends(current_user)):
+    from features.trust_wallet import service as tw
+    conn = integration._feature_conn()
+    try:
+        return tw.api_trust(conn, strategy_id)
+    finally:
+        conn.close()
+
+
+@app.post("/api/copy/{strategy_id}")
+async def copy_start(strategy_id: int, body: dict, user: dict = Depends(current_user)):
+    from features.trust_wallet import service as tw
+    allocation = body.get("allocation_usd")
+    if not isinstance(allocation, (int, float)) or isinstance(allocation, bool) or allocation <= 0:
+        raise HTTPException(422, "allocation_usd должен быть положительным числом")
+    if int(strategy_id) == int(user["id"]):
+        raise HTTPException(422, "Нельзя копировать собственную стратегию")
+    conn = integration._feature_conn()
+    try:
+        history = integration.build_trust_history(conn, strategy_id, "mainnet")
+        if history is None:
+            raise HTTPException(404, "У стратегии нет истории сделок")
+        return tw.api_copy_start(conn, user["id"], strategy_id, allocation, history)
+    except tw.CopyNotAllowed as exc:
+        raise HTTPException(409, str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@app.delete("/api/copy/{strategy_id}")
+async def copy_stop(strategy_id: int, user: dict = Depends(current_user)):
+    from features.trust_wallet import service as tw
+    conn = integration._feature_conn()
+    try:
+        return tw.api_copy_stop(conn, user["id"], strategy_id)
+    finally:
+        conn.close()
+
+
+@app.get("/api/author/earnings")
+async def author_earnings(user: dict = Depends(current_user)):
+    from features.trust_wallet import service as tw
+    conn = integration._feature_conn()
+    try:
+        # Стратегия автора = его реальная (mainnet) цепочка трек-рекорда.
+        return tw.api_author_earnings(conn, [str(user["id"])])
+    finally:
+        conn.close()
+
+
 # ------------------------------------------------------------------- static
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
