@@ -17,23 +17,25 @@ Onboarding renders are post-processed (text zone and close-button corner dissolv
 
 | File | Scene | Size |
 |---|---|---|
-| assets/cards/level-N.jpg | levelN | 1280×640 |
-| assets/cards/in-market.jpg | in_market | 1280×640 |
-| assets/cards/profit-hero.jpg / loss-hero.jpg | profit / loss | 1408×1040 |
-| assets/cards/bot-avatar.png | splash | 512×512 |
-| webapp/static/img/support-hero.webp | support | 1152×708 |
-| webapp/static/img/splash.webp | splash | 1024×1024 |
+| assets/cards/level-N.jpg | `assets/blender/scenes/level1..5.py` | 2560×1280 |
+| assets/cards/in-market.jpg | `assets/blender/scenes/in_market.py` | 2560×1280 |
+| assets/cards/profit-hero.jpg / loss-hero.jpg | `assets/blender/scenes/result.py` | 1408×1040 |
+| assets/cards/bot-avatar.png | `assets/blender/scenes/splash.py` | 512×512 |
+| webapp/static/img/support-hero.webp | `assets/blender/scenes/support.py` | 1152×708 |
+| webapp/static/img/splash.webp | `assets/blender/scenes/splash.py` | 1024×1024 |
 | webapp/static/img/avatar-NN.webp | avatarNN | 132×132 |
 | webapp/static/img/onboarding-NN.webp | onbN (+ onb_post.py) | 1056×594, WebP q82 |
+| webapp/static/img/chart-backdrop.webp | `assets/blender/scenes/chart_backdrop.py` (low-poly bull and bear, monochrome, max #4A5060) | 1152×1230 |
 | webapp/static/img/mascot-{wave,point,cheer}.png | mascot_* (transparent, shadow catcher) | 360×360 |
 
 Onboarding topics follow our product (`ONB` in `webapp/static/app.js`), not the reference app: welcome,
 demo account, Telegram, 5 levels, risk protection, copytrading, your money stays on Bybit, themes,
 indicators, transparency, final.
 
-Still missing: the bull-and-bear chart backdrop (DESIGN-SPEC 12.5). Two animal heads need sculpting or an
-image generator; until then the chart has no backdrop (plain `--bg`), nothing fake stands in for it.
-The slot is `webapp/static/img/chart-backdrop.webp` (1152×1230, monochrome, max brightness #4A5060).
+Two pipelines coexist while the set is migrated: `assets/blender/` (shared rig in `common.py`, props in
+`props.py`, finishing in `post.py`; `python assets/blender/render.py <scene> [--preview]`) now produces the
+bot cards, support header, splash, bot avatar and chart backdrop; the rows still pointing at
+`render3d.py` come from the older pipeline and will be replaced scene by scene.
 
 Fonts in `assets/fonts/`: Onest and JetBrains Mono, SIL Open Font License 1.1. The Mini App serves
 Latin+Cyrillic WOFF2 subsets of them from `webapp/static/fonts/` (made with `pyftsubset`), no font CDN.

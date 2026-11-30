@@ -435,7 +435,7 @@ def level_columns(active: int, heights=(0.75, 1.05, 1.4, 1.8, 2.25), width=0.42,
 
 
 # ---------------------------------------------------------------- brand mark
-def brand_mark(size=1.0, glass_hex="#A3F0C4", glow=0.6, band_hex="#0E3B24", name="Mark"):
+def brand_mark(size=1.0, glass_hex="#A3F0C4", glow=0.6, band_hex="#06170F", name="Mark"):
     """The recorder-box mark in 3D: a chunky rounded mint-glass cube with a glowing core,
     wrapped by two dark bands at 30–40 % and 60–70 % of its height (the CSS mark's stripes)."""
     s = size
@@ -455,16 +455,29 @@ def brand_mark(size=1.0, glass_hex="#A3F0C4", glow=0.6, band_hex="#0E3B24", name
     C.bevel(core, s * 0.12, 6)
     core.data.materials.append(C.emission(name + "Core", C.MINT_HEX, 2.5 * glow))
     parts = [box, core]
-    band_m = C.principled(name + "Band", band_hex, metallic=0.6, roughness=0.25, coat=0.6)
+    band_m = C.principled(name + "Band", band_hex, roughness=0.55, specular=0.25)
+    C.apply_mods(box)
     for z0 in (0.30, 0.60):
+        # band = slightly inflated copy of the rounded box, intersected with a thin slab,
+        # so it hugs the box's rounded corners like reflective tape
+        b = box.copy()
+        b.data = box.data.copy()
+        b.data.materials.clear()
+        bpy.context.collection.objects.link(b)
+        b.scale = (1.025, 1.04, 1.0)
         bpy.ops.mesh.primitive_cube_add(size=1)
-        b = bpy.context.active_object
-        b.scale = (s * 1.012, s * 0.632, s * 0.1)
-        bpy.ops.object.transform_apply(scale=True)
-        b.location = (0, 0, s * (z0 + 0.05 - 0.5))
-        C.bevel(b, s * 0.2, 8)
-        C.smooth(b, 30)
+        slab = bpy.context.active_object
+        slab.scale = (s * 3, s * 3, s * 0.1)
+        slab.location = (0, 0, s * (z0 + 0.05 - 0.5))
+        bo = b.modifiers.new("Cut", "BOOLEAN")
+        bo.operation = "INTERSECT"
+        bo.object = slab
+        C.apply_mods(b)
+        bpy.data.objects.remove(slab)
+        b.data.materials.clear()  # the boolean leaves an empty slot that would render white
         b.data.materials.append(band_m)
+        for poly in b.data.polygons:
+            poly.material_index = 0
         parts.append(b)
     root = bpy.data.objects.new(name, None)
     bpy.context.collection.objects.link(root)
@@ -514,7 +527,7 @@ def holo_platform(radius=1.2, rings=4, name="Platform"):
     pw.inputs[1].default_value = 2.2
     mul = nt.nodes.new("ShaderNodeMath")
     mul.operation = "MULTIPLY"
-    mul.inputs[1].default_value = 0.22
+    mul.inputs[1].default_value = 0.11
     em = nt.nodes.new("ShaderNodeEmission")
     em.inputs["Color"].default_value = C.hex_lin(C.MINT_HEX)
     em.inputs["Strength"].default_value = 1.6
@@ -541,18 +554,21 @@ def holo_platform(radius=1.2, rings=4, name="Platform"):
 
 
 # ---------------------------------------------------------------- bull & bear (low-poly busts)
-def _meta_head(name, balls, resolution=0.06, decimate=0.08, mat=None):
-    """Build a head from metaball ellipsoids, convert to mesh and facet it into a low-poly
-    sculpture. ``balls`` is a list of (location, radius, (sx, sy, sz))."""
+def _meta_head(name, parts, influence=1.7, resolution=0.05, decimate=0.1, mat=None):
+    """Build a head from metaball ellipsoids, convert it to a mesh and facet it into a
+    low-poly sculpture. ``parts`` is a list of (centre, half-extents)."""
     mb = bpy.data.metaballs.new(name)
     mb.resolution = resolution
     mb.render_resolution = resolution
-    mb.threshold = 0.6
-    for loc, r, sc in balls:
+    mb.threshold = 0.5
+    for loc, ext in parts:
+        # an ellipsoid element's size_* scale its radius, so radius carries the largest
+        # half-extent and the sizes carry the proportions
+        m = max(ext)
         el = mb.elements.new(type="ELLIPSOID")
         el.co = loc
-        el.radius = r
-        el.size_x, el.size_y, el.size_z = sc
+        el.radius = m * influence
+        el.size_x, el.size_y, el.size_z = (e / m for e in ext)
     ob = bpy.data.objects.new(name, mb)
     bpy.context.collection.objects.link(ob)
     bpy.context.view_layer.objects.active = ob
@@ -573,23 +589,24 @@ def _meta_head(name, balls, resolution=0.06, decimate=0.08, mat=None):
 
 
 def bull_head(mat, horn_mat=None):
-    """Low-poly bull bust facing +X: heavy skull, broad muzzle, thick neck, forward-curving horns."""
+    """Low-poly bull bust facing +X: heavy skull, broad muzzle, thick neck, curving horns."""
     head = _meta_head("BullHead", [
-        ((0.0, 0, 0.0), 0.62, (1.0, 0.85, 0.8)),     # skull
-        ((0.55, 0, -0.32), 0.42, (1.0, 0.8, 0.7)),   # muzzle
-        ((0.78, 0, -0.42), 0.30, (0.7, 0.85, 0.6)),  # nose
-        ((-0.6, 0, -0.55), 0.75, (1.0, 1.0, 1.1)),   # neck
-        ((-1.0, 0, -1.05), 0.85, (1.0, 1.1, 0.8)),   # shoulders
-        ((-0.05, 0.42, 0.18), 0.18, (0.6, 1.4, 0.4)),  # ears
-        ((-0.05, -0.42, 0.18), 0.18, (0.6, 1.4, 0.4)),
-        ((0.15, 0, 0.38), 0.32, (0.9, 1.3, 0.5)),    # brow
+        ((0.0, 0, 0.0), (0.36, 0.36, 0.28)),        # skull
+        ((0.05, 0, 0.2), (0.24, 0.4, 0.12)),        # brow
+        ((0.48, 0, -0.24), (0.28, 0.22, 0.2)),      # muzzle
+        ((0.72, 0, -0.32), (0.1, 0.2, 0.15)),       # nose pad
+        ((0.36, 0, -0.42), (0.24, 0.16, 0.08)),     # jaw
+        ((-0.45, 0, -0.38), (0.36, 0.36, 0.4)),     # neck
+        ((-0.95, 0, -0.95), (0.5, 0.56, 0.48)),     # shoulders
+        ((-0.95, 0, -0.35), (0.3, 0.3, 0.2)),       # hump
+        ((-0.08, 0.44, 0.1), (0.16, 0.08, 0.05)),   # ears
+        ((-0.08, -0.44, 0.1), (0.16, 0.08, 0.05)),
     ], mat=mat)
     horns = []
     for side in (1, -1):
-        pts = [(0.05, side * 0.38, 0.38), (0.05, side * 0.78, 0.48), (0.25, side * 1.02, 0.78),
-               (0.55, side * 0.98, 1.05)]
-        h = tube_taper(f"Horn{side}", pts, 0.11, 0.015, horn_mat or mat)
-        horns.append(h)
+        pts = [(0.02, side * 0.28, 0.24), (0.0, side * 0.62, 0.30), (0.12, side * 0.86, 0.55),
+               (0.38, side * 0.84, 0.86)]
+        horns.append(tube_taper(f"Horn{side}", pts, 0.09, 0.012, horn_mat or mat))
     root = bpy.data.objects.new("Bull", None)
     bpy.context.collection.objects.link(root)
     for o in (head, *horns):
@@ -600,13 +617,14 @@ def bull_head(mat, horn_mat=None):
 def bear_head(mat):
     """Low-poly bear bust facing -X: round skull, short snout, round ears, heavy shoulders."""
     head = _meta_head("BearHead", [
-        ((0.0, 0, 0.0), 0.68, (1.0, 1.0, 0.9)),
-        ((-0.55, 0, -0.18), 0.36, (1.0, 0.75, 0.65)),   # snout
-        ((-0.78, 0, -0.16), 0.20, (0.7, 0.8, 0.6)),     # nose
-        ((0.05, 0.5, 0.48), 0.22, (0.6, 0.9, 0.9)),     # ears
-        ((0.05, -0.5, 0.48), 0.22, (0.6, 0.9, 0.9)),
-        ((0.55, 0, -0.55), 0.85, (1.0, 1.1, 1.0)),      # neck
-        ((1.0, 0, -1.1), 0.95, (1.0, 1.2, 0.8)),        # shoulders
+        ((0.0, 0, 0.0), (0.36, 0.36, 0.32)),        # skull
+        ((-0.05, 0, -0.14), (0.3, 0.42, 0.2)),      # cheeks
+        ((-0.46, 0, -0.14), (0.22, 0.17, 0.14)),    # snout
+        ((-0.66, 0, -0.08), (0.06, 0.1, 0.06)),     # nose
+        ((0.05, 0.34, 0.36), (0.08, 0.1, 0.1)),     # ears
+        ((0.05, -0.34, 0.36), (0.08, 0.1, 0.1)),
+        ((0.45, 0, -0.48), (0.42, 0.46, 0.42)),     # neck
+        ((0.95, 0, -1.0), (0.56, 0.64, 0.48)),      # shoulders
     ], mat=mat)
     root = bpy.data.objects.new("Bear", None)
     bpy.context.collection.objects.link(root)
