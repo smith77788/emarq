@@ -35,6 +35,7 @@ replace stale lines instead of appending history).
   picker, round/pairs/posts/sections, search words, quick filters, referral on every card. Owns all inline queries.
 - Live Hall (`docs/LIVE_HALL.md`): `@bot зал` → a living inline message; the chat votes as a team on a global
   90 s round vs MINT AI and other chats, world table `/halls`. Single engine loop; needs one replica.
+- Built-in owner: `OWNER_TG_IDS` in `mint/bot/config.py` (King, 8025267710) is always in `settings.admin_ids`.
 - Autopilot (`docs/AUTOPILOT.md`): supervisor/watchdog for hall, AI cards, round; flood-driven load shedding,
   quote alerts, housekeeping, morning report, `/autopilot` switches. Alerts → ADMIN_TG_IDS.
   Stage 2 retention (personal reasons, caps, shared push ledger, opt-out) and stage 3 channel autoposting
