@@ -360,9 +360,10 @@ async def _migrate(c: aiosqlite.Connection) -> None:
 
 
 async def init_db() -> None:
-    global _conn, _lock
+    global _conn, _lock, _trade_cols
     _check_storage()
     _lock = asyncio.Lock()  # bound to the running loop (tests and restarts create new loops)
+    _trade_cols = None  # re-read after migrations
     Path(config.DATABASE_PATH).parent.mkdir(parents=True, exist_ok=True)
     _conn = await aiosqlite.connect(config.DATABASE_PATH)
     _conn.row_factory = aiosqlite.Row
@@ -506,6 +507,9 @@ async def update_user(user_id: int, **fields: Any) -> None:
     bad = set(fields) - USER_FIELDS
     if bad:
         raise ValueError(f"Unknown user fields: {bad}")
+    if "demo_balance" in fields:
+        # the DEMO balance changes only through the journal, or journal == balance breaks
+        await set_demo_balance(user_id, fields.pop("demo_balance"), reason="set")
     if not fields:
         return
     cols = ", ".join(f"{k} = ?" for k in fields)
@@ -771,11 +775,26 @@ async def delete_api_keys(user_id: int, mode: str) -> None:
 
 
 # ---------------------------------------------------------------------- trades
+_trade_cols: frozenset[str] | None = None
+
+
+async def trade_columns() -> frozenset[str]:
+    """Insertable trade columns, taken from the live schema (so additive migrations need no edit here)."""
+    global _trade_cols
+    if _trade_cols is None:
+        async with conn().execute("PRAGMA table_info(trades)") as cur:
+            _trade_cols = frozenset(r[1] for r in await cur.fetchall()) - {"id"}
+    return _trade_cols
+
+
 async def create_trade(**t: Any) -> int:
+    bad = set(t) - await trade_columns()
+    if bad:
+        raise ValueError(f"Unknown trade fields: {sorted(bad)}")
     t.setdefault("opened_at", time.time())
     cols = ", ".join(t)
     marks = ", ".join("?" for _ in t)
-    return await execute(f"INSERT INTO trades ({cols}) VALUES ({marks})", tuple(t.values()))  # guard: allow (internal kwargs; BACKLOG: whitelist)
+    return await execute(f"INSERT INTO trades ({cols}) VALUES ({marks})", tuple(t.values()))  # guard: allow (whitelisted identifiers)
 
 
 async def close_trade(trade_id: int, exit_price: float, pnl: float, pnl_pct: float, reason: str) -> bool:
