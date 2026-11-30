@@ -14,7 +14,7 @@ W, H = 2560, 1280
 SEED = 5
 
 OUTPUTS = {
-    "assets/cards/level_5.png": lambda im: post.card(im),
+    "assets/cards/level-5.jpg": lambda im: post.card(im),
 }
 
 

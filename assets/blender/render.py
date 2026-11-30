@@ -47,6 +47,8 @@ def main() -> None:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         if path.endswith(".webp"):
             out.save(path, "WEBP", quality=82, method=6)
+        elif path.endswith(".jpg"):
+            out.convert("RGB").save(path, "JPEG", quality=90, optimize=True, progressive=True, subsampling=0)
         else:
             out.save(path, optimize=True)
         print("[write]", os.path.relpath(path, ROOT), out.size)
