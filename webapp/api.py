@@ -1255,6 +1255,44 @@ async def author_earnings(user: dict = Depends(current_user)):
         conn.close()
 
 
+# --------------------------------------------------- #5 фонд взаимной поддержки (Orbis)
+@app.get("/api/pool")
+async def pool_status(_user: dict = Depends(current_user)):
+    from features.support_pool import service as pool
+    conn = integration._feature_conn()
+    try:
+        return pool.api_pool(conn)
+    finally:
+        conn.close()
+
+
+@app.get("/api/pool/eligibility")
+async def pool_eligibility(user: dict = Depends(current_user)):
+    from features.support_pool import service as pool
+    conn = integration._feature_conn()
+    try:
+        inp = integration.pool_claim_inputs(conn, user["id"])
+        return pool.eligibility(conn, user["id"], inp["drawdown_pct"], inp["loss_usd"], inp["conduct"])
+    finally:
+        conn.close()
+
+
+@app.post("/api/pool/claims")
+async def pool_claim(user: dict = Depends(current_user)):
+    from features.support_pool import service as pool
+    conn = integration._feature_conn()
+    try:
+        inp = integration.pool_claim_inputs(conn, user["id"])
+        result = pool.submit_claim(conn, user["id"], inp["drawdown_pct"], inp["loss_usd"], inp["conduct"])
+    finally:
+        conn.close()
+    # Начисляем Orbis только за впервые одобренную заявку (идемпотентно).
+    credit = result.get("credit_mints") or 0
+    if result.get("recorded") and credit > 0:
+        await db.add_mints(user["id"], int(round(credit)), "support_pool")
+    return result
+
+
 # ------------------------------------------------------------------- static
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
