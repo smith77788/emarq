@@ -152,3 +152,24 @@ def test_static_bot_texts_are_valid_telegram_html():
     for q, a in h.FAQ:
         assert_tg_html(q)
         assert_tg_html(a)
+
+
+async def test_dynamic_screen_texts_are_valid_telegram_html(database):
+    """Render the main dynamic bot screens for a real user and assert each is well-formed
+    Telegram HTML — a malformed tag in one of these would break that screen silently."""
+    from bot import funnel as bf
+    from bot import handlers
+    from services import funnel as sf
+    from database import db
+    user, _ = await db.create_user(90100, "neo", "Нео")
+    assert_tg_html(await handlers.account_text(user))
+    assert_tg_html(await handlers.levels_text(user))
+    menu_text, _ = await handlers.main_menu_view(user)
+    assert_tg_html(menu_text)
+    f = sf.Facts(age_s=0, demo_sessions=0, real_sessions=0, demo_progress=2, has_real_api=False,
+                 api_age_s=0, real_balance=250.0, idle_s=0, running=False)
+    for step in ("start_demo", "start_demo_24h", "next_level", "go_real", "demo_complete",
+                 "deposit_step", "first_real_trade"):
+        txt, _ = bf.render(step, user, f)
+        assert_tg_html(txt)
+    assert_tg_html(bf.first_deposit_text(500.0)[0])
