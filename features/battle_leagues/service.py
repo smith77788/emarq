@@ -10,13 +10,15 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from features import presentation as p
 
 from . import store
 from .battle import BattleSide, run_battle
 from .ranking import RUIN_PENALTY_FROM, League, StrategyResult, rank_league
+
+SEASON_WEEKS = 4   # сезон 4 недели (docs/specs/04-battle-leagues.md)
 
 
 def _decorate_row(row: dict) -> dict:
@@ -48,6 +50,31 @@ TABLE_COLUMNS = [
 ]
 RANKING_NOTE = ("Рейтинг учитывает риск и просадку, а не только доход: стратегия на большом "
                 "плече с глубокой просадкой стоит в таблице ниже, даже если заработала больше.")
+
+
+def ensure_current_season(conn: sqlite3.Connection, now: datetime | None = None) -> dict:
+    """Возвращает активный сезон, создавая новый 4-недельный, если активного нет.
+
+    Истёкший сезон (ends_at в прошлом) закрывается, и открывается следующий — так
+    расписание лиг не замирает без ручного вмешательства.
+    """
+    now = now or datetime.now(timezone.utc)
+    season = store.current_season(conn)
+    if season is not None and season.get("ends_at"):
+        try:
+            if datetime.fromisoformat(season["ends_at"]) > now:
+                return season
+        except ValueError:
+            return season
+        conn.execute("UPDATE seasons SET status = 'finished' WHERE id = ?", (season["id"],))
+        conn.commit()
+    elif season is not None:
+        return season
+    starts = now
+    ends = now + timedelta(weeks=SEASON_WEEKS)
+    name = f"Сезон {starts:%Y-%m-%d}"
+    store.create_season(conn, name, starts.isoformat(), ends.isoformat(), "active")
+    return store.current_season(conn)
 
 
 def recompute_league(conn: sqlite3.Connection, season_id: int, results: list[StrategyResult],
