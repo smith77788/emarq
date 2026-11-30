@@ -25,6 +25,8 @@ from aiogram.types import (
 
 import config
 from bot import keyboards as kb
+from bot import ui
+from bot.ui import pe
 from database import db
 from features import integration
 from services import autotrader as at
@@ -207,19 +209,16 @@ async def on_error(event: ErrorEvent) -> bool:
 # ----------------------------------------------------------------- texts
 WELCOME = (
     "◼ <b>BLACKBOX</b>\n<i>Записывает всё. Не врёт никогда.</i>\n\n"
-    "🤖 Бот, который сам сканирует рынок Bybit и торгует по сигналам "
-    "<b>RSI · MACD · MA50 · MA200</b> со строгим риск-менеджментом: 0,5–1% риска на сделку, "
-    "биржевые стоп-лоссы, дневной стоп и kill switch. Без мартингейла.\n\n"
-    "<b>5 уровней · 5 стратегий.</b> Начни на демо-счёте и посмотри, как работает бот. "
-    "Каждая сделка, прибыльная или убыточная, записывается в журнал.\n\n"
-    "<blockquote>🟠 <b>{units}</b> — 1 Orbis = 1 цикл автотрейда\n"
-    "🎰 Колесо Фортуны — бонусные Orbis раз в сутки\n"
-    "🎁 +{ref} за каждого друга\n"
-    f"💎 +{config.FIRST_DEPOSIT_BONUS} Orbis к первому депозиту на реальный счёт</blockquote>\n\n"
-    "💰 Демо-баланс: <b>{balance}</b>\n"
-    "🔐 Реальная торговля — только на <b>вашем</b> счёте Bybit по API-ключу без права вывода.\n"
-    "⚠️ Торговля с плечом рискованна: возможны убытки, прибыль не гарантируется.\n\n"
-    "Готов? Запускаем Уровень {level} 👇"
+    "Бот сам сканирует рынок Bybit и открывает сделки со стоп-лоссом на бирже. "
+    "Начни с разминки на демо-счёте: котировки реальные, деньги виртуальные.\n\n"
+    "<blockquote>5 уровней разминки · по 3–5 циклов\n"
+    "1 Orbis = 1 цикл · у тебя {units}\n"
+    "Демо-баланс {balance}\n"
+    "+{ref} Orbis за друга · "
+    f"+{config.FIRST_DEPOSIT_BONUS} Orbis к первому депозиту\n"
+    "Каждая сделка, в плюс и в минус, остаётся в журнале</blockquote>\n\n"
+    "<i>Торговля с плечом рискованна, прибыль не гарантируется.</i>\n\n"
+    "Запускаем уровень {level}."
 )
 
 FAQ: list[tuple[str, str]] = [
@@ -233,11 +232,11 @@ FAQ: list[tuple[str, str]] = [
      f"+{config.STREAK_BONUS}, пакеты за Telegram Stars.\n\nOrbis — не деньги и не криптовалюта: их нельзя вывести, продать или обменять."),
     ("🎮 Чем отличаются DEMO, TESTNET и MAINNET?",
      "<b>DEMO</b> — виртуальные $10,000, реальные котировки Bybit, сделки симулируются (с учётом комиссии).\n"
-     "<b>BYBIT TESTNET</b> — ваш тестовый счёт testnet.bybit.com, настоящие ордера с тестовыми деньгами.\n"
-     "<b>BYBIT MAINNET</b> — ваш реальный счёт Bybit. Ордера USDT-перпетуалов с биржевыми TakeProfit и StopLoss."),
+     "<b>BYBIT TESTNET</b> — твой тестовый счёт testnet.bybit.com, настоящие ордера с тестовыми деньгами.\n"
+     "<b>BYBIT MAINNET</b> — твой реальный счёт Bybit. Ордера USDT-перпетуалов с биржевыми TakeProfit и StopLoss."),
     ("🔐 Это безопасно? Где хранятся деньги?",
-     "Бот <b>некастодиальный</b>: у него нет кошельков, деньги всегда на вашем счёте Bybit.\n"
-     "API-ключи шифруются (Fernet/AES) и используются только для торговли. Создавайте ключ "
+     "Бот <b>некастодиальный</b>: у него нет кошельков, деньги всегда на твоём счёте Bybit.\n"
+     "API-ключи шифруются (Fernet/AES) и используются только для торговли. Создавай ключ "
      "<b>без права Withdraw</b> — бот проверяет это при сохранении и предупреждает, если вывод разрешён."),
     ("🏆 Как работают уровни?",
      "Каждый уровень — риск-профиль: % депозита, который теряется при срабатывании стопа, плечо и цель.\n"
@@ -262,21 +261,21 @@ FAQ: list[tuple[str, str]] = [
      "1. Bybit → Профиль → API → Создать новый ключ → «Системный».\n"
      "2. Права: Единый торговый аккаунт — Чтение и запись (Contract / Orders / Positions) + группа "
      "<b>Wallet</b> (нужна для адреса депозита и перевода Funding→Unified).\n"
-     "3. <b>Не ставьте</b> галочку Withdraw (Вывод средств).\n"
-     "4. Откройте «Пополнить / API» в Mini App, вставьте ключ и секрет, нажмите «Проверить и сохранить»."),
+     "3. <b>Не ставь</b> галочку Withdraw (Вывод средств).\n"
+     "4. Открой «Пополнить / API» в Mini App, вставь ключ и секрет, нажми «Проверить и сохранить»."),
     ("💳 Как пополнить счёт?",
-     "Пополнение идёт напрямую на <b>ваш</b> счёт Bybit. В Mini App или в боте выберите сеть (TRC20, BEP20, "
-     "TON, Arbitrum) — платформа запросит ваш личный адрес депозита USDT с Bybit и покажет QR-код.\n\n"
-     "Важно: перевод по сети приходит в кошелёк <b>Funding</b> на Bybit. После зачисления нажмите "
+     "Пополнение идёт напрямую на <b>твой</b> счёт Bybit. В Mini App или в боте выбери сеть (TRC20, BEP20, "
+     "TON, Arbitrum) — платформа запросит твой личный адрес депозита USDT с Bybit и покажет QR-код.\n\n"
+     "Важно: перевод по сети приходит в кошелёк <b>Funding</b> на Bybit. После зачисления нажми "
      "«💸 Зачислить на торговый счёт» — средства перейдут в <b>Unified Trading</b>, откуда торгует бот "
      "(для этого у ключа должна быть включена группа прав <b>Wallet</b>, без Withdraw)."),
     ("👥 Как работает копитрейдинг?",
      "Во вкладке «Копитрейдинг» — рейтинг стратегий и трейдеров с публичным профилем. Статистика "
-     "считается по реальным закрытым сделкам. Нажмите «Копировать» — новые сделки трейдера будут "
-     "повторяться на вашем активном счёте с вашим риск-профилем (1 Orbis за сделку)."),
+     "считается по реальным закрытым сделкам. Нажми «Копировать» — новые сделки трейдера будут "
+     "повторяться на твоём активном счёте с твоим риск-профилем (1 Orbis за сделку)."),
     ("⚠️ Риски",
      "Торговля криптовалютой с плечом связана с высоким риском. Прошлые результаты, в том числе на "
-     "демо-счёте, не гарантируют прибыль. Торгуйте только средствами, потерю которых готовы принять."),
+     "демо-счёте, не гарантируют прибыль. Торгуй только теми средствами, потерю которых готов принять."),
 ]
 
 
@@ -293,31 +292,50 @@ async def ensure_user(message_or_cb) -> dict:
 
 
 async def safe_edit(cb: CallbackQuery, text: str, markup=None) -> None:
-    """Edit the callback's message (text or caption); send a new one if that is impossible."""
-    msg = cb.message
-    try:
-        if msg and (msg.photo or msg.animation):
-            await msg.edit_caption(caption=text, reply_markup=markup)
-        elif msg:
-            await msg.edit_text(text, reply_markup=markup, disable_web_page_preview=True)
-        return
-    except TelegramBadRequest as exc:
-        if "not modified" in str(exc):
-            return
-    if msg:
-        await msg.answer(text, reply_markup=markup, disable_web_page_preview=True)
+    """Edit the callback's text message in place; under a photo (welcome banner, profit card, QR)
+    send the screen as a new message so the picture and its result stay in the chat."""
+    await show(cb, text, markup)
 
 
-async def send_main_menu(target: Message, user: dict) -> None:
+async def main_menu_view(user: dict) -> tuple[str, InlineKeyboardMarkup]:
+    """Dashboard: account, strategy, Orbis, DEMO progress and the one next step that matters."""
     unlocked = await at.unlocked_levels(user)
     lv = config.get_level(min(user["level"], unlocked))
     bal = await at.get_balance(user)
-    text = (f"🏠 <b>Главное меню</b>\n\n"
-            f"<blockquote>💼 Счёт: <b>{mode_label(user)}</b> · <b>{money(bal)}</b>\n"
-            f"🎯 Стратегия: <b>{lv.title}</b> · ⏳ {user['expiration']}\n"
-            f"{config.UNIT_EMOJI} {config.UNIT_TITLE}: <b>{user['mints']}</b></blockquote>\n\n"
-            "💬 Помощь — раздел «Поддержка» в Mini App или FAQ.")
-    await target.answer(text, reply_markup=kb.main_menu(user["mode"]))
+    keys = await db.api_key_status(user["id"])
+    real = float((user.get("real_balance") or {}).get(config.MODE_MAINNET, 0) or 0)
+    total = len(config.LEVELS)
+    progress = int(user.get("demo_progress") or 0)
+    step = ui.next_step(demo_progress=progress, mints=int(user["mints"]),
+                        has_real_api=config.MODE_MAINNET in keys, real_balance=real, mode=user["mode"])
+    # DESIGN-SPEC §6: parameters in a quote, one per line, emoji only as an indicator.
+    text = (f"{pe('home')} <b>Главное меню</b>\n\n"
+            f"<blockquote>Счёт: <b>{mode_label(user)}</b> · <b>{money(bal)}</b>\n"
+            f"Стратегия: <b>{lv.name}</b> · экспирация {user['expiration']}\n"
+            f"{config.UNIT_TITLE}: <b>{user['mints']}</b> {config.UNIT_EMOJI} · {user['mints']} циклов\n"
+            f"Разминка DEMO: {ui.bar(progress, total)} {progress}/{total}</blockquote>\n\n"
+            f"<b>Следующий шаг:</b> {step.text}")
+    return text, kb.main_menu(user["mode"], step)
+
+
+async def send_main_menu(target: Message, user: dict) -> None:
+    text, markup = await main_menu_view(user)
+    await target.answer(text, reply_markup=markup)
+
+
+async def show(cb: CallbackQuery, text: str, markup=None) -> Message | None:
+    """Navigate inside one message. Result cards (photos: profit card, QR, banners) are kept and the
+    screen is sent below them instead of overwriting the picture."""
+    msg = cb.message
+    if msg and not (msg.photo or msg.animation or msg.document):
+        try:
+            return await msg.edit_text(text, reply_markup=markup, disable_web_page_preview=True)
+        except TelegramBadRequest as exc:
+            if "not modified" in str(exc):
+                return msg if isinstance(msg, Message) else None
+    if msg:
+        return await msg.answer(text, reply_markup=markup, disable_web_page_preview=True)
+    return None
 
 
 # ------------------------------------------------------------------ /start
@@ -348,17 +366,17 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
     else:
         await message.answer(
             f"<b>С возвращением, {e(u.first_name or 'трейдер')}.</b>\n\n"
-            f"У тебя <b>{config.units(user['mints'])}</b> и {money(await at.get_balance(user))} "
-            f"на счёте {mode_label(user)}.",
+            f"<blockquote>{config.units(user['mints'])} · {money(await at.get_balance(user))} · "
+            f"{mode_label(user)}</blockquote>",
             reply_markup=kb.main_menu(user["mode"]),
         )
-    await message.answer("📲 Меню всегда под рукой — кнопки внизу экрана 👇",
+    await message.answer(f"{pe('platform')} Меню всегда под рукой — кнопки внизу экрана 👇",
                          reply_markup=kb.reply_menu(user["mode"]))
     await update_pin(u.id)
 
 
 @router.message(Command("menu"))
-@router.message(F.text == kb.REPLY_MENU)
+@router.message(F.text.in_(kb.reply_texts("menu")))
 async def cmd_menu(message: Message) -> None:
     user = await ensure_user(message)
     await send_main_menu(message, user)
@@ -368,13 +386,13 @@ async def cmd_menu(message: Message) -> None:
 async def cb_menu(cb: CallbackQuery) -> None:
     user = await ensure_user(cb)
     await cb.answer()
-    if cb.message:
-        await send_main_menu(cb.message, user)
+    text, markup = await main_menu_view(user)
+    await show(cb, text, markup)
 
 
 @router.callback_query(F.data == "menu:webapp_off")
 async def cb_webapp_off(cb: CallbackQuery) -> None:
-    await cb.answer("Mini App недоступен: администратор не указал https WEBAPP_URL.", show_alert=True)
+    await cb.answer("Платформа временно недоступна — все действия можно сделать прямо в боте.", show_alert=True)
 
 
 # ------------------------------------------------------------------ account
@@ -404,7 +422,7 @@ async def account_text(user: dict, refresh: bool = False) -> str:
     return "\n".join(lines)
 
 
-@router.message(F.text == kb.REPLY_ACCOUNT)
+@router.message(F.text.in_(kb.reply_texts("account")))
 @router.message(Command("account"))
 async def msg_account(message: Message) -> None:
     user = await ensure_user(message)
@@ -429,8 +447,8 @@ async def cb_modes(cb: CallbackQuery) -> None:
     await safe_edit(cb, "🎮 <b>Выбор счёта</b>\n\n"
                         "• <b>DEMO</b> — виртуальные $10,000 на реальных котировках\n"
                         "• <b>TESTNET</b> — тестовый счёт Bybit по API-ключу\n"
-                        "• <b>MAINNET</b> — ваш реальный счёт Bybit (ключ без права вывода)\n\n"
-                        "🔒 — сначала подключите API-ключ в Mini App.",
+                        "• <b>MAINNET</b> — твой реальный счёт Bybit (ключ без права вывода)\n\n"
+                        "🔒 — сначала подключи API-ключ в Mini App.",
                     kb.modes_kb(user["mode"], keys))
 
 
@@ -442,10 +460,10 @@ async def cb_set_mode(cb: CallbackQuery) -> None:
         await cb.answer()
         return
     if at.is_running(user["id"]):
-        await cb.answer("Дождитесь окончания сессии", show_alert=True)
+        await cb.answer("Дождись окончания сессии", show_alert=True)
         return
     if mode != config.MODE_DEMO and not await db.get_api_keys(user["id"], mode):
-        await cb.answer("Сначала подключите API-ключ Bybit в Mini App → «Пополнить / API»", show_alert=True)
+        await cb.answer("Сначала подключи API-ключ Bybit в Mini App → «Пополнить / API»", show_alert=True)
         return
     await db.update_user(user["id"], mode=mode)
     user = await db.get_user(user["id"])
@@ -519,7 +537,7 @@ async def levels_text(user: dict) -> str:
     if user["mode"] == config.MODE_DEMO:
         lines.append("На DEMO следующий уровень открывается после завершения сессии на текущем.")
     elif user["mode"] == config.MODE_MAINNET:
-        lines.append("На MAINNET уровни открываются по балансу вашего счёта Bybit.")
+        lines.append("На MAINNET уровни открываются по балансу твоего счёта Bybit.")
     else:
         lines.append("На TESTNET открыты все уровни для тестирования.")
     lines.append(f"\nВыбранная стратегия: <b>{config.get_level(user['level']).title}</b>")
@@ -540,7 +558,7 @@ async def cb_set_level(cb: CallbackQuery) -> None:
     unlocked = await at.unlocked_levels(user)
     if level_id > unlocked:
         lv = config.get_level(level_id)
-        hint = ("Пройдите предыдущий уровень на DEMO" if user["mode"] == config.MODE_DEMO
+        hint = ("Пройди предыдущий уровень на DEMO" if user["mode"] == config.MODE_DEMO
                 else f"Нужен баланс от ${lv.min_deposit:,.0f}")
         await cb.answer(f"🔒 {lv.name}: {hint}", show_alert=True)
         return
@@ -638,11 +656,12 @@ async def cb_wheel(cb: CallbackQuery) -> None:
     wait = int(user["last_wheel_at"] + config.WHEEL_COOLDOWN_HOURS * 3600 - time.time())
     await cb.answer()
     sectors = " · ".join(f"{s}" for s in sorted(set(config.WHEEL_SECTORS)))
-    text = ("<b>Колесо Фортуны</b>\n\n"
-            f"Раз в {config.WHEEL_COOLDOWN_HOURS} ч — бонусные Orbis: {sectors}\n\n")
-    text += "Готово к спину." if wait <= 0 else f"Следующая попытка через {_fmt_wait(wait)}"
-    if cb.message:
-        await cb.message.answer(text, reply_markup=kb.wheel_kb(wait <= 0))
+    text = (f"{pe('wheel')} <b>Колесо Фортуны</b>\n\n"
+            f"Раз в {config.WHEEL_COOLDOWN_HOURS} ч — бонусные {config.UNIT_NAME}: {sectors}\n"
+            f"<blockquote>Сейчас: <b>{config.units(user['mints'])}</b> {config.UNIT_EMOJI}</blockquote>\n\n")
+    text += ("Готово к спину." if wait <= 0
+             else f"Следующая попытка через <b>{_fmt_wait(wait)}</b>.")
+    await show(cb, text, kb.wheel_kb(wait <= 0))
 
 
 @router.callback_query(F.data == "wheel:spin")
@@ -663,9 +682,9 @@ async def cb_wheel_spin(cb: CallbackQuery) -> None:
                f"│   {str(value).center(5)}   │\n"
                f"╰───────────╯</code>")
         if spinning:
-            return f"<b>Колесо Фортуны</b>\n\n{box}\n\nвращается{tail}"
-        return (f"<b>Колесо Фортуны</b>\n\n{box}\n\n"
-                f"Выигрыш: <b>+{config.units(res['prize'])}</b> 🟠\n"
+            return f"{pe('wheel')} <b>Колесо Фортуны</b>\n\n{box}\n\nвращается{tail}"
+        return (f"{pe('wheel')} <b>Колесо Фортуны</b>\n\n{box}\n\n"
+                f"Выигрыш: <b>+{config.units(res['prize'])}</b> {config.UNIT_EMOJI}\n"
                 f"Баланс: <b>{config.units(res['mints'])}</b> · {res['mints']} циклов автотрейда\n"
                 f"Следующий спин через {config.WHEEL_COOLDOWN_HOURS} ч")
 
@@ -687,17 +706,16 @@ async def cb_invite(cb: CallbackQuery) -> None:
     link = f"https://t.me/{bot_username()}?start=ref_{user['id']}"
     n = await db.count_referrals(user["id"])
     await cb.answer()
-    if cb.message:
-        await cb.message.answer(
-            "🎁 <b>Пригласить друзей</b>\n\n"
+    await show(
+            cb, f"{pe('gift')} <b>Пригласить друзей</b>\n\n"
             f"• +{config.units(config.REFERRAL_JOIN_BONUS)} за каждого друга, который запустит бота\n"
             f"• +{config.units(config.REFERRAL_FUNDED_BONUS)}, когда друг подключит реальный счёт Bybit от $20\n\n"
             f"Твоя ссылка:\n<code>{link}</code>\n\n👥 Приглашено: <b>{n}</b>",
-            reply_markup=kb.invite_kb(link))
+            kb.invite_kb(link))
 
 
 # ----------------------------------------------------------------------- FAQ
-@router.message(F.text == kb.REPLY_FAQ)
+@router.message(F.text.in_(kb.reply_texts("faq")))
 @router.message(Command("faq"))
 async def msg_faq(message: Message) -> None:
     await message.answer("❓ <b>FAQ</b>\n\nВыбери вопрос 👇", reply_markup=kb.faq_kb(FAQ))
@@ -719,7 +737,7 @@ async def cb_faq_item(cb: CallbackQuery) -> None:
 
 
 # ------------------------------------------------------------ deposit/withdraw
-@router.message(F.text == kb.REPLY_DEPOSIT)
+@router.message(F.text.in_(kb.reply_texts("deposit")))
 async def msg_deposit(message: Message) -> None:
     await ensure_user(message)
     await message.answer(_deposit_text(), reply_markup=kb.deposit_kb())
@@ -744,9 +762,9 @@ async def cb_deposit(cb: CallbackQuery) -> None:
 @router.callback_query(F.data == "deposit:addr")
 async def cb_deposit_addr(cb: CallbackQuery) -> None:
     user = await ensure_user(cb)
-    mode = user["mode"] if user["mode"] != config.MODE_DEMO else config.MODE_MAINNET
+    mode = config.MODE_MAINNET  # on-chain deposits are MAINNET-only: testnet does not credit real coins
     if not await db.get_api_keys(user["id"], mode):
-        await cb.answer("Сначала подключите API-ключ Bybit MAINNET в Mini App", show_alert=True)
+        await cb.answer("Сначала подключи API-ключ Bybit MAINNET в Mini App", show_alert=True)
         return
     await cb.answer()
     await safe_edit(cb, "🏦 <b>Выбери сеть для депозита USDT</b>", kb.networks_kb())
@@ -756,7 +774,7 @@ async def cb_deposit_addr(cb: CallbackQuery) -> None:
 async def cb_deposit_net(cb: CallbackQuery) -> None:
     user = await ensure_user(cb)
     network = cb.data.rsplit(":", 1)[1]
-    mode = user["mode"] if user["mode"] != config.MODE_DEMO else config.MODE_MAINNET
+    mode = config.MODE_MAINNET  # on-chain deposits are MAINNET-only: testnet does not credit real coins
     keys = await db.get_api_keys(user["id"], mode)
     if not keys:
         await cb.answer("API-ключ не подключён", show_alert=True)
@@ -775,7 +793,9 @@ async def cb_deposit_net(cb: CallbackQuery) -> None:
         qr = None
     caption = (f"🏦 <b>Депозит {e(addr['label'])}</b> · {config.MODE_LABELS[mode]}\n\n"
                f"Адрес твоего счёта Bybit:\n<code>{e(addr['address'])}</code>\n"
-               + (f"Memo/Tag: <code>{e(addr['tag'])}</code>\n" if addr.get("tag") else "")
+               + (f"Memo/Tag: <code>{e(addr['tag'])}</code>\n"
+                  "❗ Без Memo/Tag депозит не будет зачислен — укажи его обязательно.\n" if addr.get("tag") else "")
+               + (f"Минимальный депозит: <b>{addr['min']:g} USDT</b> — меньше не зачисляется.\n" if addr.get("min") else "")
                + "\n⚠️ Отправляй только USDT и только в выбранной сети.\n"
                  "💡 Депозит приходит в кошелёк <b>Funding</b> на Bybit. После зачисления нажми "
                  "«💸 Зачислить на торговый счёт» — средства перейдут в Unified Trading, откуда торгует бот.")
@@ -797,24 +817,27 @@ async def cb_deposit_sync(cb: CallbackQuery) -> None:
         return
     await cb.answer("Проверяю Funding и перевожу…")
     try:
-        funding = await md.fetch_funding_balance(mode, keys)
-        if funding >= 0.01:
-            await md.transfer_funding_to_unified(mode, keys, round(funding, 4))
+        res = await md.sweep_funding_to_unified(mode, keys)
         balance = await at.get_balance(await db.get_user(user["id"]), mode, refresh=True)
     except md.ExchangeError as exc:
         if cb.message:
             await cb.message.answer(f"⚠️ {e(str(exc))}")
         return
+    moved = res["moved"]
     await update_pin(user["id"])
     if cb.message:
-        if funding >= 0.01:
-            await cb.message.answer(f"✅ Зачислено <b>{funding:.2f} USDT</b> на торговый счёт.\n"
+        if res["status"] == "ok":
+            await cb.message.answer(f"✅ Зачислено <b>{moved:.2f} USDT</b> на торговый счёт.\n"
                                     f"💰 Баланс {config.MODE_LABELS[mode]}: <b>{balance:,.2f} USDT</b>",
+                                    reply_markup=kb.back_main())
+        elif res["status"] == "pending":
+            await cb.message.answer(f"⏳ Перевод <b>{moved:.2f} USDT</b> Funding → Unified принят Bybit и "
+                                    "обрабатывается. Баланс обновится через минуту — не повторяйте перевод.",
                                     reply_markup=kb.back_main())
         else:
             await cb.message.answer(f"На кошельке Funding пока пусто. Текущий торговый баланс "
                                     f"{config.MODE_LABELS[mode]}: <b>{balance:,.2f} USDT</b>.\n"
-                                    "Если вы только что отправили перевод — дождитесь подтверждений сети и повторите.",
+                                    "Если ты только что отправил перевод — дождись подтверждений сети и повтори.",
                                     reply_markup=kb.deposit_sync_kb())
 
 
@@ -823,8 +846,8 @@ async def cb_withdraw(cb: CallbackQuery) -> None:
     await cb.answer()
     await safe_edit(cb, "💸 <b>Вывод средств</b>\n\n"
                         "Вывод выполняется <b>только на самой бирже Bybit</b> — у бота нет права Withdraw "
-                        "и нет доступа к вашим средствам. Ни бот, ни Telegram их не касаются.\n\n"
-                        "Откройте Bybit → Активы → Вывести.", kb.withdraw_kb())
+                        "и нет доступа к твоим средствам. Ни бот, ни Telegram их не касаются.\n\n"
+                        "Открой Bybit → Активы → Вывести.", kb.withdraw_kb())
 
 
 # --------------------------------------------------------------- autotrade UI
@@ -838,6 +861,8 @@ class TelegramSessionUI:
         self.scan_msg: Message | None = None
         self.stop_msg: Message | None = None
         self.cycle = 1
+        self.progress_msg: Message | None = None
+        self.progress_at = 0.0
 
     async def _send(self, text: str, **kw) -> Message | None:
         try:
@@ -846,10 +871,35 @@ class TelegramSessionUI:
             log.info("session send failed: %s", exc)
             return None
 
+    async def progress(self, state: dict) -> None:
+        # Telegram edit limits: at most one heartbeat per two seconds, plus stage transitions.
+        now = time.monotonic()
+        if state["step"] == 4 and now - self.progress_at < 2:
+            return
+        self.progress_at = now
+        step = state["step"]
+        names = ["Рынок", "Сигнал и риск", "Открытие", "Контроль TP/SL", "Результат"]
+        rows = "\n".join(f"{'✅' if i < step else '⏳' if i == step else '○'} {i}. {n}"
+                         for i, n in enumerate(names, 1))
+        text = (f"<b>Уровень {self.user['level']}/5 · цикл {state['cycle']}/{state['total']}</b>\n"
+                f"{rows}\n\n<b>{e(state['detail'])}</b>\n"
+                f"Обновлено {datetime.now(timezone.utc):%H:%M:%S} UTC")
+        if self.user["mode"] == config.MODE_DEMO and self.user["demo_progress"] < 5:
+            text += f"\n<i>Быстрое DEMO · до {at.DEMO_CYCLE_SECONDS} с на позицию</i>"
+        try:
+            if self.progress_msg:
+                await self.progress_msg.edit_text(text, reply_markup=kb.stop_kb())
+            else:
+                self.progress_msg = await self._send(text, reply_markup=kb.stop_kb())
+        except (TelegramBadRequest, TelegramForbiddenError):
+            pass
+
     async def scanning(self, scanned: int, total: int) -> None:
-        text = ("🧠 <b>ИИ читает рынок...</b>\n\n"
-                f"🔎 Просканировано активов: <b>{scanned}/{total}</b>\n"
-                "<blockquote>📊 RSI · MACD · MA50 · MA200</blockquote>")
+        bar_n = round(10 * scanned / max(1, total))
+        text = (f"<b>Сканирую рынок</b> · {scanned}/{total}\n"
+                f"{'■' * bar_n}{'□' * (10 - bar_n)}\n"
+                "<blockquote>RSI · MACD · MA50 · MA200 · таймфрейм 1h</blockquote>"
+                f"Обновлено {datetime.now(timezone.utc):%H:%M:%S} UTC")
         if self.scan_msg is None:
             self.scan_msg = await self._send(text)
             return
@@ -861,11 +911,12 @@ class TelegramSessionUI:
     async def signal_found(self, signal: Signal, cycle: int) -> None:
         self.cycle = cycle
         self.scan_msg = None
-        arrow = "BUY 🟢" if signal.direction == "buy" else "SELL 🔴"
-        offline = "\n<i>⚠️ офлайн-котировки: Bybit недоступен</i>" if signal.source == "offline" else ""
-        card = (f"✅ <b>НАЙДЕН ЛУЧШИЙ СИГНАЛ</b>{' · цикл ' + str(cycle) if cycle > 1 else ''}\n\n"
-                f"<pre>{e(signal.code())}</pre>\n"
-                f"{e(signal.reason)}\n\nНаправление: <b>{arrow}</b> · сила {signal.score:.0f}/100{offline}")
+        arrow = "BUY ▲" if signal.direction == "buy" else "SELL ▼"
+        offline = "\n<i>Офлайн-котировки: Bybit недоступен</i>" if signal.source == "offline" else ""
+        title = "Учебный пример" if self.user["mode"] == config.MODE_DEMO and self.user["demo_progress"] < 5 else "Сигнал найден"
+        card = (f"<b>{title}</b> · {signal.pair}{' · цикл ' + str(cycle) if cycle > 1 else ''}\n\n"
+                f"<blockquote>{e(signal.code())}</blockquote>\n"
+                f"{e(signal.reason)}\n\nНаправление <b>{arrow}</b> · сила {signal.score:.0f}/100{offline}")
         lv = config.get_level(self.user["level"])
         plan_info = {"level": lv.name, "risk_pct": lv.risk_pct, "atr": signal.atr, "price": signal.price}
         for extra in signal_card_extras:
@@ -873,7 +924,7 @@ class TelegramSessionUI:
                 card += "\n\n" + extra(signal, plan_info)
             except Exception:  # noqa: BLE001 - add-ons must never break the session
                 log.exception("signal card extra failed")
-        if cycle == 1:
+        if cycle == 1 and self.user["mode"] != config.MODE_DEMO:
             try:
                 p = signal.price
                 plan = at.make_plan(signal.pair, signal.direction, p, 10_000, lv, atr=signal.atr)
@@ -883,35 +934,37 @@ class TelegramSessionUI:
                 fits = len(card) <= 1000
                 await self.bot.send_photo(self.chat_id, BufferedInputFile(png, "signal.png"),
                                           caption=card if fits else None,
-                                          reply_markup=kb.signal_kb(signal.code()) if fits else None)
+                                          reply_markup=None)
                 if fits:
                     return
             except Exception:  # noqa: BLE001 - chart is decorative, fall back to text
                 log.exception("signal chart failed")
-        await self._send(card, reply_markup=kb.signal_kb(signal.code()))
+        await self._send(card)
 
     async def no_setup(self, best: Signal, cycle: int) -> None:
         self.scan_msg = None
         why = "волатильность экстремальная" if best.vol_blocked else "ни один сетап не прошёл фильтры"
-        await self._send(f"⏸ <b>Цикл {cycle}: сделки нет</b> — {why}.\n"
-                         f"Лучший кандидат: {best.pair} ({best.score:.0f}/100, режим {best.regime}).\n"
-                         "🟠 Orbis возвращён. Бот не входит в рынок без подтверждённого сетапа.")
+        await self._send(f"<b>Цикл {cycle}: сделки нет</b>, {why}.\n"
+                         f"<blockquote>Лучший кандидат {best.pair} · {best.score:.0f}/100 · режим {best.regime}</blockquote>\n"
+                         "Orbis возвращён. Без подтверждённого сетапа бот в рынок не входит.")
 
     async def session_started(self, signal: Signal, info: dict) -> None:
+        if self.user["mode"] == config.MODE_DEMO:
+            return  # progress message already includes controls; avoid blocking training on image uploads
         lv: config.Level = info["level"]
         try:
             png = await asyncio.to_thread(charts.session_banner, signal.pair, info["stake"], info["expiration"], lv)
             await self.bot.send_photo(
                 self.chat_id, BufferedInputFile(png, "session.png"),
-                caption=(f"🔷 Торговая пара: <b>{signal.pair}</b>\n"
-                         f"🔷 Маржа сделки: <b>{money(info['stake'])}</b> · плечо {info['leverage']}x\n"
-                         f"🔷 Экспирация: <b>{info['expiration']}</b> · циклов: {lv.cycles}\n"
-                         f"🔷 Стратегия: <b>{lv.title}</b> · риск {lv.risk_pct:g}%\n\n"
-                         "🚀 <b>Торговая сессия запущена…</b>"))
+                caption=("<b>Сессия запущена</b>\n"
+                         f"<blockquote>Пара <b>{signal.pair}</b>\n"
+                         f"Маржа {money(info['stake'])} · плечо {info['leverage']}x\n"
+                         f"Экспирация {info['expiration']} · циклов {lv.cycles}\n"
+                         f"Стратегия {lv.name} · риск {lv.risk_pct:g}%</blockquote>"))
         except Exception:  # noqa: BLE001
             log.exception("session banner failed")
-        self.stop_msg = await self._send("⏹ Сессию можно остановить в любой момент — открытая позиция "
-                                         "будет закрыта по рынку.", reply_markup=kb.stop_kb())
+        self.stop_msg = await self._send("Сессию можно остановить в любой момент: открытая позиция "
+                                         "закроется по рынку.", reply_markup=kb.stop_kb())
 
     async def cycle_done(self, cycle: dict) -> None:
         t = cycle["trade"]
@@ -920,17 +973,22 @@ class TelegramSessionUI:
         # экран помечен «виртуально»). Не влияет на доставку сообщения.
         if self.user.get("mode") == config.MODE_DEMO:
             integration.record_shadow_from_trade(self.user["id"], t)
-        mark = "✅" if pnl > 0 else "❌"
         steps = "\n".join(e(s) for s in cycle["steps"])
         # Тихий режим (#11): карточка цикла — мелкое событие (в live без звука, в calm/digest в сводку).
         do_send, silent = integration.decide_delivery(self.user["id"], "cycle_card")
         if do_send:
-            await self._send(f"⚡ <b>Цикл {cycle['cycle']}</b> · {mark} <b>{money(pnl, True)}</b> · Сделок: "
-                             f"{len(cycle['trades'])}\n{t['pair']} · {'BUY' if t['side'] == 'buy' else 'SELL'}\n"
-                             f"<blockquote expandable>📋 Шаги\n{steps}</blockquote>",
+            dot = "🟢" if pnl > 0 else "🔴"
+            await self._send(f"<b>Цикл {cycle['cycle']}</b> · {money(pnl, True)} {dot} · сделок {len(cycle['trades'])}\n"
+                             f"{t['pair']} · {'BUY ▲' if t['side'] == 'buy' else 'SELL ▼'}\n"
+                             f"<blockquote expandable>Шаги\n{steps}</blockquote>",
                              disable_notification=silent)
 
     async def finished(self, s: dict) -> None:
+        if self.progress_msg:
+            try:
+                await self.progress_msg.edit_text("✅ Сессия завершена · результат сохранён в истории")
+            except TelegramBadRequest:
+                pass
         if self.stop_msg:
             try:
                 await self.stop_msg.edit_reply_markup(reply_markup=None)
@@ -947,26 +1005,28 @@ class TelegramSessionUI:
             log.exception("profit card failed")
             png = None
         n = s["wins"] + s["losses"]
-        head = (f"🟢 <b>Уровень {lv.id} — {lv.title} пройден!</b> 🏆" if s["level_passed"] else
-                f"{'🟢' if s['pnl'] >= 0 else '🔴'} <b>Сессия {lv.title} завершена</b>"
-                + (" (остановлена)" if s["status"] == "stopped" else ""))
-        table = (f"<pre>⏳ Экспирация    {s['expiration']}\n"
-                 f"🔄 Циклы         {len(s['cycles'])}\n"
-                 f"🎯 Точность      {s['accuracy']}% ({s['wins']}/{n})\n"
-                 f"💰 Профит        {money(s['pnl'], True)}\n"
-                 f"💼 Баланс        {money(s['start_balance'])} → {money(s['end_balance'])}\n"
-                 f"🟠 Orbis         {s['mints_left']}</pre>")
+        head = (f"<b>Уровень {lv.id} из {len(config.LEVELS)} пройден</b> · {lv.name}" if s["level_passed"] else
+                f"<b>Сессия {lv.name} завершена</b>" + (" (остановлена)" if s["status"] == "stopped" else ""))
+        table = (f"<blockquote>Экспирация   {s['expiration']}\n"
+                 f"Циклы        {len(s['cycles'])}\n"
+                 f"Точность     {s['accuracy']}% ({s['wins']}/{n})\n"
+                 f"Баланс       {money(s['start_balance'])} → {money(s['end_balance'])}\n"
+                 f"Orbis        {s['mints_left']}</blockquote>")
+        profit = f"Профит: <b>{money(s['pnl'], True)}</b> {'🟢' if s['pnl'] >= 0 else '🔴'}"
         extra = ""
+        if s["pnl"] < 0:
+            extra += (f"\n<i>Минус тоже записан в журнал. Стоп сработал как задумано: риск на сделку "
+                      f"был {lv.risk_pct:g}% депозита.</i>")
         if s["streak_bonus"]:
-            extra += f"\n🔥 Серия из {config.STREAK_SESSIONS} прибыльных сессий: +{config.units(s['streak_bonus'])}!"
+            extra += f"\nСерия из {config.STREAK_SESSIONS} прибыльных сессий: +{config.units(s['streak_bonus'])}"
         if s["level_passed"] and lv.id < len(config.LEVELS):
             nxt = config.get_level(lv.id + 1)
-            extra += f"\n🔓 Открыт уровень {nxt.id}: <b>{nxt.title}</b>"
+            extra += f"\nОткрыт уровень {nxt.id}: <b>{nxt.name}</b>"
             await db.update_user(self.user["id"], level=nxt.id)
         elif s["level_passed"]:
-            extra += ("\n🎉 <b>ПОЗДРАВЛЯЮ!</b> Ты прошёл все 5 уровней на DEMO. Дальше — TESTNET или свой "
-                      "счёт Bybit, когда будешь готов.")
-        caption = f"{head}\n\n{table}{extra}"
+            extra += ("\n<b>Все 5 уровней пройдены.</b> Ты видел, как работает учебная демосессия: "
+                      "и прибыльные циклы, и стопы. Учебные 8-секундные сделки не оценивают доходность стратегии. Дальше можно продолжать на демо.")
+        caption = f"{head}\n\n{table}\n{profit}{extra}"
         markup = kb.after_session(s["mode"], s["level_passed"] and lv.id < len(config.LEVELS))
         # Тихий режим (#11): итог сессии — важное событие (в calm приходит без звука, в digest — в сводку).
         do_send, silent = integration.decide_delivery(self.user["id"], "session_summary", "important")
@@ -982,6 +1042,11 @@ class TelegramSessionUI:
         await self._send(caption, reply_markup=markup, disable_notification=silent)
 
     async def failed(self, message: str) -> None:
+        if self.progress_msg:
+            try:
+                await self.progress_msg.edit_text(f"⚠️ Сессия остановлена: {e(message)}", reply_markup=kb.back_main())
+            except TelegramBadRequest:
+                pass
         if self.stop_msg:
             try:
                 await self.stop_msg.edit_reply_markup(reply_markup=None)
@@ -1002,20 +1067,21 @@ async def _launch_autotrade(bot: Bot, chat_id: int, user_id: int) -> None:
         await bot.send_message(chat_id, f"⚠️ {e(str(exc))}", reply_markup=markup)
         return
     stake_hint = (await at.get_balance(user)) * level.risk_pct / 100  # money at risk, not margin
-    caption = (f"🎯 <b>Уровень {level.id} из {len(config.LEVELS)}: {level.title}</b>\n\n{level.tagline}\n\n"
-               f"<pre>💰 Риск на сделку: {level.risk_pct:g}% (~{money(stake_hint)})\n"
-               f"🛡 Стоп / цель:    1,5 ATR / от 2R\n"
-               f"📈 Плечо:          до {level.leverage}x\n"
-               f"⏳ Экспирация:     {user['expiration']}\n"
-               f"🔄 Циклов:         {level.cycles} (1 Orbis за цикл)</pre>\n"
-               + ("💡 <i>Демо-счёт: реальные котировки Bybit, виртуальные деньги.</i>"
+    caption = (f"<b>Уровень {level.id} из {len(config.LEVELS)} · {level.name}</b>\n{level.tagline}\n\n"
+               f"<blockquote>Риск на сделку {level.risk_pct:g}% (~{money(stake_hint)})\n"
+               f"Стоп / цель 1,5 ATR / от 2R\n"
+               f"Плечо до {level.leverage}x\n"
+               f"Экспирация {user['expiration']}\n"
+               f"Циклов {level.cycles} · 1 Orbis за цикл</blockquote>\n"
+               + ("<i>Демо-счёт: виртуальные деньги. Источник котировок показан в сигнале.</i>"
                   if user["mode"] == config.MODE_DEMO else
-                  f"⚠️ <i>Реальные ордера на Bybit {mode_label(user)} с биржевыми TP/SL.</i>"))
+                  f"<i>Реальные ордера на Bybit {mode_label(user)} с биржевыми TP/SL.</i>"))
     # The banner is decoration: a render or upload failure must never block the session itself.
     try:
-        banner = await asyncio.to_thread(charts.level_banner, level, stake_hint, user["expiration"],
-                                         mode_label(user))
-        await bot.send_photo(chat_id, BufferedInputFile(banner, f"level{level.id}.png"), caption=caption)
+        if user["mode"] == config.MODE_DEMO:
+            await bot.send_message(chat_id, caption + f"\n<b>Быстрое демо: {at.DEMO_CYCLE_SECONDS} с на позицию.</b>")
+        else:
+            await _send_level_banner(bot, chat_id, user, level, stake_hint, caption)
     except Exception:  # noqa: BLE001
         log.exception("level banner failed for user %s", user_id)
         await bot.send_message(chat_id, caption)
@@ -1025,6 +1091,11 @@ async def _launch_autotrade(bot: Bot, chat_id: int, user_id: int) -> None:
     except at.TradeError as exc:
         await bot.send_message(chat_id, f"⚠️ {e(str(exc))}", reply_markup=kb.back_main())
     await schedule_pin_update(user_id)
+
+
+async def _send_level_banner(bot, chat_id, user, level, stake_hint, caption):
+    banner = await asyncio.to_thread(charts.level_banner, level, stake_hint, user["expiration"], mode_label(user))
+    await bot.send_photo(chat_id, BufferedInputFile(banner, f"level{level.id}.png"), caption=caption)
 
 
 async def launch_autotrade(bot: Bot, chat_id: int, user_id: int) -> None:
@@ -1044,7 +1115,7 @@ async def launch_autotrade(bot: Bot, chat_id: int, user_id: int) -> None:
             log.exception("failed to notify user %s about launch_autotrade error", user_id)
 
 
-@router.message(F.text.startswith(kb.REPLY_AUTOTRADE))
+@router.message(F.text.func(kb.is_autotrade_text))
 @router.message(Command("autotrade"))
 async def msg_autotrade(message: Message, bot: Bot) -> None:
     user = await ensure_user(message)
@@ -1077,7 +1148,7 @@ async def cb_stop(event) -> None:
 # ------------------------------------------------------------ engine hooks
 REASON_TEXT = {"tp": "Take-Profit ✅", "sl": "Stop-Loss ⛔", "expiry": "экспирация ⌛", "manual": "вручную",
                "stop": "остановка", "exchange": "на бирже", "error": "ошибка",
-               "admin": "оператором"}
+               "admin": "оператором", "liquidation": "ликвидация маржи ⚠️"}
 
 
 async def _on_trade_closed(trade: dict) -> None:
@@ -1227,4 +1298,7 @@ async def cmd_stats(message: Message) -> None:
 @router.message(F.text)
 async def fallback(message: Message) -> None:
     user = await ensure_user(message)
-    await message.answer("Не понял команду. Воспользуйся меню ниже.", reply_markup=kb.main_menu(user["mode"]))
+    await message.answer("🤔 Не понял сообщение. Все действия — на кнопках внизу экрана, а ниже — главное меню.",
+                         reply_markup=kb.reply_menu(user["mode"]))
+    await send_main_menu(message, user)
+

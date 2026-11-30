@@ -81,6 +81,12 @@ LOG_FORMAT = _env("LOG_FORMAT", "text").lower()  # "json" for structured Railway
 # it short; money/risk actions (keys, MAINNET, kill reset, transfers) need a fresher one.
 INIT_DATA_MAX_AGE = _env_int("INIT_DATA_MAX_AGE", 4 * 3600)
 SENSITIVE_AUTH_MAX_AGE = _env_int("SENSITIVE_AUTH_MAX_AGE", 15 * 60)
+# Stored Bybit keys are re-checked for Withdraw rights before real trades / transfers at most
+# this often; if Bybit is unreachable a past OK check covers the key for KEY_RECHECK_GRACE.
+KEY_RECHECK_INTERVAL = _env_int("KEY_RECHECK_INTERVAL", 3600)
+KEY_RECHECK_GRACE = _env_int("KEY_RECHECK_GRACE", 24 * 3600)
+# Behind Railway's proxy the client IP comes from X-Forwarded-For (rightmost public hop).
+TRUST_FORWARDED_FOR = _env_bool("TRUST_FORWARDED_FOR", ON_RAILWAY)
 
 # ----------------------------------------------------------------------- brand
 BRAND = "BLACKBOX"
@@ -121,11 +127,11 @@ DEMO_START_BALANCE = 10_000.0
 
 # ----------------------------------------------------------------- trading pairs
 PAIRS = [
-    "BTC/USDT", "ETH/USDT", "SOL/USDT", "TON/USDT", "XRP/USDT",
+    "BTC/USDT", "ETH/USDT", "SOL/USDT", "GRAM/USDT", "XRP/USDT",
     "DOGE/USDT", "AVAX/USDT", "LINK/USDT", "ADA/USDT", "NEAR/USDT",
     "SUI/USDT", "APT/USDT", "ARB/USDT", "OP/USDT", "DOT/USDT",
 ]
-TIMEFRAMES = ["1m", "5m", "15m", "1h", "4h"]
+TIMEFRAMES = ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "1d"]
 SCAN_TIMEFRAME = "1h"
 
 
@@ -175,6 +181,14 @@ def get_level(level_id: int) -> Level:
 # closed at market if neither TP nor SL was hit.
 EXPIRATIONS = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400}
 DEFAULT_EXPIRATION = "15m"
+# P0-5: entries are built on closed 1h candles with a 1.5*ATR(1h) stop and a >=2R target, which
+# need hours to resolve. A forced expiration of 1/5/15 min closes real positions near break-even
+# and bleeds two taker fees (~0.11% of notional) plus slippage every cycle with no edge — a slow,
+# predictable drain of a real deposit. On real accounts never force-close before the signal
+# horizon; DEMO keeps the user's chosen (short) expiration since it pays no fees/slippage.
+# Default 4h = the audit floor; the exact value (or dropping forced expiration for TP/SL+trailing)
+# is pending a backtest on real Bybit data with fees/slippage (P0-12) and owner confirmation.
+REAL_MIN_EXPIRATION_S = _env_int("REAL_MIN_EXPIRATION_S", 4 * 3600)
 
 # ------------------------------------------------------------- risk management
 # Deposit protection comes first. These limits are enforced in the execution
@@ -198,6 +212,7 @@ PYRAMID_AT_R = 1.0             # optional pyramiding: add once the position is +
 PYRAMID_SIZE = 0.5             # ... with half the original size, stop at the original entry
 REGIME_TIMEFRAME = "4h"        # trend regime: MA50 vs MA200
 ENTRY_TIMEFRAME = "1h"         # entries: RSI pullback + MACD histogram turn on closed candles
+MONEY_QUANT = "0.00000001"     # stored precision of every USD amount (Bybit settles USDT to 1e-8)
 SLIPPAGE_BPS = 3               # DEMO / backtest slippage, basis points
 
 # ------------------------------------------------------------------ unit economy (Orbis)
@@ -240,3 +255,7 @@ DEPOSIT_NETWORKS = {
 # ---------------------------------------------------------------- copytrading
 COPY_SCAN_INTERVAL = _env_int("COPY_SCAN_INTERVAL", 300)  # seconds between system-strategy scans
 COPY_EXPIRATION = "1h"
+# Demo traders on the copytrading board (badge «Демо», history simulated on real quotes,
+# copying allowed on DEMO only) — see services/sample_traders.py
+DEMO_TRADERS = _env_bool("DEMO_TRADERS", True)
+

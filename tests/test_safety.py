@@ -61,3 +61,16 @@ async def test_validate_keys_rejects_when_permissions_unreadable(monkeypatch):
     monkeypatch.setattr(md, "_usdt_from_balance", lambda _b: 0.0)
     with pytest.raises(md.ExchangeError):
         await md.validate_keys(config.MODE_MAINNET, ("key", "secret"))
+
+
+async def test_real_expiration_never_below_signal_horizon():
+    """P0-5: a real position must not be force-closed before the 1h-signal horizon, which would
+    bleed taker fees every cycle. DEMO keeps the chosen short expiration (it pays no fees)."""
+    assert at.expiration_seconds(config.MODE_DEMO, "15m") == config.EXPIRATIONS["15m"]
+    assert at.expiration_seconds(config.MODE_DEMO, "1m") == config.EXPIRATIONS["1m"]
+    for short in ("1m", "5m", "15m", "1h"):
+        for mode in (config.MODE_TESTNET, config.MODE_MAINNET):
+            assert at.expiration_seconds(mode, short) >= config.REAL_MIN_EXPIRATION_S
+    # a real expiration already at/above the floor is left untouched
+    assert at.expiration_seconds(config.MODE_MAINNET, "4h") == max(
+        config.EXPIRATIONS["4h"], config.REAL_MIN_EXPIRATION_S)

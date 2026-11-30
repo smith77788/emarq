@@ -31,6 +31,9 @@ SECRET_PATTERNS = [
     ("private key", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----")),
     ("assigned secret", re.compile(
         r"(?i)\b(api_secret|secret_key|bybit_secret|encryption_key|bot_token|private_key)\s*[=:]\s*['\"][^'\"\s]{16,}['\"]")),
+    ("Anthropic API key", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}")),
+    ("OpenAI API key", re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9]{32,}")),
+    ("AWS access key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
     ("BIP-39 mnemonic", re.compile(r"(?i)\b(mnemonic|seed[_ ]?phrase)\s*[=:]\s*['\"](?:[a-z]+\s+){11,23}[a-z]+['\"]")),
 ]
 FORBIDDEN_FILES = [re.compile(p) for p in (r"(^|/)\.env$", r"\.db(-\w+)?$", r"(^|/)data/", r"\.pem$", r"\.key$")]
