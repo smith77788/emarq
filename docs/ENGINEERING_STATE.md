@@ -40,6 +40,7 @@ replace stale lines instead of appending history).
   Stage 2 retention (personal reasons, caps, shared push ledger, opt-out) and stage 3 channel autoposting
   (digest/evening hall/weekly results to channel_id) — both switchable in `/autopilot`.
   Stage 4 personal weekly goals (`/challenge`, Mint reward paid once) and stage 5 weekly results in chat leagues.
+  Stage 6: group welcome, FAQ answers in channel comments, traffic sources in the morning report and `/sources`.
 
 ## Enforced vs unenforced rules
 

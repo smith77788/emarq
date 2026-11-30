@@ -46,9 +46,11 @@ REPORT_HOUR = 10             # morning report, Kyiv (minute 5, after the daily s
 CLEAN_HOUR = 4
 EVENTS_KEEP = 500
 
-FEATURES = ("hall", "ai_cards", "round", "charts", "retention", "channel", "challenge", "chats")
+FEATURES = ("hall", "ai_cards", "round", "charts", "retention", "channel", "challenge", "chats", "welcome",
+            "comments")
 DEFAULTS: dict[str, str] = {"hall": "1", "ai_cards": "1", "round": "1", "charts": "1", "retention": "1",
-                             "channel": "1", "challenge": "1", "chats": "1", "hall_cap": "200", "channel_id": "-1002543037021"}
+                             "channel": "1", "challenge": "1", "chats": "1",
+                             "welcome": "1", "comments": "1", "hall_cap": "200", "channel_id": "-1002543037021"}
 CAP_MIN, CAP_MAX = 20, 1000
 
 SCHEMA = """
@@ -401,6 +403,8 @@ async def report(now: float | None = None) -> str:
              f"📤 Отправлено inline-карточек: {shares}",
              f"🛠 Перезапусков сервисов: {restarts} · тревог: {alerts}",
              f"⚙️ Лимит залов сейчас: {live_cap()} из {configured_cap()}"]
+    from bot.autopilot import sources
+    lines += ["", await sources.section(start, end, f"за {day.strftime('%d.%m')}")]
     return "\n".join(lines)
 
 
