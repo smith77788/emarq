@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pandas as pd
 import qrcode
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 from qrcode.image.styledpil import StyledPilImage
 from qrcode.image.styles.moduledrawers.pil import RoundedModuleDrawer
 
@@ -203,6 +203,16 @@ def pill(img: Image.Image, x: float, y: float, w: float, h: float, label: str) -
 
 
 def watermark(img: Image.Image) -> None:
+    # DESIGN-SPEC B5: the footer used to sit over the base of the art. Lay it on a bottom
+    # scrim — BG from 0 at the top of a 64px band to 80% at the very bottom — so the line
+    # reads whatever the render shows beneath it.
+    band = 64 * S
+    ramp = Image.new("L", (1, band))
+    for i in range(band):
+        ramp.putpixel((0, i), int(204 * i / band))
+    scrim = Image.new("RGBA", (img.width, band), rgba(BG, 1))
+    scrim.putalpha(ramp.resize((img.width, band)))
+    img.alpha_composite(scrim, (0, img.height - band))
     w, h = img.size[0] / S, img.size[1] / S
     text(img, (w - 28, h - 28), f"{BRAND} · {SLOGAN.upper()}" if len(SLOGAN) < 40 else BRAND,
          mono(12, 500), (255, 255, 255, 89), track=0.18, anchor="rs")
@@ -273,6 +283,21 @@ def profit_card(*, pnl: float, pair: str, direction: str, cycles: list[dict], le
         fade_left(hero, 0.40, 0.62)
         fade_bottom(hero, 0.55)
         img.alpha_composite(hero)
+        # DESIGN-SPEC B3: the sum and pair line sit top-right, over the hero (the gold cup).
+        # Lay a dark scrim there — strongest at the top-right corner, fading left past x≈0.45W
+        # and down past y≈460 — so the numbers keep L* ≤ 6 beneath them whatever the render.
+        sw, sh = W * S, 460 * S
+        hramp = Image.new("L", (sw, 1))
+        for x in range(sw):
+            hramp.putpixel((x, 0), int(255 * max(0.0, (x / sw - 0.45) / 0.55)))
+        vramp = Image.new("L", (1, sh))
+        for y in range(sh):
+            vramp.putpixel((0, y), int(255 * (1 - y / sh)))
+        alpha = ImageChops.multiply(hramp.resize((sw, sh)), vramp.resize((sw, sh))).point(
+            lambda v: int(v * 235 / 255))
+        scrim = Image.new("RGBA", (sw, sh), rgba(BG, 1))
+        scrim.putalpha(alpha)
+        img.alpha_composite(scrim, (0, 0))
 
     logo(img)
     chip = mode_label.upper()
@@ -352,11 +377,11 @@ def profit_card(*, pnl: float, pair: str, direction: str, cycles: list[dict], le
     ImageDraw.Draw(img).line(pts, fill=rgb(line_col), width=4 * S, joint="curve")
     d = ImageDraw.Draw(img)
     for i, (x, y) in enumerate(pts):
-        col = {"start": "#648ef4", "plus": "#78f0a9", "minus": "#eb4e5f"}[kinds[i]]
+        col = {"start": "#99a9ca", "plus": "#78f0a9", "minus": "#eb4e5f"}[kinds[i]]
         r = 7 * S
         d.ellipse([x - r, y - r, x + r, y + r], fill=rgb(col), outline=rgb(BG), width=3 * S)
     lx = px0 + 28
-    for lab, col in (("старт цикла", "#648ef4"), ("плюс", "#78f0a9"), ("минус", "#eb4e5f")):
+    for lab, col in (("старт цикла", "#99a9ca"), ("плюс", "#78f0a9"), ("минус", "#eb4e5f")):
         d.ellipse([lx * S, (py1 - 34) * S, (lx + 8) * S, (py1 - 26) * S], fill=rgb(col))
         text(img, (lx + 16, py1 - 25), lab, mono(14, 500), rgb(MUTED))
         lx += 16 + tw(lab, mono(14, 500)) / S + 28
