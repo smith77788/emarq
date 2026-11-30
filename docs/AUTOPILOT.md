@@ -30,7 +30,7 @@ a blocked bot is an opt-out. **Engagement only**: no deposit prompts, no fake wi
 
 ## Stage 3: channel on autopilot (`channel.py`, switch `channel`, setting `channel_id`)
 
-Default channel `-1002543037021` (change: `/channel -100…`). The bot must be a channel admin with post rights.
+Default channel `-1002543037021` (change: `/apchannel -100…`; `/channel` is the separate BLACKBOX editor). The bot must be a channel admin with post rights.
 Kyiv schedule, each post at most once (`channel_post` claim) and only within 3 h of its time:
 12:00 digest (payouts, movers, MINT AI's real accuracy), 19:00 Live Hall invite (week's world table, «launch the hall
 in your chat» button), Monday 10:30 last week's results (World Round top 3 with prizes, hall top 3; skipped when
