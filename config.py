@@ -181,6 +181,14 @@ def get_level(level_id: int) -> Level:
 # closed at market if neither TP nor SL was hit.
 EXPIRATIONS = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400}
 DEFAULT_EXPIRATION = "15m"
+# P0-5: entries are built on closed 1h candles with a 1.5*ATR(1h) stop and a >=2R target, which
+# need hours to resolve. A forced expiration of 1/5/15 min closes real positions near break-even
+# and bleeds two taker fees (~0.11% of notional) plus slippage every cycle with no edge — a slow,
+# predictable drain of a real deposit. On real accounts never force-close before the signal
+# horizon; DEMO keeps the user's chosen (short) expiration since it pays no fees/slippage.
+# Default 4h = the audit floor; the exact value (or dropping forced expiration for TP/SL+trailing)
+# is pending a backtest on real Bybit data with fees/slippage (P0-12) and owner confirmation.
+REAL_MIN_EXPIRATION_S = _env_int("REAL_MIN_EXPIRATION_S", 4 * 3600)
 
 # ------------------------------------------------------------- risk management
 # Deposit protection comes first. These limits are enforced in the execution

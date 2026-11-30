@@ -398,6 +398,18 @@ async def guard(user: dict, mode: str, plan: Plan, balance: float) -> None:
 _trade_events: dict[int, asyncio.Event] = {}
 
 
+def expiration_seconds(mode: str, expiration: str) -> int:
+    """Seconds until a position is force-closed at market if neither TP nor SL is hit.
+
+    P0-5: on real accounts never shorter than REAL_MIN_EXPIRATION_S. A sub-horizon expiry closes
+    trades near break-even and drains taker fees with no edge; DEMO keeps the chosen value (it pays
+    no fees/slippage)."""
+    base = config.EXPIRATIONS.get(expiration, 900)
+    if mode != config.MODE_DEMO:
+        return max(base, config.REAL_MIN_EXPIRATION_S)
+    return base
+
+
 async def open_trade(user_id: int, *, pair: str, side: str, level_id: int, expiration: str,
                      source: str, mode: str | None = None, stake: float | None = None,
                      session_id: int | None = None, cycle: int | None = None,
@@ -439,7 +451,7 @@ async def open_trade(user_id: int, *, pair: str, side: str, level_id: int, expir
             raise TradeError(f"Максимум {config.MAX_OPEN_POSITIONS} открытых позиций")
         if mode != config.MODE_DEMO and any(t["pair"] == pair and t["mode"] == mode for t in opened):
             raise TradeError(f"По {pair} уже есть открытая позиция")
-        exp_s = config.EXPIRATIONS.get(expiration, 900)
+        exp_s = expiration_seconds(mode, expiration)
         if source in ("auto", "copy"):
             exp_s = max(exp_s, config.EXPIRATIONS["4h"])
         if atr is None:
@@ -1072,8 +1084,7 @@ async def _run_session(rs: RunningSession, user: dict, level: config.Level, star
                        ui: SessionUI) -> None:
     user_id, mode = user["id"], user["mode"]
     training = mode == config.MODE_DEMO and int(user["demo_progress"]) < 5
-    exp_s = (DEMO_CYCLE_SECONDS if training else
-             config.EXPIRATIONS.get(user["expiration"], 60))
+    exp_s = DEMO_CYCLE_SECONDS if training else expiration_seconds(mode, user["expiration"])
     total_pnl, wins, losses = money.ZERO, 0, 0
     status, note = "finished", None
     first_signal: Signal | None = None
