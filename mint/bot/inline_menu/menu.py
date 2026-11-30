@@ -635,7 +635,8 @@ async def on_ai(cb: CallbackQuery) -> None:
 @router.message(Command("inlinestats"))
 async def on_stats(message: Message) -> None:
     """24. Which inline cards people actually send (admins only)."""
-    if message.from_user.id not in settings.admin_ids:
+    from bot.autopilot import core as autopilot
+    if not await autopilot.is_owner(message.from_user.id):
         return
     lang = lang_of(message.from_user.language_code)
     rows = await istore.share_stats(7)

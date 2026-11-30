@@ -10,7 +10,6 @@ from aiogram.filters import Command
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from bot.autopilot import core
-from bot.config import settings
 
 router = Router(name="mint_autopilot")
 
@@ -19,8 +18,8 @@ LABELS = {"hall": "🏟 Живой зал", "ai_cards": "🤖 Прогнозы �
 CAP_STEP = 50
 
 
-def _is_admin(uid: int) -> bool:
-    return uid in settings.admin_ids
+async def _is_admin(uid: int) -> bool:
+    return await core.is_owner(uid)
 
 
 def _ago(ts: float, now: float) -> str:
@@ -50,7 +49,7 @@ async def panel(now: float | None = None) -> tuple[str, InlineKeyboardMarkup]:
               else f"🔴 нет {int((now - core.S.fail_since) // 60)} мин" if core.S.fail_since else "—")
     lines += ["", f"🏟 Живых залов: {live} · лимит {core.live_cap()} из {core.configured_cap()} · правки ×{core.pace()}",
               f"📡 Котировки: {quotes}",
-              f"📣 Канал: <code>{html.escape(core.S.settings.get('channel_id') or '—')}</code> · /channel ID — сменить",
+              f"📣 Канал: <code>{html.escape(core.S.settings.get('channel_id') or '—')}</code> · /apchannel ID — сменить",
               "", "<b>Последние события</b>"]
     for ev in await core.events(6):
         t = datetime.fromtimestamp(ev["at"], core.KYIV).strftime("%d.%m %H:%M")
@@ -68,22 +67,22 @@ async def panel(now: float | None = None) -> tuple[str, InlineKeyboardMarkup]:
 
 @router.message(Command("autopilot"))
 async def cmd_autopilot(message: Message) -> None:
-    if not _is_admin(message.from_user.id):
+    if not await _is_admin(message.from_user.id):
         return
     text, kb = await panel()
     await message.answer(text, reply_markup=kb)
 
 
-@router.message(Command("channel"))
+@router.message(Command("apchannel"))
 async def cmd_channel(message: Message) -> None:
-    """/channel -100123… — the channel the autopilot posts to (the bot must be its admin)."""
-    if not _is_admin(message.from_user.id):
+    """/apchannel -100123… — the channel the autopilot posts to (the bot must be its admin)."""
+    if not await _is_admin(message.from_user.id):
         return
     arg = (message.text or "").split(maxsplit=1)[1:]
     raw = arg[0].strip() if arg else ""
     if not raw.lstrip("-").isdigit():
         await message.answer(f"Сейчас: <code>{html.escape(core.S.settings.get('channel_id') or '—')}</code>\n"
-                             "Сменить: /channel -1001234567890 (бот должен быть админом канала)")
+                             "Сменить: /apchannel -1001234567890 (бот должен быть админом канала)")
         return
     await core.set_setting("channel_id", raw, message.from_user.id)
     await message.answer(f"Канал автопилота: <code>{raw}</code>")
@@ -91,7 +90,7 @@ async def cmd_channel(message: Message) -> None:
 
 @router.callback_query(F.data.startswith("ap:"))
 async def cb_autopilot(cb: CallbackQuery) -> None:
-    if not _is_admin(cb.from_user.id):
+    if not await _is_admin(cb.from_user.id):
         await cb.answer()
         return
     parts = cb.data.split(":")

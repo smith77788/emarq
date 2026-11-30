@@ -178,6 +178,23 @@ async def events(limit: int = 10) -> list[dict]:
         return [dict(r) for r in rows]
 
 
+async def owners() -> list[int]:
+    """Who runs the bot: ADMIN_TG_IDS plus owners enrolled with the setup code (admin_role)."""
+    from bot.config import settings
+    ids = list(settings.admin_ids)
+    try:
+        async with connection() as db:
+            rows = await (await db.execute("SELECT tg_id FROM admin_role WHERE role='owner'")).fetchall()
+        ids += [int(r[0]) for r in rows if int(r[0]) not in ids]
+    except aiosqlite.OperationalError:
+        pass                                   # admin_role not created yet
+    return ids
+
+
+async def is_owner(uid: int) -> bool:
+    return uid in await owners()
+
+
 async def alert(key: str, text: str, now: float | None = None) -> bool:
     """Tell the admins, at most once per ALERT_COOLDOWN_S for the same key."""
     from bot.config import settings
@@ -187,7 +204,7 @@ async def alert(key: str, text: str, now: float | None = None) -> bool:
     S.alerts[key] = now
     if S.bot is None:
         return False
-    for admin in settings.admin_ids:
+    for admin in await owners():
         try:
             await S.bot.send_message(admin, "🛰 <b>Автопилот MINT</b>\n" + text)
         except Exception as exc:  # noqa: BLE001 — one admin must not stop the others
@@ -419,7 +436,7 @@ async def run(bot) -> None:
             if now >= next_report:
                 next_report = _next_at(REPORT_HOUR, 5, now + 60)
                 text = await report(now)
-                for admin in settings.admin_ids:
+                for admin in await owners():
                     try:
                         await bot.send_message(admin, text)
                     except Exception as exc:  # noqa: BLE001

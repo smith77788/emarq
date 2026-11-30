@@ -173,7 +173,7 @@ class Stage23(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await channel.tick(self.bot, kyiv(2026, 11, 25, 19, 5)), [("evening", "off")])
 
     async def test_panel_channel_controls(self):
-        msg = SimpleNamespace(from_user=SimpleNamespace(id=99), text="/channel -100777", answer=AsyncMock())
+        msg = SimpleNamespace(from_user=SimpleNamespace(id=99), text="/apchannel -100777", answer=AsyncMock())
         await handlers.cmd_channel(msg)
         msg.answer.assert_not_awaited(); self.assertEqual(channel.channel_id(), CH)
         msg.from_user.id = 1
@@ -188,6 +188,21 @@ class Stage23(unittest.IsolatedAsyncioTestCase):
         await handlers.cb_autopilot(c)
         self.assertEqual(len(sent_to(self.bot, -100777)), 1)
         self.assertIn("опубликован", c.answer.await_args.args[0])
+
+    async def test_enrolled_owner_runs_the_panel_and_gets_alerts(self):
+        msg = SimpleNamespace(from_user=SimpleNamespace(id=777), answer=AsyncMock())
+        await handlers.cmd_autopilot(msg)
+        msg.answer.assert_not_awaited()
+        async with core.connection() as db:          # owner enrolled with the setup code, not in ADMIN_TG_IDS
+            await db.execute("CREATE TABLE IF NOT EXISTS admin_role(tg_id INTEGER PRIMARY KEY, role TEXT NOT NULL, "
+                             "granted_by INTEGER NOT NULL, created_at INTEGER NOT NULL)")
+            await db.execute("INSERT INTO admin_role VALUES(777,'owner',777,0), (778,'editor',777,0)")
+            await db.commit()
+        await handlers.cmd_autopilot(msg)
+        msg.answer.assert_awaited_once()
+        self.assertEqual(await core.owners(), [1, 2, 777])
+        await core.alert("x", "test", 1.0)
+        self.assertEqual([c.args[0] for c in self.bot.send_message.await_args_list], [1, 2, 777])
 
 unittest.main(verbosity=1)
 '''
