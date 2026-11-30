@@ -61,6 +61,9 @@ class InlineMenu(unittest.IsolatedAsyncioTestCase):
         await store.init()
         from bot.floor import store as hall_store
         await hall_store.init()
+        from bot.inline_menu import store as inline_store, quotes
+        await inline_store.init()
+        quotes._cache.clear()
         menu._pairs_cache = (0.0, [])
         FakeApi.calls, FakeApi.fail = 0, False
 
@@ -111,11 +114,11 @@ class InlineMenu(unittest.IsolatedAsyncioTestCase):
         pair = next(r for r in res if r.id == "p:3")
         self.assertIn("BTC/USD", pair.title); self.assertIn("95%", pair.title)
         self.assertIn("start=ref_42", pair.reply_markup.inline_keyboard[0][0].url)
-        self.assertEqual(pair.reply_markup.inline_keyboard[1][0].switch_inline_query_current_chat, "пары")
+        self.assertEqual(pair.reply_markup.inline_keyboard[2][0].switch_inline_query_current_chat, "пары")
         lp = pair.input_message_content.link_preview_options
-        self.assertTrue(lp.url.startswith("https://mint.example/inline-cards/"))
+        self.assertTrue(lp.url.startswith("https://mint.example/inline-chart/3.jpg?i=1m&l=ru"))
         self.assertTrue(lp.show_above_text and lp.prefer_large_media)
-        self.assertEqual(pair.thumbnail_url, lp.url)
+        self.assertEqual(pair.thumbnail_url, lp.url + "&s=t")
         self.assertIn("риском", pair.input_message_content.message_text)   # every pitch carries the risk line
         top = next(r for r in res if r.id == "qf:top")
         self.assertEqual(top.reply_markup.inline_keyboard[0][0].switch_inline_query_current_chat, "топ")

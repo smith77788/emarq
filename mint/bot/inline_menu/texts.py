@@ -137,3 +137,152 @@ def tr(key: str, lang: str | None = None, **kw) -> str:
     code = lang_of(lang)
     kw.setdefault("risk", RISK[code])
     return TEXTS[code][key].format(**kw)
+
+
+# ─────────────────────────── the 25 upgrades ───────────────────────────
+TEXTS["ru"].update({
+    # pair cards with a live chart
+    "pair_card_live": "💱 <b>{symbol}</b> · <code>{price}</code> ({change}% {tf})\nВыплата брокера сейчас: <b>{payout}%</b>\n\n"
+                      "MINT AUTOBOT сам анализирует эту пару (тренд, MACD, RSI) и входит в сделки за тебя. "
+                      "Попробуй на демо, без депозита.\n{risk}",
+    "pair_title_live": "{symbol} · {price} ({change}%) · выплата {payout}%",
+    "btn_refresh": "🔄 Обновить", "btn_fav": "⭐", "btn_ai": "🤖 Прогноз ИИ",
+    "fav_on": "⭐ {symbol} в избранном. Найдёте по запросу «избранное».", "fav_off": "Убрано из избранного: {symbol}",
+    "refreshed": "График обновлён",
+    "tf": {"1m": "за час", "5m": "за 5 ч", "15m": "за 15 ч", "1h": "за 60 ч"},
+    "chart_chip": "Выплата {p}%", "chart_foot": "Реальная котировка Binodex",
+    # MINT AI live card
+    "ai_t": "🤖 Прогноз MINT AI: {symbol} {arrow}", "ai_d": "Живая карточка: через минуту сама покажет, угадал ли ИИ",
+    "ai_head": "🤖 <b>MINT AI · {symbol}</b>\nПрогноз на 60 сек: <b>{arrow}</b>\nВход: <code>{entry}</code>{rsi}",
+    "ai_rsi": " · RSI {rsi}",
+    "ai_wait": "⏳ Итог в {at} (Киев) появится прямо здесь",
+    "ai_win": "✅ <b>MINT AI угадал:</b> {entry} → {exit}", "ai_loss": "❌ <b>MINT AI ошибся:</b> {entry} → {exit}",
+    "ai_draw": "➖ Цена не изменилась: {entry}", "ai_void": "⚪ Не засчитано: нет котировки",
+    "ai_votes": "Чат: 👍 согласны {a} · 👎 против {b}",
+    "ai_against_right": "Правы против ИИ: {b} 🎯",
+    "ai_acc": "🎯 Точность MINT AI сегодня: {w} из {n}", "ai_acc_none": "🎯 Точность MINT AI сегодня: ещё нет итогов",
+    "btn_agree": "👍 Согласен · {n}", "btn_against": "👎 Против · {n}", "btn_new_ai": "🤖 Новый прогноз",
+    "ai_voted": "Голос принят", "ai_closed": "Прогноз уже закрыт",
+    "ai_none_t": "MINT AI сейчас без сигнала", "ai_none_d": "Мало свечей или нет котировки. Попробуйте через минуту",
+    "arrow_up": "⬆️ ВВЕРХ", "arrow_down": "⬇️ ВНИЗ",
+    # movers, sessions
+    "mv_up": "🚀 Растут за час", "mv_down": "📉 Падают за час",
+    "mv_card": "<b>{label}</b>\n\n{lines}\n\nРеальные котировки Binodex, изменение за последний час.\n{risk}",
+    "mv_desc": "Подборка по реальным котировкам · отправить в чат",
+    "ses_t": "🕐 Какие биржи открыты сейчас", "ses_d": "Сидней, Токио, Лондон, Нью-Йорк · OTC 24/7",
+    "ses_card": "🕐 <b>Торговые сессии сейчас</b>\n\n{lines}\n\n🌙 OTC-пары в MINT торгуются 24/7.",
+    "ses_open": "🟢 {city}: открыта до {until}", "ses_closed": "⚪ {city}: закрыта, откроется {at}",
+    "cities": {"sydney": "Сидней", "tokyo": "Токио", "london": "Лондон", "newyork": "Нью-Йорк"},
+    "ses_time": "{hm} по Киеву",
+    # league cards
+    "top_t": "🏆 Топ-10 Мирового раунда", "top_d": "Таблица недели по реальным прогнозам",
+    "top_card": "🏆 <b>Мировой раунд MINT · топ-10</b>\nНеделя {week}\n\n{lines}",
+    "top_row": "{i} {name} — {points} из {resolved}", "top_empty": "Пока никто не сыграл. Будь первым 👇",
+    "vs_t": "🤖 Люди против MINT AI", "vs_d": "Счёт за сегодня по реальной котировке",
+    "vs_card": "🤖 <b>Люди против MINT AI · сегодня</b>\n\nЛюди: {h}\nMINT AI: {a}\n\nСможешь точнее ИИ? 👇",
+    "vs_pct": "<b>{pct}%</b> верных ({n})", "vs_none": "ещё нет итогов",
+    "lg_t": "👥 Лиги чатов", "lg_d": "Какие групповые чаты сильнее",
+    "lg_card": "👥 <b>Лиги чатов MINT</b> · неделя {week}\n\n{lines}\n\nДобавь бота в свой чат и напиши /league.",
+    "lg_row": "{i} {title} — {points} очк. · {members} уч.", "lg_empty": "Ни одной лиги в таблице. Твой чат может стать первым.",
+    "me_t": "📊 Моя статистика", "me_d": "Прогнозы недели: точность и место",
+    "me_card": "📊 <b>Моя неделя в Мировом раунде</b>\n\nВерных: <b>{points}</b> из {resolved} ({pct}%)\nМесто: #{rank}\nПрогнозов сегодня: {today}",
+    "me_none": "📊 <b>Моя неделя в Мировом раунде</b>\n\nЕщё ни одного итога на этой неделе. Сыграй раунд 👇",
+    "inv_t": "🎁 Моё приглашение", "inv_d": "Личная ссылка · приглашено {invited}, зарегистрировались {joined}",
+    "inv_card": "🎁 <b>Приглашаю в MINT AUTOBOT</b>\n\nПо моей ссылке на старте {welcome} Минтов на демо, без депозита.\n{risk}",
+    # calculator, digest, help, popular
+    "calc_t": "🧮 ${stake} при выплате {payout}%", "calc_d": "Верный прогноз +${win} · неверный −${stake}",
+    "calc_card": "🧮 <b>Калькулятор выплаты</b>\n\nСтавка: <b>${stake}</b> · выплата {payout}%\n"
+                 "✅ Прогноз верный: <b>+${win}</b> (вернётся ${back})\n❌ Прогноз неверный: <b>−${stake}</b>\n\n"
+                 "Выплата меньше 100%: чтобы выйти в плюс, нужно угадывать больше {be}% сделок.\n{risk}",
+    "dg_t": "📰 Дайджест рынка", "dg_d": "Выплаты, движения за час, точность ИИ — одной карточкой",
+    "dg_card": "📰 <b>Дайджест MINT · {hm}</b>\n\n<b>Топ выплат</b>\n{top}\n\n<b>За час</b>\n{moves}\n\n{ai}\n\n{risk}",
+    "dg_nomoves": "Котировки обновляются",
+    "help_t": "💡 Как пользоваться меню", "help_d": "Примеры запросов: зал, eur 5м, 100 92, избранное",
+    "help_card": "💡 <b>@{bot} в любом чате</b>\n\n"
+                 "• <code>@{bot} зал</code> — живой зал: чат торгует командой\n"
+                 "• <code>@{bot} eur 5м</code> — график пары, таймфрейм 1м/5м/15м/1ч\n"
+                 "• <code>@{bot} ии btc</code> — живой прогноз MINT AI\n"
+                 "• <code>@{bot} евро</code>, <code>биткоин</code>, <code>золото</code> — поиск по-русски\n"
+                 "• <code>@{bot} растут</code> / <code>падают</code> — движения за час\n"
+                 "• <code>@{bot} 100 92</code> — калькулятор выплаты\n"
+                 "• <code>@{bot} избранное</code>, <code>недавние</code>, <code>дайджест</code>, <code>сессии</code>",
+    "pop_t": "🔥 Популярное", "pop_d": "Что чаще всего отправляют",
+    "fav_empty_t": "⭐ Избранное пусто", "fav_empty_d": "Нажмите ⭐ на карточке пары, чтобы добавить",
+    "recent_empty_t": "🕘 Недавних пар нет", "recent_empty_d": "Найдите пару: eur, btc, золото",
+    "console_rank": "💎 {tokens} Минтов · #{rank} недели · мой MINT", "risk_line": "{risk}",
+    "stats_title": "📈 <b>Отправки inline-карточек</b> · 7 дней\n\n{lines}",
+    "stats_empty": "За 7 дней отправок не было. Включите /setinlinefeedback в @BotFather, чтобы считать их.",
+})
+TEXTS["en"].update({
+    "pair_card_live": "💱 <b>{symbol}</b> · <code>{price}</code> ({change}% {tf})\nBroker payout right now: <b>{payout}%</b>\n\n"
+                      "MINT AUTOBOT analyses this pair (trend, MACD, RSI) and enters trades for you. "
+                      "Try it on demo, no deposit.\n{risk}",
+    "pair_title_live": "{symbol} · {price} ({change}%) · payout {payout}%",
+    "btn_refresh": "🔄 Refresh", "btn_fav": "⭐", "btn_ai": "🤖 AI call",
+    "fav_on": "⭐ {symbol} saved. Find it with “favorites”.", "fav_off": "Removed from favorites: {symbol}",
+    "refreshed": "Chart refreshed",
+    "tf": {"1m": "1h", "5m": "5h", "15m": "15h", "1h": "60h"},
+    "chart_chip": "Payout {p}%", "chart_foot": "Real Binodex quote",
+    "ai_t": "🤖 MINT AI call: {symbol} {arrow}", "ai_d": "A live card: in a minute it shows whether the AI was right",
+    "ai_head": "🤖 <b>MINT AI · {symbol}</b>\n60-second call: <b>{arrow}</b>\nEntry: <code>{entry}</code>{rsi}",
+    "ai_rsi": " · RSI {rsi}",
+    "ai_wait": "⏳ The result at {at} (Kyiv) appears right here",
+    "ai_win": "✅ <b>MINT AI was right:</b> {entry} → {exit}", "ai_loss": "❌ <b>MINT AI was wrong:</b> {entry} → {exit}",
+    "ai_draw": "➖ The price did not move: {entry}", "ai_void": "⚪ Not counted: no quote",
+    "ai_votes": "Chat: 👍 agree {a} · 👎 against {b}",
+    "ai_against_right": "Right against the AI: {b} 🎯",
+    "ai_acc": "🎯 MINT AI accuracy today: {w} of {n}", "ai_acc_none": "🎯 MINT AI accuracy today: no results yet",
+    "btn_agree": "👍 Agree · {n}", "btn_against": "👎 Against · {n}", "btn_new_ai": "🤖 New call",
+    "ai_voted": "Vote counted", "ai_closed": "This call is closed",
+    "ai_none_t": "MINT AI has no signal now", "ai_none_d": "Too few candles or no quote. Try again in a minute",
+    "arrow_up": "⬆️ UP", "arrow_down": "⬇️ DOWN",
+    "mv_up": "🚀 Rising this hour", "mv_down": "📉 Falling this hour",
+    "mv_card": "<b>{label}</b>\n\n{lines}\n\nReal Binodex quotes, change over the last hour.\n{risk}",
+    "mv_desc": "A set on real quotes · send to a chat",
+    "ses_t": "🕐 Which markets are open now", "ses_d": "Sydney, Tokyo, London, New York · OTC 24/7",
+    "ses_card": "🕐 <b>Trading sessions now</b>\n\n{lines}\n\n🌙 OTC pairs in MINT trade 24/7.",
+    "ses_open": "🟢 {city}: open until {until}", "ses_closed": "⚪ {city}: closed, opens {at}",
+    "cities": {"sydney": "Sydney", "tokyo": "Tokyo", "london": "London", "newyork": "New York"},
+    "ses_time": "{hm} Kyiv time",
+    "top_t": "🏆 World Round top 10", "top_d": "This week's table on real calls",
+    "top_card": "🏆 <b>MINT World Round · top 10</b>\nWeek {week}\n\n{lines}",
+    "top_row": "{i} {name} — {points} of {resolved}", "top_empty": "Nobody has played yet. Be the first 👇",
+    "vs_t": "🤖 Humans vs MINT AI", "vs_d": "Today's score on the real quote",
+    "vs_card": "🤖 <b>Humans vs MINT AI · today</b>\n\nHumans: {h}\nMINT AI: {a}\n\nCan you beat the AI? 👇",
+    "vs_pct": "<b>{pct}%</b> right ({n})", "vs_none": "no results yet",
+    "lg_t": "👥 Chat leagues", "lg_d": "Which group chats are stronger",
+    "lg_card": "👥 <b>MINT chat leagues</b> · week {week}\n\n{lines}\n\nAdd the bot to your chat and type /league.",
+    "lg_row": "{i} {title} — {points} pts · {members} members", "lg_empty": "No leagues in the table yet. Your chat can be first.",
+    "me_t": "📊 My stats", "me_d": "This week's calls: accuracy and rank",
+    "me_card": "📊 <b>My World Round week</b>\n\nRight: <b>{points}</b> of {resolved} ({pct}%)\nRank: #{rank}\nCalls today: {today}",
+    "me_none": "📊 <b>My World Round week</b>\n\nNo results this week yet. Play a round 👇",
+    "inv_t": "🎁 My invitation", "inv_d": "Personal link · invited {invited}, signed up {joined}",
+    "inv_card": "🎁 <b>Join me on MINT AUTOBOT</b>\n\nThrough my link you start with {welcome} demo Mints, no deposit.\n{risk}",
+    "calc_t": "🧮 ${stake} at {payout}% payout", "calc_d": "Right call +${win} · wrong call −${stake}",
+    "calc_card": "🧮 <b>Payout calculator</b>\n\nStake: <b>${stake}</b> · payout {payout}%\n"
+                 "✅ Right call: <b>+${win}</b> (you get ${back} back)\n❌ Wrong call: <b>−${stake}</b>\n\n"
+                 "The payout is below 100%: to come out ahead you must be right on more than {be}% of trades.\n{risk}",
+    "dg_t": "📰 Market digest", "dg_d": "Payouts, hourly moves, AI accuracy in one card",
+    "dg_card": "📰 <b>MINT digest · {hm}</b>\n\n<b>Top payouts</b>\n{top}\n\n<b>This hour</b>\n{moves}\n\n{ai}\n\n{risk}",
+    "dg_nomoves": "Quotes are updating",
+    "help_t": "💡 How to use the menu", "help_d": "Examples: hall, eur 5m, 100 92, favorites",
+    "help_card": "💡 <b>@{bot} in any chat</b>\n\n"
+                 "• <code>@{bot} hall</code> — Live Hall: the chat trades as a team\n"
+                 "• <code>@{bot} eur 5m</code> — pair chart, timeframe 1m/5m/15m/1h\n"
+                 "• <code>@{bot} ai btc</code> — a live MINT AI call\n"
+                 "• <code>@{bot} euro</code>, <code>bitcoin</code>, <code>gold</code> — plain-word search\n"
+                 "• <code>@{bot} rising</code> / <code>falling</code> — hourly moves\n"
+                 "• <code>@{bot} 100 92</code> — payout calculator\n"
+                 "• <code>@{bot} favorites</code>, <code>recent</code>, <code>digest</code>, <code>sessions</code>",
+    "pop_t": "🔥 Popular", "pop_d": "What gets sent most",
+    "fav_empty_t": "⭐ No favorites yet", "fav_empty_d": "Tap ⭐ on a pair card to add one",
+    "recent_empty_t": "🕘 No recent pairs", "recent_empty_d": "Find a pair: eur, btc, gold",
+    "console_rank": "💎 {tokens} Mints · #{rank} this week · my MINT", "risk_line": "{risk}",
+    "stats_title": "📈 <b>Inline card sends</b> · 7 days\n\n{lines}",
+    "stats_empty": "No sends in 7 days. Turn on /setinlinefeedback in @BotFather to count them.",
+})
+
+
+def raw(key: str, lang: str | None = None):
+    """A non-string entry (a dict of labels) for the user's language."""
+    return TEXTS[lang_of(lang)][key]

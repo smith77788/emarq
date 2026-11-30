@@ -256,6 +256,8 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     await league_store.init()
     from bot.floor import store as hall_store
     await hall_store.init()
+    from bot.inline_menu import store as inline_store
+    await inline_store.init()
     from bot import admin_access
     await admin_access.init()
     from bot.admin_console import commands as admin_commands
@@ -275,7 +277,9 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     asyncio.create_task(editor_scheduler(bot))
     from bot.league.service import scheduler as league_scheduler
     from bot.floor.engine import loop as hall_loop
-    asyncio.create_task(hall_loop(bot))  # Живой зал: общий раунд для всех чатов, живые правки сообщений
+    asyncio.create_task(hall_loop(bot))
+    from bot.inline_menu.live_ai import loop as inline_ai_loop
+    asyncio.create_task(inline_ai_loop(bot))  # живые прогнозы MINT AI в чатах: итог через минуту  # Живой зал: общий раунд для всех чатов, живые правки сообщений
     asyncio.create_task(league_scheduler(bot))  # итоги прогнозов по котировке + недельные призы
     asyncio.create_task(_daily_stats_loop(bot))  # daily summary, no startup spam
     asyncio.create_task(result_push.scheduler_loop(bot))  # сквозной result-пуш 2×/день
