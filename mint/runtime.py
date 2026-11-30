@@ -87,7 +87,7 @@ def backup_database(db: Path, data: Path) -> None:
     temporary.replace(target)
 
 
-def prepare(*, root: Path = ROOT) -> Path:
+def prepare(*, root: Path = ROOT, legacy_supervised: bool = False) -> Path:
     from dotenv import load_dotenv
     load_dotenv(root.parent / ".env", override=False)
     token = os.environ.get("BOT_TOKEN", "").strip()
@@ -111,7 +111,8 @@ def prepare(*, root: Path = ROOT) -> Path:
         raise RuntimeError("MINT and legacy BLACKBOX must use separate databases")
     if volume and not db.is_relative_to(Path(volume).resolve()):
         raise RuntimeError("MINT database must be on the Railway volume")
-    check_legacy_positions(legacy)
+    if not legacy_supervised:
+        check_legacy_positions(legacy)
     data.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.environ["DB_PATH"] = str(db)
     os.environ["TOKEN_ENCRYPTION_SECRET"] = encryption_key(data, os.environ.get("TOKEN_ENCRYPTION_SECRET", ""))

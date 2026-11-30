@@ -76,3 +76,16 @@ guard, deploy config, Ruff, financial invariants, high-confidence security scan,
 full tests with coverage, monetary-module coverage floors). These include the
 new isolated-runtime and actual-dispatcher smoke tests. Production broker execution
 and actual Telegram premium rendering remain unverified until deployment/live access.
+
+
+## Supervised coexistence correction
+
+Production logs proved that open Bybit positions blocked the initial cutover.
+`mint/serve.py` now starts `legacy_monitor.py` in an isolated interpreter before
+allowing coexistence. A database-path readiness handshake is required. This worker
+runs only the existing Bybit monitor/reconciliation with `TRADING_HALTED=1`; no
+Telegram polling, API server, auto-session launcher or copy worker is started.
+Existing positions retain their original TP/SL/expiry rules and ledger. MINT and
+Bybit remain on separate databases. Failure of the monitor fails the whole service
+and its healthcheck, so an open legacy position is never silently abandoned.
+The default standalone preparation barrier still rejects unsupervised open positions.

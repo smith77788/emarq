@@ -12,7 +12,11 @@ replace stale lines instead of appending history).
   fresh initData vs expired/future/duplicate rejection, postback auth and clean SIGTERM.
 - Imported financial engine remains upstream float/REAL/progression code. Bybit money gates
   do not certify MINT trading; no broker credentials or real-fund execution were used.
-- Latest migration validation and deployment outcome are recorded in `docs/MINT_CUTOVER.md`.
+- Published cutover: `fe54904` on railway; all seven local gates passed (532 collected tests).
+- Railway deployment `4460d240-92f8-48ed-8fc8-a7630f9dbe71` returned failure. Cause unknown: logs
+  require Railway connection; private panel is signed out. GitHub Actions jobs again have no steps.
+- Railway connected: crash traced to open legacy positions. Legacy runtime temporarily restored.
+- Added supervised legacy monitor (no polling/new orders) for safe coexistence with MINT; rollout pending.
 
 - Tests: 450 passing, including 20 BLACKBOX workspace regressions. Release gate: OPEN in this workspace.
 - Mobile: Chromium/Playwright at 390×844; chart preferences, copy/TP-SL/close/CSV, conditional entries, AI start/stop and profile checked.

@@ -16,7 +16,8 @@ from aiohttp import web
 
 
 @pytest.mark.asyncio
-async def test_new_entrypoint_handles_start_premium_ui_and_web(tmp_path):
+@pytest.mark.parametrize("with_legacy", [False, True])
+async def test_new_entrypoint_handles_start_premium_ui_and_web(tmp_path, database, with_legacy):
     root = Path(__file__).resolve().parents[1]
     sent = []
     queued = []
@@ -72,6 +73,12 @@ async def test_new_entrypoint_handles_start_premium_ui_and_web(tmp_path):
                 "TG_API_BASE": f"http://127.0.0.1:{api_port}", "MINT_DATA_DIR": str(tmp_path / "mint-data"),
                 "DATABASE_PATH": str(tmp_path / "legacy-does-not-exist.db"), "PORT": str(port),
                 "WEBAPP_BASE": f"http://localhost:{port}", "LIVE_TRADING_ENABLED": "false"})
+    if with_legacy:
+        import config
+        await database.create_user(989898, "legacy", "Legacy")
+        await database.create_trade(user_id=989898, mode="demo", pair="BTC/USDT:USDT", side="buy",
+                                    stake=10, qty=0.001, entry=10000, expires_at=time.time() + 3600)
+        env["DATABASE_PATH"] = config.DATABASE_PATH
     var = root / "mint" / "var"
     assert not var.exists() and not var.is_symlink()
     process = await asyncio.create_subprocess_exec(sys.executable, str(root / "start.py"), cwd=root, env=env,
@@ -93,6 +100,7 @@ async def test_new_entrypoint_handles_start_premium_ui_and_web(tmp_path):
                 await asyncio.sleep(0.1)
             health = response.json()
             assert health["runtime"] == "mint" and health["bot_ready"]
+            assert health["legacy_monitor"] == ("running" if with_legacy else "not_needed")
             assert not health["live_trading_enabled"] and not health["broker_configured"]
             queued.append({"update_id": 1, "message": {"message_id": 1, "date": int(time.time()),
                            "from": user, "chat": {"id": user["id"], "type": "private"}, "text": "/start",
