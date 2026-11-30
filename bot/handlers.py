@@ -222,7 +222,7 @@ WELCOME = (
 )
 
 FAQ: list[tuple[str, str]] = [
-    ("🟠 Что такое Orbis?",
+    ("🔹 Что такое Orbis?",
      "Orbis — внутренняя единица BLACKBOX. <b>1 Orbis = 1 цикл автотрейда</b> (скан рынка + одна сделка "
      "с TP/SL). Нет сетапа — Orbis возвращается. Копирование одной сделки трейдера тоже стоит 1 Orbis.\n\n"
      f"Где взять: регистрация — {config.MINTS_ON_REGISTER}, Колесо Фортуны — раз в сутки, "
@@ -574,15 +574,15 @@ async def cb_mints(cb: CallbackQuery) -> None:
     user = await ensure_user(cb)
     await cb.answer()
     text = (
-        "🟠 <b>ORBIS — оплата циклов</b>\n\n"
+        "🔹 <b>ORBIS — оплата циклов</b>\n\n"
         "Orbis — внутренняя единица BLACKBOX. Каждый потраченный Orbis — запись в журнале сделок.\n"
         "<b>1 Orbis = 1 цикл автотрейда</b> (скан 15 пар + одна сделка с TP/SL).\n\n"
         "💸 <b>Куда уходят</b>\n"
         "• 1 Orbis — один цикл автотрейда\n"
         "• 1 Orbis — одна скопированная сделка\n"
         "• нет сетапа — Orbis возвращается\n"
-        f"🔴 {config.NO_UNITS_TEXT}\n\n"
-        "🟠 <b>Как пополнить</b>\n"
+        f"⏸ {config.NO_UNITS_TEXT}\n\n"
+        "🔹 <b>Как пополнить</b>\n"
         f"🎁 Регистрация — {config.units(config.MINTS_ON_REGISTER)} новичку\n"
         "🎰 Колесо Фортуны — бонус раз в 24 часа\n"
         f"👥 Друг по ссылке — +{config.REFERRAL_JOIN_BONUS}, подключил реальный счёт — +{config.REFERRAL_FUNDED_BONUS}\n"
