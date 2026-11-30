@@ -93,7 +93,8 @@ def _is_staff(uid: int, username: str | None) -> bool:
 async def ban(uid: int, reason: str, by_id: int = 0, sample: str = "") -> bool:
     """Бан: в таблицу + память; лид → status='bot' (все пуш-выборки его исключают).
     False — если уже был забанен или это админ/саппорт."""
-    if uid in _banned or uid in settings.admin_ids:
+    from bot.admin_access import allowed
+    if uid in _banned or uid in settings.admin_ids or await allowed(uid):
         return False
     async with aiosqlite.connect(_db_path()) as db:
         async with db.execute("SELECT status FROM leads WHERE tg_id=?", (uid,)) as cur:
@@ -199,7 +200,8 @@ class SpamGate(BaseMiddleware):
         if isinstance(event, Message) and event.chat.type != "private":
             return await handler(event, data)   # группа-инбокс / каналы — не наша зона
         uid = user.id
-        if _is_staff(uid, user.username):
+        from bot.admin_access import allowed
+        if _is_staff(uid, user.username) or await allowed(uid):
             return await handler(event, data)
         if uid in _banned:
             if isinstance(event, CallbackQuery):

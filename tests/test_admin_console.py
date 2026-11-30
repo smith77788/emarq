@@ -67,6 +67,21 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await access.role(winner),'owner')
         self.assertFalse(await access.enroll(203,self.code))
 
+    async def test_enrolled_owner_can_write_link_drafts_without_spam_ban(self):
+        from bot.services import antispam
+        from aiogram.types import Message,User,Chat
+        from datetime import datetime,timezone
+        await access.enroll(201,self.code)
+        message=Message(message_id=2,date=datetime.now(timezone.utc),chat=Chat(id=201,type='private'),
+                        from_user=User(id=201,is_bot=False,first_name='Owner'),
+                        text='New article with https://example.org/reference')
+        handler=AsyncMock()
+        await antispam.SpamGate()(handler,message,{})
+        handler.assert_awaited_once()
+        self.assertFalse(await antispam.ban(201,'auto:link'))
+        await access.change_role(100,301,'editor')
+        self.assertFalse(await antispam.ban(301,'auto:link'))
+
     async def test_expired_code_has_no_effect(self):
         settings.admin_setup_expires_at = int(time.time())-1
         self.assertFalse(await access.enroll(201,self.code))
