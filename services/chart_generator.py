@@ -263,6 +263,14 @@ def session_banner(pair: str, stake: float, expiration: str, level: config.Level
 
 
 # ------------------------------------------------------------------ PROFIT card
+def _fit_mono(s: str, *, max_px: float, hi: int, lo: int, weight: int = 800) -> ImageFont.FreeTypeFont:
+    """Largest mono font in [lo, hi] (step 2) whose ``s`` fits ``max_px`` design-px; never below lo."""
+    size = hi
+    while size > lo and tw(s, mono(size, weight)) / S > max_px:
+        size -= 2
+    return mono(size, weight)
+
+
 def _money(v: float) -> str:
     return f"{'+' if v >= 0 else '−'}${abs(v):,.2f}"
 
@@ -306,11 +314,16 @@ def profit_card(*, pnl: float, pair: str, direction: str, cycles: list[dict], le
     text(img, (W - M - cw / 2, 63), chip, mono(13, 700), rgb(SUB), track=0.16, anchor="mm")
 
     text(img, (M, 300), "РЕЗУЛЬТАТ СЕССИИ", mono(22, 700), rgb(LABEL), track=0.24)
-    gradient_text(img, (M - 4, 470), "PROFIT" if pos else "LOSS", onest(182, 800), "#ffffff",
+    title = "PROFIT" if pos else "LOSS"
+    gradient_text(img, (M - 4, 470), title, onest(182, 800), "#ffffff",
                   "#e8fbf1" if pos else "#ffe3e5", glow_color=None)
     amt = _money(pnl)
-    glow(img, lambda m: text(m, (W - M, 380), amt, mono(84, 800), 255, anchor="rs"), val, 20, 0.35)
-    text(img, (W - M, 380), amt, mono(84, 800), rgb(val), anchor="rs")
+    # Keep the right-aligned sum from colliding with the PROFIT/LOSS wordmark on wide (5-figure+)
+    # values: shrink it until it clears the headline's right edge with a small gutter.
+    title_right = (M - 4) + tw(title, onest(182, 800)) / S
+    amt_font = _fit_mono(amt, max_px=(W - M) - (title_right + 28), hi=84, lo=46, weight=800)
+    glow(img, lambda m: text(m, (W - M, 380), amt, amt_font, 255, anchor="rs"), val, 20, 0.35)
+    text(img, (W - M, 380), amt, amt_font, rgb(val), anchor="rs")
     arrow = "▲ LONG" if direction == "buy" else "▼ SHORT"
     text(img, (W - M, 424), f"{pair} · {arrow}", mono(22, 600), rgb("#b4bdba"), track=0.16, anchor="rs")
 
