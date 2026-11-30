@@ -17,35 +17,33 @@ Onboarding renders are post-processed (text zone and close-button corner dissolv
 
 | File | Scene | Size |
 |---|---|---|
-| assets/cards/* (bot banners, PROFIT/LOSS, bot avatar) | `assets/blender/` pipeline, see `assets/cards/SOURCES.md` | — |
-| webapp/static/img/support-hero.webp | `hero3d.py support` | 1152×708 |
-| webapp/static/img/splash.webp | `hero3d.py splash` | 1024×1024 |
-| webapp/static/img/avatar-NN.webp | `hero3d.py avatarNN` (rendered 396², downscaled) | 132×132 |
-| webapp/static/img/chart-backdrop.webp | `hero3d.py backdrop` + `--mono` | 1152×1230 |
-| webapp/static/img/onboarding-NN.webp | `render3d.py onbN` (+ onb_post.py) | 1056×594, WebP q82 |
-| webapp/static/img/mascot-{wave,point,cheer}.png | `render3d.py mascot_*` (transparent, shadow catcher) | 360×360 |
-
-### Hero set (`assets/src/hero3d.py` + `assets/src/hero_post.py`)
-
-Mini App art (support hero, splash, copytrading avatars, chart backdrop) comes from `hero3d.py`; its bot-card scenes (level*, in_market, profit, loss) are kept as alternatives but the shipped cards come from `assets/blender/`
-(lathe-turned trophy and stopwatch, frosted-glass BLACKBOX mark, glass level columns with glowing cores,
-mint bokeh). `hero_post.py` adds a light bloom, dissolves the edges and the text zone into the UI
-background and exports. Exact commands per file:
-
-    python assets/src/hero3d.py support raw.png 1152 708 64
-    python assets/src/hero_post.py raw.png webapp/static/img/support-hero.webp 1152 708 "#242A3A" --top 0.08 --bottom 0.30 --quality 82
-    python assets/src/hero3d.py backdrop raw.png 1152 1230 64
-    python assets/src/hero_post.py raw.png webapp/static/img/chart-backdrop.webp 1152 1230 "#242A3A" --mono "#242A3A,#464C5C" --top 0.0976 --bottom 0.065 --bloom 0 --quality 90
-    python assets/src/hero3d.py avatar07 raw.png 396 396 64
-    python assets/src/hero_post.py raw.png webapp/static/img/avatar-07.webp 132 132 "#2E344A" --bloom 0.2 --quality 82
-
-The chart backdrop is a Blender draft: faceted low-poly bull and bear heads (voxel-remeshed primitives),
-mapped to the monochrome ramp `#242A3A → #4A5060` required by DESIGN-SPEC 12.5. It can be swapped for a
-generated image later; keep the size, the ramp and the empty centre (x 0.40…0.60).
+| assets/cards/level-N.jpg | `assets/blender/scenes/level1..5.py` | 2560×1280 |
+| assets/cards/in-market.jpg | `assets/blender/scenes/in_market.py` | 2560×1280 |
+| assets/cards/profit-hero.jpg / loss-hero.jpg | `assets/blender/scenes/result.py` | 1408×1040 |
+| assets/cards/bot-avatar.png | `assets/blender/scenes/splash.py` | 512×512 |
+| webapp/static/img/support-hero.webp | `assets/blender/scenes/support.py` | 1152×708 |
+| webapp/static/img/splash.webp | `assets/blender/scenes/splash.py` | 1024×1024 |
+| webapp/static/img/avatar-NN.webp | `assets/src/hero3d.py avatarNN` (rendered 396², see below) | 132×132 |
+| webapp/static/img/onboarding-NN.webp | onbN (+ onb_post.py) | 1056×594, WebP q82 |
+| webapp/static/img/chart-backdrop.webp | `assets/blender/scenes/chart_backdrop.py` (low-poly bull and bear, monochrome, max #4A5060) | 1152×1230 |
+| webapp/static/img/mascot-{wave,point,cheer}.png | mascot_* (transparent, shadow catcher) | 360×360 |
 
 Onboarding topics follow our product (`ONB` in `webapp/static/app.js`), not the reference app: welcome,
 demo account, Telegram, 5 levels, risk protection, copytrading, your money stays on Bybit, themes,
 indicators, transparency, final.
 
+Two pipelines coexist while the set is migrated: `assets/blender/` (shared rig in `common.py`, props in
+`props.py`, finishing in `post.py`; `python assets/blender/render.py <scene> [--preview]`) now produces the
+bot cards, support header, splash, bot avatar and chart backdrop; the rows still pointing at
+`render3d.py` come from the older pipeline and will be replaced scene by scene.
+
 Fonts in `assets/fonts/`: Onest and JetBrains Mono, SIL Open Font License 1.1. The Mini App serves
 Latin+Cyrillic WOFF2 subsets of them from `webapp/static/fonts/` (made with `pyftsubset`), no font CDN.
+
+### Copytrading avatars (`assets/src/hero3d.py` + `assets/src/hero_post.py`)
+
+24 abstract forms (sphere in a ring, torus, rounded cube, pyramid, capsule, crossed rings, sphere pair,
+disc), each in chrome / gold / mint glass / obsidian on `#2E344A`, filling about 70% of the frame:
+
+    python assets/src/hero3d.py avatar07 raw.png 396 396 64
+    python assets/src/hero_post.py raw.png webapp/static/img/avatar-07.webp 132 132 "#2E344A" --bloom 0.2 --quality 82

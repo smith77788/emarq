@@ -209,6 +209,38 @@ def floor(hex_color: str = "#07090C", roughness: float = 0.18, size: float = 400
     return ob
 
 
+def soft_floor(radius: float = 4.0, hex_color: str = "#242A3A", roughness: float = 0.25) -> bpy.types.Object:
+    """A round reflective floor whose edge fades to fully transparent, so on a transparent
+    film the UI background shows through beyond it and there is no horizon line."""
+    bpy.ops.mesh.primitive_plane_add(size=radius * 2, location=(0, 0, 0))
+    ob = bpy.context.active_object
+    ob.name = "Floor"
+    m = principled("SoftFloorMat", hex_color, roughness=roughness, specular=0.5)
+    nt = m.node_tree
+    p = nt.nodes["Principled BSDF"]
+    out = nt.nodes["Material Output"]
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    mp = nt.nodes.new("ShaderNodeMapping")
+    mp.inputs["Scale"].default_value = (2, 2, 2)
+    mp.inputs["Location"].default_value = (-1, -1, 0)
+    gr = nt.nodes.new("ShaderNodeTexGradient")
+    gr.gradient_type = "SPHERICAL"
+    pw = nt.nodes.new("ShaderNodeMath")
+    pw.operation = "POWER"
+    pw.inputs[1].default_value = 0.6
+    tr = nt.nodes.new("ShaderNodeBsdfTransparent")
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(tc.outputs["UV"], mp.inputs["Vector"])
+    nt.links.new(mp.outputs[0], gr.inputs[0])
+    nt.links.new(gr.outputs["Fac"], pw.inputs[0])
+    nt.links.new(pw.outputs[0], mix.inputs[0])
+    nt.links.new(tr.outputs[0], mix.inputs[1])
+    nt.links.new(p.outputs[0], mix.inputs[2])
+    nt.links.new(mix.outputs[0], out.inputs["Surface"])
+    ob.data.materials.append(m)
+    return ob
+
+
 # ----------------------------------------------------------------- materials
 def principled(name, hex_color, *, metallic=0.0, roughness=0.4, specular=0.5, transmission=0.0,
                ior=1.45, emission_hex=None, emission=0.0, coat=0.0, coat_rough=0.03,
