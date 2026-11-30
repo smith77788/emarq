@@ -31,6 +31,7 @@ class GuardConfig:
     daily_stop: float = 0.03            # убыток за день от баланса на начало дня
     max_consecutive_losses: int = 5
     cooldown_hours: int = 12
+    pause_on_loss_streak: bool = False  # продуктовое решение: без принудительной паузы после серии убытков
     p_ruin_reduce: float = 0.05
     ruin_level: float = 0.5
     horizon: int = 200
@@ -142,13 +143,18 @@ def evaluate(state: AccountState, order: OrderRisk, cfg: GuardConfig = GuardConf
             return _halt(f"Дневной стоп: −{day_loss:.1%} за день (лимит {cfg.daily_stop:.0%}). "
                          "Продолжим завтра.", until=tomorrow)
 
-    # 3. Серия убытков → пауза
-    if state.consecutive_losses >= cfg.max_consecutive_losses:
+    # 3. Серия убытков: НЕ ставим принудительную паузу (продуктовое решение — автотрейд
+    #    не встаёт на кулдаун после серии убытков). Предупреждение остаётся видимым, но
+    #    торговлю не блокирует; размер сделки по-прежнему оценивается риском ниже.
+    streak_note = ""
+    if cfg.pause_on_loss_streak and state.consecutive_losses >= cfg.max_consecutive_losses:
         since = state.last_loss_at or now
         until = since + timedelta(hours=cfg.cooldown_hours)
         if now < until:
             return _halt(f"{state.consecutive_losses} убытков подряд — пауза {cfg.cooldown_hours} ч, "
                          "чтобы не отыгрываться на эмоциях.", until=until)
+    elif state.consecutive_losses >= cfg.max_consecutive_losses:
+        streak_note = f" {state.consecutive_losses} убытков подряд — будьте внимательны."
 
     stats = estimate_stats(state.r_multiples, cfg.min_sample)
 
@@ -166,6 +172,7 @@ def evaluate(state: AccountState, order: OrderRisk, cfg: GuardConfig = GuardConf
     capped = min(requested, cfg.max_risk_per_trade)
     report = simulate(_build_params(order, stats, cfg, capped), paths=cfg.paths)
     data_note = "" if stats.reliable else f" Данных мало (n={stats.sample_size}), оценка консервативная."
+    data_note += streak_note
 
     if report.p_ruin < cfg.p_ruin_reduce:
         if capped < requested:

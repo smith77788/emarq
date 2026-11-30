@@ -60,7 +60,7 @@ def render(step: str, user: dict, facts: funnel.Facts) -> tuple[str, InlineKeybo
                 f"У тебя <b>{U(user['mints'])}</b> и $10 000 на демо. Пройди первый уровень — "
                 "это 3 цикла и пара минут, а каждая сделка запишется в журнал: видно всё, "
                 "и прибыльные, и убыточные.\n\n"
-                "{pe('wheel')} Кстати, Колесо Фортуны раз в сутки даёт бонусные Orbis.",
+                f"{pe('wheel')} Кстати, Колесо Фортуны раз в сутки даёт бонусные Orbis.",
                 _kb([_start_btn("Пройти уровень 1")], [btn("Колесо Фортуны", "wheel", callback_data="wheel")]))
     if step == "next_level":
         nxt = config.get_level(facts.demo_progress + 1)
@@ -98,8 +98,8 @@ def render(step: str, user: dict, facts: funnel.Facts) -> tuple[str, InlineKeybo
         return (f"{pe('clock')} <b>Остался один шаг — пополнение</b>\n\n"
                 f"API-ключ подключён ✅. Пополни счёт Bybit от {first_tier} — бот откроет уровень "
                 f"BEGINNER, а ты получишь <b>+{gift}</b> к первому депозиту.\n\n"
-                "<blockquote>{pe('card')} Выбери сеть (TRC20, BEP20, TON, Arbitrum) — бот покажет личный адрес и QR.\n"
-                "{pe('withdraw')} После зачисления нажми «Зачислить на торговый счёт».</blockquote>",
+                f"<blockquote>{pe('card')} Выбери сеть (TRC20, BEP20, TON, Arbitrum) — бот покажет личный адрес и QR.\n"
+                f"{pe('withdraw')} После зачисления нажми «Зачислить на торговый счёт».</blockquote>",
                 _kb([btn("Получить адрес депозита", "bank", SUCCESS, callback_data="deposit:addr")],
                     [kb._webapp_btn("Открыть платформу", "wallet", "deposit", icon="platform", style=PRIMARY)]))
     if step == "first_real_trade":

@@ -17,10 +17,7 @@ Onboarding renders are post-processed (text zone and close-button corner dissolv
 
 | File | Scene | Size |
 |---|---|---|
-| assets/cards/level-1…4.jpg | `hero3d.py levelN` | 2560×1280 |
-| assets/cards/level-5.jpg, in-market.jpg | `assets/blender/` pipeline, see `assets/cards/SOURCES.md` | 2560×1280 |
-| assets/cards/profit-hero.jpg / loss-hero.jpg | `hero3d.py profit` / `loss` | 1408×1040 |
-| assets/cards/bot-avatar.png | `hero3d.py splash` | 512×512 |
+| assets/cards/* (bot banners, PROFIT/LOSS, bot avatar) | `assets/blender/` pipeline, see `assets/cards/SOURCES.md` | — |
 | webapp/static/img/support-hero.webp | `hero3d.py support` | 1152×708 |
 | webapp/static/img/splash.webp | `hero3d.py splash` | 1024×1024 |
 | webapp/static/img/avatar-NN.webp | `hero3d.py avatarNN` (rendered 396², downscaled) | 132×132 |
@@ -30,15 +27,11 @@ Onboarding renders are post-processed (text zone and close-button corner dissolv
 
 ### Hero set (`assets/src/hero3d.py` + `assets/src/hero_post.py`)
 
-Bot banners, PROFIT/LOSS heroes, support, splash, avatars and the chart backdrop come from `hero3d.py`
+Mini App art (support hero, splash, copytrading avatars, chart backdrop) comes from `hero3d.py`; its bot-card scenes (level*, in_market, profit, loss) are kept as alternatives but the shipped cards come from `assets/blender/`
 (lathe-turned trophy and stopwatch, frosted-glass BLACKBOX mark, glass level columns with glowing cores,
 mint bokeh). `hero_post.py` adds a light bloom, dissolves the edges and the text zone into the UI
 background and exports. Exact commands per file:
 
-    python assets/src/hero3d.py level3 raw.png 2560 1280 48
-    python assets/src/hero_post.py raw.png assets/cards/level-3.jpg 2560 1280 "#0B0E13" --top 0.08 --bottom 0.03 --left 0.30,0.50 --bloom 0.3 --quality 88
-    python assets/src/hero3d.py profit raw.png 1408 1040 64      # loss: same, --bloom 0.15
-    python assets/src/hero_post.py raw.png assets/cards/profit-hero.jpg 1408 1040 "#0B0E13" --top 0.06 --bloom 0.3 --quality 90
     python assets/src/hero3d.py support raw.png 1152 708 64
     python assets/src/hero_post.py raw.png webapp/static/img/support-hero.webp 1152 708 "#242A3A" --top 0.08 --bottom 0.30 --quality 82
     python assets/src/hero3d.py backdrop raw.png 1152 1230 64

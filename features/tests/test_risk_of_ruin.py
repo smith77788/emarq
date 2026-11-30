@@ -86,11 +86,26 @@ def test_daily_stop_halts_until_tomorrow():
     assert r.halt_until == datetime(2026, 11, 30, tzinfo=timezone.utc)
 
 
-def test_loss_streak_cooldown():
-    st = _state(consecutive_losses=5, last_loss_at=NOW - timedelta(hours=1))
-    assert evaluate(st, OrderRisk(0.005, 1.5), now=NOW).decision is Decision.HALT
-    st_old = _state(consecutive_losses=5, last_loss_at=NOW - timedelta(hours=13))
-    assert evaluate(st_old, OrderRisk(0.005, 1.5), now=NOW).decision is not Decision.HALT
+# Стратегия с реальным перевесом (RR 1.5, винрейт ~0.5): без серии убытков guard её
+# пропускает. Так видно, что именно пауза за серию убытков снята, а не сработал риск-гард.
+_EDGE_RS = tuple([1.5, -1.0] * 20)
+
+
+def test_loss_streak_does_not_pause_by_default():
+    # Продуктовое решение: серия убытков больше НЕ ставит автотрейд на паузу.
+    st = _state(consecutive_losses=5, last_loss_at=NOW - timedelta(hours=1), r_multiples=_EDGE_RS)
+    r = evaluate(st, OrderRisk(0.005, 1.5), now=NOW)
+    assert r.decision is not Decision.HALT          # пауза снята
+    assert "убытков подряд" in r.reason             # но предупреждение остаётся видимым
+
+
+def test_loss_streak_pause_still_available_via_config():
+    # Паузу можно вернуть явной настройкой (на случай, если владелец передумает).
+    from features.risk_of_ruin.guard import GuardConfig
+
+    st = _state(consecutive_losses=5, last_loss_at=NOW - timedelta(hours=1), r_multiples=_EDGE_RS)
+    cfg = GuardConfig(pause_on_loss_streak=True)
+    assert evaluate(st, OrderRisk(0.005, 1.5), cfg, now=NOW).decision is Decision.HALT
 
 
 def test_no_edge_on_reliable_sample_halts():

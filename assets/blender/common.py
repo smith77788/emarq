@@ -75,6 +75,25 @@ def world(hex_color: str, strength: float = 1.0) -> None:
     bg.inputs["Strength"].default_value = strength
 
 
+def studio_world(top_hex: str = "#3A4A66", strength: float = 0.35) -> None:
+    """A dim sky-to-black dome that metal and glass can reflect. With a transparent film the
+    camera never sees it; it only shows up in reflections and as soft ambient light."""
+    w = bpy.context.scene.world
+    nt = w.node_tree
+    bg = nt.nodes["Background"]
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].position = 0.0
+    ramp.color_ramp.elements[0].color = (0, 0, 0, 1)
+    ramp.color_ramp.elements[1].position = 0.8
+    ramp.color_ramp.elements[1].color = hex_lin(top_hex)
+    nt.links.new(tc.outputs["Generated"], sep.inputs[0])
+    nt.links.new(sep.outputs["Z"], ramp.inputs[0])
+    nt.links.new(ramp.outputs["Color"], bg.inputs["Color"])
+    bg.inputs["Strength"].default_value = strength
+
+
 def camera(loc, target, lens: float = 70.0, dof_target=None, fstop: float = 2.8,
            shift_x: float = 0.0, shift_y: float = 0.0) -> bpy.types.Object:
     cam_data = bpy.data.cameras.new("Camera")
@@ -98,11 +117,11 @@ def look_at(obj, target) -> None:
     obj.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
 
 
-def area_light(name, loc, target, hex_color, power, size=2.0, size_y=None, spread=180):
+def area_light(name, loc, target, hex_color, power, size=2.0, size_y=None, spread=180, shape="RECTANGLE"):
     ld = bpy.data.lights.new(name, "AREA")
     ld.color = hex_lin(hex_color)[:3]
     ld.energy = power
-    ld.shape = "RECTANGLE"
+    ld.shape = shape
     ld.size = size
     ld.size_y = size_y or size
     ld.spread = math.radians(spread)
@@ -124,7 +143,8 @@ def light_rig(center=(0, 0, 0.8), dist: float = 3.0, key: float = 600, rim: floa
         # azimuth 0 = towards camera (-Y), positive = to the camera's left (-X)
         return c + Vector((-math.sin(az) * math.cos(el) * d, -math.cos(az) * math.cos(el) * d, math.sin(el) * d))
 
-    area_light("Key", at(40, 30, dist), c, key_hex, key, 2.0, 2.0)
+    # round softbox: its reflection in chrome and glass reads as a round highlight
+    area_light("Key", at(40, 30, dist), c, key_hex, key, 2.0, 2.0, shape="DISK")
     r = area_light("Rim", at(-150, 40, dist), c, rim_hex, rim, 1.0, 3.0)
     r.data.spread = math.radians(60)  # keep it off the floor in front of the hero
     f = area_light("Fill", at(-40, 10, dist * 1.3), c, "#FFFFFF", fill, 3.0, 3.0)
@@ -180,7 +200,7 @@ def unlink_light(light_names, receivers) -> None:
         child.light_linking.link_state = "EXCLUDE"
 
 
-def floor(hex_color: str = "#07090C", roughness: float = 0.18, size: float = 60) -> bpy.types.Object:
+def floor(hex_color: str = "#07090C", roughness: float = 0.18, size: float = 400) -> bpy.types.Object:
     bpy.ops.mesh.primitive_plane_add(size=size, location=(0, 0, 0))
     ob = bpy.context.active_object
     ob.name = "Floor"

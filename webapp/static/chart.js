@@ -20,29 +20,29 @@
       const grid = this.prefs.grid ? (css("--chart-grid") || "rgba(128,128,128,.12)") : "transparent";
       return { layout: { background: { type: "solid", color: "transparent" }, textColor: css("--text-2") || "#8899aa", attributionLogo: false },
         grid: { vertLines: { color: grid }, horzLines: { color: grid } },
-        rightPriceScale: { borderColor: css("--border"), mode: this.prefs.log_scale ? 1 : 0, scaleMargins: { top: .12, bottom: .2 } },
+        rightPriceScale: { borderColor: css("--border"), mode: this.prefs.log_scale ? 1 : 0, scaleMargins: { top: .08, bottom: .2 } },
         timeScale: { borderColor: css("--border"), timeVisible: true, rightOffset: 5, tickMarkFormatter: (t) => this.time(t).split(", ").pop() },
         localization: { timeFormatter: (t) => this.time(t) }, crosshair: { mode: 0 },
         handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
         handleScale: { mouseWheel: true, pinch: true, axisPressedMouseMove: { time: true, price: true } } };
     }
     build() {
-      const LW = window.LightweightCharts, up = css("--up") || "#20b486", down = css("--red") || "#ed596f";
+      const LW = window.LightweightCharts, up = css("--up") || "#a7edc8", down = css("--red") || "#d97e7d";
       this.chart = LW.createChart(this.el, { ...this.theme(), width: this.el.clientWidth, height: this.el.clientHeight });
       this.candles = this.chart.addCandlestickSeries({ upColor: up, downColor: down, wickUpColor: up, wickDownColor: down, borderVisible: false, priceLineVisible: false });
-      this.line = this.chart.addAreaSeries({ lineColor: up, topColor: "rgba(32,180,134,.16)", bottomColor: "transparent", priceLineVisible: false });
+      this.line = this.chart.addAreaSeries({ lineColor: up, topColor: "rgba(167,237,200,.14)", bottomColor: "transparent", priceLineVisible: false });
       this.bars = this.chart.addBarSeries({ upColor: up, downColor: down, priceLineVisible: false });
       const study = (color) => this.chart.addLineSeries({ color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
-      this.ma50 = study("#e1cc71"); this.ma200 = study("#6f8bd6"); this.ema20 = study("#bd6de4");
-      this.bbTop = study("#4a9ecc"); this.bbBottom = study("#4a9ecc"); this.bbMid = study("#788a99");
+      this.ma50 = study(css("--ma50") || "#e1cc71"); this.ma200 = study("#99a9ca"); this.ema20 = study(css("--blue") || "#7c8cf0");
+      this.bbTop = study("#788a99"); this.bbBottom = study("#788a99"); this.bbMid = study("#99a9ca");
       this.volume = this.chart.addHistogramSeries({ priceScaleId: "volume", priceFormat: { type: "volume" }, priceLineVisible: false, lastValueVisible: false });
       this.volume.priceScale().applyOptions({ scaleMargins: { top: .82, bottom: 0 }, visible: false });
       this.rsiChart = LW.createChart(this.rsiEl, { ...this.theme(), width: this.el.clientWidth, height: 100 });
-      this.rsi = this.rsiChart.addLineSeries({ color: "#b38bf7", lineWidth: 2, priceLineVisible: false });
+      this.rsi = this.rsiChart.addLineSeries({ color: "#99a9ca", lineWidth: 2, priceLineVisible: false });
       [30, 70].forEach((p) => this.rsi.createPriceLine({ price: p, color: "#788a99", lineWidth: 1, lineStyle: 2, axisLabelVisible: false }));
       this.macdChart = LW.createChart(this.macdEl, { ...this.theme(), width: this.el.clientWidth, height: 100 });
-      this.macd = this.macdChart.addLineSeries({ color: "#4a9ecc", lineWidth: 1, priceLineVisible: false });
-      this.macdSignal = this.macdChart.addLineSeries({ color: "#e1a464", lineWidth: 1, priceLineVisible: false });
+      this.macd = this.macdChart.addLineSeries({ color: css("--accent") || "#a3f0c4", lineWidth: 1, priceLineVisible: false });
+      this.macdSignal = this.macdChart.addLineSeries({ color: "#d97e7d", lineWidth: 1, priceLineVisible: false });
       this.macdHist = this.macdChart.addHistogramSeries({ priceLineVisible: false });
       this.chart.timeScale().subscribeVisibleLogicalRangeChange((r) => {
         if (!r) return;
@@ -98,11 +98,11 @@
       this.rsi.setData(this.data.filter((d) => Number.isFinite(d.rsi)).map((d) => ({ time: d.time, value: d.rsi })));
       this.macd.setData(this.data.filter((d) => Number.isFinite(d.macd)).map((d) => ({ time: d.time, value: d.macd })));
       this.macdSignal.setData(this.data.filter((d) => Number.isFinite(d.macd_signal)).map((d) => ({ time: d.time, value: d.macd_signal })));
-      this.macdHist.setData(this.data.filter((d) => Number.isFinite(d.macd_hist)).map((d) => ({ time: d.time, value: d.macd_hist, color: d.macd_hist >= 0 ? "#20b48688" : "#ed596f88" })));
-      this.volume.setData(this.data.map((d) => ({ time: d.time, value: d.volume || 0, color: d.close >= d.open ? "#20b48655" : "#ed596f55" })));
+      this.macdHist.setData(this.data.filter((d) => Number.isFinite(d.macd_hist)).map((d) => ({ time: d.time, value: d.macd_hist, color: d.macd_hist >= 0 ? "#a7edc888" : "#d97e7d88" })));
+      this.volume.setData(this.data.map((d) => ({ time: d.time, value: d.volume || 0, color: d.close >= d.open ? "#a7edc854" : "#d97e7d54" })));
       const last = this.data[this.data.length - 1];
       if (last) {
-        const p = last.close >= 1000 ? 2 : last.close >= 10 ? 3 : last.close >= 1 ? 4 : 6;
+        const p = last.close >= 1000 ? 1 : last.close >= 10 ? 3 : last.close >= 1 ? 4 : 6;
         [this.candles, this.line, this.bars].forEach((s) => s.applyOptions({ priceFormat: { type: "price", precision: p, minMove: 10 ** -p } }));
       }
       this.drawLines();
@@ -146,7 +146,7 @@
         add(t.entry, `#${t.id} ${t.side.toUpperCase()}`, t.side === "buy" ? css("--up") : css("--red"), 0);
         add(t.tp, `TP #${t.id}`, css("--up")); add(t.sl, `SL #${t.id}`, css("--red"));
       });
-      if (this.prefs.order_lines) this.tickets.filter((o) => o.status === "waiting").forEach((o) => add(o.trigger_price, `Заявка #${o.id}`, "#e1a464"));
+      if (this.prefs.order_lines) this.tickets.filter((o) => o.status === "waiting").forEach((o) => add(o.trigger_price, `Заявка #${o.id}`, css("--gold") || "#e7cd5e"));
     }
     fit() { const n = this.data.length; if (n > 120) this.chart.timeScale().setVisibleLogicalRange({ from: n - 120, to: n + 4 }); else this.chart.timeScale().fitContent(); }
   }
