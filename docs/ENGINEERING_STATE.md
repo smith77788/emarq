@@ -8,6 +8,8 @@ replace stale lines instead of appending history).
 - Tests: 450 passing, including 20 BLACKBOX workspace regressions. Release gate: OPEN in this workspace.
 - Mobile: Chromium/Playwright at 390×844; chart preferences, copy/TP-SL/close/CSV, conditional entries, AI start/stop and profile checked.
 - Release scope and limits: `docs/RELEASE_2026-11-30.md`. No real exchange execution or profitability claim.
+- Published code: `f523477` on `railway`. GitHub Actions failed before any job steps ran;
+  the connector returned empty step lists and missing job logs. Remote CI/deployment are NOT verified.
 - Money: exact Decimal settlement and new controls; legacy REAL trade columns remain. Ratchet: 348 usages / 28 files.
 - Layers: clean except reviewed exceptions (`features/integration.py`, `webapp/api.py -> bot`).
 - Audit verdict (`docs/AUDIT.md`): not ready for real user money. Open P0: P0-5, P0-10, P0-12.
