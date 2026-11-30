@@ -14,7 +14,8 @@ from bot.config import settings
 
 router = Router(name="mint_autopilot")
 
-LABELS = {"hall": "🏟 Живой зал", "ai_cards": "🤖 Прогнозы ИИ", "round": "🌍 Мировой раунд", "charts": "📈 Графики"}
+LABELS = {"hall": "🏟 Живой зал", "ai_cards": "🤖 Прогнозы ИИ", "round": "🌍 Мировой раунд", "charts": "📈 Графики",
+          "retention": "🔔 Удержание игроков", "channel": "📣 Канал на автопилоте"}
 CAP_STEP = 50
 
 
@@ -48,7 +49,9 @@ async def panel(now: float | None = None) -> tuple[str, InlineKeyboardMarkup]:
     quotes = ("🟢 идут" if core.S.quote_ok and not core.S.fail_since
               else f"🔴 нет {int((now - core.S.fail_since) // 60)} мин" if core.S.fail_since else "—")
     lines += ["", f"🏟 Живых залов: {live} · лимит {core.live_cap()} из {core.configured_cap()} · правки ×{core.pace()}",
-              f"📡 Котировки: {quotes}", "", "<b>Последние события</b>"]
+              f"📡 Котировки: {quotes}",
+              f"📣 Канал: <code>{html.escape(core.S.settings.get('channel_id') or '—')}</code> · /channel ID — сменить",
+              "", "<b>Последние события</b>"]
     for ev in await core.events(6):
         t = datetime.fromtimestamp(ev["at"], core.KYIV).strftime("%d.%m %H:%M")
         lines.append(f"{t} · {ev['service']}: {html.escape(ev['text'])}")
@@ -58,6 +61,7 @@ async def panel(now: float | None = None) -> tuple[str, InlineKeyboardMarkup]:
                  InlineKeyboardButton(text=f"➕ лимит {CAP_STEP}", callback_data="ap:cap:+")])
     rows.append([InlineKeyboardButton(text="🧹 Уборка сейчас", callback_data="ap:clean"),
                  InlineKeyboardButton(text="📊 Отчёт", callback_data="ap:report")])
+    rows.append([InlineKeyboardButton(text="📣 Проверить канал (дайджест)", callback_data="ap:ch")])
     rows.append([InlineKeyboardButton(text="🔄 Обновить", callback_data="ap:r")])
     return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -68,6 +72,21 @@ async def cmd_autopilot(message: Message) -> None:
         return
     text, kb = await panel()
     await message.answer(text, reply_markup=kb)
+
+
+@router.message(Command("channel"))
+async def cmd_channel(message: Message) -> None:
+    """/channel -100123… — the channel the autopilot posts to (the bot must be its admin)."""
+    if not _is_admin(message.from_user.id):
+        return
+    arg = (message.text or "").split(maxsplit=1)[1:]
+    raw = arg[0].strip() if arg else ""
+    if not raw.lstrip("-").isdigit():
+        await message.answer(f"Сейчас: <code>{html.escape(core.S.settings.get('channel_id') or '—')}</code>\n"
+                             "Сменить: /channel -1001234567890 (бот должен быть админом канала)")
+        return
+    await core.set_setting("channel_id", raw, message.from_user.id)
+    await message.answer(f"Канал автопилота: <code>{raw}</code>")
 
 
 @router.callback_query(F.data.startswith("ap:"))
@@ -88,6 +107,11 @@ async def cb_autopilot(cb: CallbackQuery) -> None:
     elif parts[1] == "clean":
         removed = await core.housekeeping()
         note = f"Удалено строк: {sum(removed.values())}"
+    elif parts[1] == "ch":
+        from bot.autopilot import channel
+        res = await channel.publish("digest", cb.bot, time.time(), key=f"test-{int(time.time())}")
+        note = {"posted": "Дайджест опубликован в канале", "skipped": "Нет котировок, пост пропущен",
+                "off": "Канал выключен или ID не задан"}.get(res, "Не вышло: смотри «Последние события»")
     elif parts[1] == "report":
         await cb.answer()
         await cb.message.answer(await core.report())

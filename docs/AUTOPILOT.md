@@ -15,4 +15,24 @@
   restarts. Admin panel: `/autopilot` (status, toggles, cap ±50, clean now, report now). Journal: `autopilot_event`.
 
 Alerts and reports go only to `ADMIN_TG_IDS`. Tests: `tests/test_autopilot.py`.
-Next stages: personal retention (engagement only, frequency caps, quiet hours) and channel/chat autoposting.
+
+## Stage 2: personal reasons to come back (`retention.py`, switch `retention`)
+
+Every 10 min, players active in the games in the last 14 days get at most one reason built from their own play:
+week closing while in the top 10 (`week_end`), 1–3 points from the World Round top 10 (`near_top`), their Live Hall
+team on a 3+ win streak while they are away (`streak`), their team playing without them for a day (`hall_live`),
+their top favourite pair moving ≥ 0.5 % in an hour (`fav_move`), beating MINT AI yesterday (`rematch`).
+
+Limits: quiet hours 22:00–09:00 Kyiv; 1 message a day, 3 a week, a cooldown per reason; 200 per pass; no message
+while any funnel push reached the player in the last 4 h, and every send is written to the shared `push_log`
+(`db.note_push`), so the funnel's gap counts it too. Each message has «🔕» (`rt:off`); `/notify` turns them back on;
+a blocked bot is an opt-out. **Engagement only**: no deposit prompts, no fake wins; the deposit funnel is untouched.
+
+## Stage 3: channel on autopilot (`channel.py`, switch `channel`, setting `channel_id`)
+
+Default channel `-1002543037021` (change: `/channel -100…`). The bot must be a channel admin with post rights.
+Kyiv schedule, each post at most once (`channel_post` claim) and only within 3 h of its time:
+12:00 digest (payouts, movers, MINT AI's real accuracy), 19:00 Live Hall invite (week's world table, «launch the hall
+in your chat» button), Monday 10:30 last week's results (World Round top 3 with prizes, hall top 3; skipped when
+nobody played). A failed post releases its claim, retries in 10 min and alerts the admins. Panel button
+«📣 Проверить канал» posts a digest now. Tests: `tests/test_retention_channel.py`.
