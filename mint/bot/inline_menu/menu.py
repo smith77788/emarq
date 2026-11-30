@@ -45,10 +45,11 @@ MAX_RESULTS = 50           # Telegram's cap per answer
 TOP_PAYOUT = 90            # «топ» = broker payout ≥ 90 %
 _PAIRS_TTL = 60.0
 
-CATEGORIES = (("cat_round", "раунд", "round"), ("cat_pairs", "пары", "pairs"),
+CATEGORIES = (("cat_hall", "зал", "hall"), ("cat_round", "раунд", "round"), ("cat_pairs", "пары", "pairs"),
               ("cat_posts", "посты", "posts"), ("cat_menu", "разделы", "sections"))
 
 _CAT_WORDS = {
+    "hall": ("зал", "hall", "арен", "arena"),
     "round": ("раунд", "round", "прогноз", "лига", "league"),
     "pairs": ("пар", "pair", "выплат", "payout", "актив", "asset"),
     "posts": ("пост", "post", "реклам", "promo"),
@@ -66,7 +67,8 @@ _FLAG_WORDS = {
 
 @dataclass
 class Intent:
-    category: str | None = None          # round | pairs | posts | menu
+    category: str | None = None          # hall | round | pairs | posts | menu
+    rest: str = ""                       # words after «зал»: the hall's name
     top: bool = False
     otc: bool = False
     kind: str | None = None              # currency | crypto
@@ -87,6 +89,10 @@ def _norm(s: str) -> str:
 
 def parse_query(query: str) -> Intent:
     it = Intent()
+    words = query.split()
+    if words and _norm(words[0]).startswith(_CAT_WORDS["hall"]):
+        it.category, it.rest = "hall", " ".join(words[1:])
+        return it
     for raw in _norm(query).split():
         w = raw.strip(",.;:!?")
         if not w:
@@ -178,6 +184,7 @@ class Ctx:
     lang: str
     bot: str                 # bot username
     img_base: str = ""       # https host serving /inline-cards/, or "" (text cards)
+    first_name: str = ""
 
     @property
     def bot_url(self) -> str:
@@ -278,6 +285,11 @@ async def section_cards(x: Ctx) -> list[InlineQueryResultArticle]:
     return out
 
 
+async def hall_cards(x: Ctx, rest: str = "") -> list[InlineQueryResultArticle]:
+    from bot.floor.handlers import board_article, hall_article
+    return [await hall_article(x.tg_id, x.first_name, rest, x.lang), await board_article(x.lang, x.bot)]
+
+
 async def round_cards(x: Ctx) -> list[InlineQueryResultArticle]:
     from bot.league.handlers import round_article
     item = await round_article(x.lang)
@@ -297,6 +309,8 @@ async def build_results(query: str, offset: str, x: Ctx) -> tuple[list[InlineQue
     except ValueError:
         start = 0
 
+    if it.category == "hall":
+        return (await hall_cards(x, it.rest) if start == 0 else []), ""
     if it.category == "round":
         return (await round_cards(x) if start == 0 else []), ""
     if it.category == "posts":
@@ -320,7 +334,8 @@ async def build_results(query: str, offset: str, x: Ctx) -> tuple[list[InlineQue
     cards = [pair_card(p, x) for p in pairs]
     if start > 0:
         return _page(cards, start, PAGE)
-    home = await round_cards(x)
+    home = (await hall_cards(x))[:1]          # the Live Hall leads the menu
+    home += await round_cards(x)
     home += filter_cards(pairs, x)
     home += cards[:HOME_PAIRS]
     home += post_cards(x)
@@ -362,7 +377,8 @@ def _img_base() -> str:
 async def on_inline(query: InlineQuery) -> None:
     lang = lang_of(query.from_user.language_code)
     me = await query.bot.me()
-    x = Ctx(tg_id=query.from_user.id, lang=lang, bot=me.username or "", img_base=_img_base())
+    x = Ctx(tg_id=query.from_user.id, lang=lang, bot=me.username or "", img_base=_img_base(),
+            first_name=query.from_user.first_name or "")
     results: list[InlineQueryResultArticle] = []
     nxt = ""
     try:
@@ -373,7 +389,8 @@ async def on_inline(query: InlineQuery) -> None:
         button_text = await console_text(query.from_user.id, lang)
     except Exception:  # noqa: BLE001
         button_text = tr("console_pick", lang)
-    await query.answer(results, cache_time=10, is_personal=True, next_offset=nxt,
+    fresh = any(r.id.startswith("hall:") for r in results)   # a hall draft is single-use
+    await query.answer(results, cache_time=0 if fresh else 10, is_personal=True, next_offset=nxt,
                        button=InlineQueryResultsButton(text=button_text, start_parameter=START_PARAM))
 
 
