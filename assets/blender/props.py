@@ -326,3 +326,106 @@ def glass_candles(rng, n=18, start=(-1.0, 1.2), end=(3.5, 7.5), base=0.0, height
         w.data.materials.append(wick_m)
         obs.append(w)
     return obs
+
+
+# ---------------------------------------------------------------- level columns
+LEVEL_COLORS = ["#2FE08A", "#3D8BFF", "#9B5CFF", "#F2B84B", "#FF4D4D"]
+
+
+def _desat(hex_color: str, amount: float) -> str:
+    h = hex_color.lstrip("#")
+    r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+    grey = 0.3 * r + 0.59 * g + 0.11 * b
+    r, g, b = (round(grey + (c - grey) * amount) for c in (r, g, b))
+    return f"#{r:02X}{g:02X}{b:02X}"
+
+
+def _darken(hex_color: str, k: float) -> str:
+    h = hex_color.lstrip("#")
+    return "#" + "".join(f"{round(int(h[i:i + 2], 16) * k):02X}" for i in (0, 2, 4))
+
+
+def crown(name="Crown", r=0.17, mat=None):
+    """Small five-point gold crown: a band with spikes and ball tips."""
+    mat = mat or C.gold("CrownGold", 0.18)
+    parts = [C.lathe(name + "Band", [(r * 0.92, 0.0), (r, 0.0), (r * 1.04, 0.02), (r, 0.05), (r * 1.06, 0.07),
+                                      (r * 0.98, 0.075), (r * 0.92, 0.07), (r * 0.92, 0.0)], 96, mat)]
+    for i in range(5):
+        a = math.tau * i / 5
+        bpy.ops.mesh.primitive_cone_add(vertices=24, radius1=r * 0.32, radius2=0.0, depth=r * 1.0)
+        sp = bpy.context.active_object
+        sp.location = (r * 0.95 * math.cos(a), r * 0.95 * math.sin(a), 0.07 + r * 0.5)
+        sp.rotation_euler = (0.18 * -math.sin(a), 0.18 * math.cos(a), 0)
+        C.smooth(sp)
+        sp.data.materials.append(mat)
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=r * 0.13, segments=24, ring_count=12)
+        b = bpy.context.active_object
+        b.location = (r * 1.04 * math.cos(a), r * 1.04 * math.sin(a), 0.07 + r * 1.02)
+        C.smooth(b)
+        b.data.materials.append(mat)
+        parts += [sp, b]
+    gem = C.gem(name + "Gem", r * 0.22, C.mint_glass(name + "GemM", 0.4, "#3FE39A"))
+    gem.rotation_euler = (math.radians(90), 0, 0)
+    gem.location = (0, -r * 1.02, 0.035)
+    parts.append(gem)
+    root = bpy.data.objects.new(name, None)
+    bpy.context.collection.objects.link(root)
+    for o in parts:
+        o.parent = root
+    return root
+
+
+def level_columns(active: int, heights=(0.75, 1.05, 1.4, 1.8, 2.25), width=0.42, gap=0.16):
+    """Five glass columns, each with a glowing inner core in its level colour, on chrome
+    washers. Column ``active`` (1-based) burns bright and wears a crown; the others are
+    dimmed and desaturated. Returns (root, [column centres in local X], top of active)."""
+    chrome = C.chrome("WasherChrome", 0.08)
+    glass_m = C.principled("ColGlass", "#FFFFFF", transmission=1.0, roughness=0.03, ior=1.45)
+    parts, xs = [], []
+    for i, h in enumerate(heights):
+        lvl = i + 1
+        on = lvl == active
+        col = LEVEL_COLORS[i] if on else _desat(LEVEL_COLORS[i], 0.35)
+        x = i * (width + gap)
+        xs.append(x)
+        # chrome washer
+        bpy.ops.mesh.primitive_cube_add(size=1)
+        w = bpy.context.active_object
+        w.scale = (width + 0.08, width + 0.08, 0.045)
+        bpy.ops.object.transform_apply(scale=True)
+        w.location = (x, 0, 0.0225)
+        C.bevel(w, 0.012, 4)
+        w.data.materials.append(chrome)
+        # glass shell
+        bpy.ops.mesh.primitive_cube_add(size=1)
+        g = bpy.context.active_object
+        g.scale = (width, width, h)
+        bpy.ops.object.transform_apply(scale=True)
+        g.location = (x, 0, 0.045 + h / 2)
+        C.bevel(g, 0.035, 6)
+        C.smooth(g, 30)
+        g.data.materials.append(glass_m)
+        # glowing core (a light "liquid" filling most of the column)
+        fill = h * (0.86 if on else 0.62)
+        bpy.ops.mesh.primitive_cube_add(size=1)
+        c = bpy.context.active_object
+        c.scale = (width * 0.78, width * 0.78, fill)
+        bpy.ops.object.transform_apply(scale=True)
+        c.location = (x, 0, 0.045 + 0.03 + fill / 2)
+        C.bevel(c, 0.025, 4)
+        if on:
+            cm = C.emission(f"Core{lvl}", col, 1.25)
+        else:
+            cm = C.principled(f"Core{lvl}", _darken(col, 0.3), roughness=0.35, transmission=0.3,
+                              emission_hex=col, emission=0.12)
+        c.data.materials.append(cm)
+        parts += [w, g, c]
+        if on:
+            cr = crown()
+            cr.location = (x, 0, 0.045 + h + 0.03)
+            parts.append(cr)
+    root = bpy.data.objects.new("Columns", None)
+    bpy.context.collection.objects.link(root)
+    for o in parts:
+        o.parent = root
+    return root, xs, 0.045 + heights[active - 1]

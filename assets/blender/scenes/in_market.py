@@ -16,7 +16,7 @@ SEED = 20
 R = 0.62  # props.stopwatch case radius
 
 OUTPUTS = {
-    "assets/cards/in_market.png": lambda im: post.card(im),
+    "assets/cards/in-market.jpg": lambda im: post.card(im),
 }
 
 
