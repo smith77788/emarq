@@ -135,10 +135,14 @@ async def test_unexpected_check_error_is_alerted(database, monkeypatch):
 
     async def price(_pair):
         return 50000.0
+
+    async def testnet_price(_keys, _pair):  # P1-14: testnet is priced on the testnet ticker
+        return 50000.0
     monkeypatch.setattr(at, "on_alert", alert)
     monkeypatch.setattr(at, "keys_for", keys)
     monkeypatch.setattr(at.md, "position_size", bad_size)
     monkeypatch.setattr(at.market, "price", price)
+    monkeypatch.setattr(at, "_testnet_price", testnet_price)
     await at.PositionMonitor()._check_real(t, 0)
     assert len(alerts) == 1 and "KeyError" in alerts[0]
 

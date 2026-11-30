@@ -41,13 +41,14 @@ ARCH-1, P0-12, P0-10 → MAINNET whitelist → ARCH-6/7/8.
 
 - Open: P1-1 DEV_MODE guard, P1-7 fire-and-forget tasks, P1-8 kill/daily stop with open positions and deposits,
   P1-9 real fills (`avgPrice`, `cumExecQty`, `cumExecFee`), P1-10 slippage limits, P1-11 isolated margin + IP-bound keys,
-  P1-12 dedicated sub-account, P1-13 decrypt errors silently stop the monitor, P1-14 TESTNET uses MAINNET prices,
+  P1-12 dedicated sub-account, P1-13 decrypt errors silently stop the monitor,
   P1-15 graceful shutdown, P1-17 region check, P1-18 legal review, P1-20 `features/` fail-closed + async storage,
   P1-22 indicator caching, P1-23 matplotlib thread safety, P1-25 alerts/metrics, P1-26 money audit log,
   P1-27 runbook and rollback, P1-28 fake-exchange tests for every P0.
 - Test-covered: P1-2 initData freshness, P1-3 one Bybit UID per account, P1-4 atomic Orbis economy,
   P1-5 JSON lost updates, P1-6 security headers, P1-16 pinned dependencies, P1-19 schema version + column adds (partial),
-  P1-21 client pool, P1-24 health reports components.
+  P1-21 client pool, P1-24 health reports components,
+  P1-14 TESTNET priced on the testnet ticker, not MAINNET (`test_testnet_real_position_is_priced_on_testnet_not_mainnet`).
 
 ## P2 — mature product
 

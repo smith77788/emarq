@@ -207,3 +207,33 @@ async def test_real_position_without_keys_is_not_closed_with_fake_pnl(database, 
     await at.monitor._check_real(t, 0)
     assert (await db.get_trade(tid))["status"] == "open"
     assert len(alerts) == 1 and "удалены" in alerts[0]
+
+
+async def test_testnet_real_position_is_priced_on_testnet_not_mainnet(monkeypatch):
+    """P1-14: a TESTNET position lives on Bybit TESTNET, where the price differs from MAINNET.
+    Managing it (breakeven, expiry, exit) must read the TESTNET ticker, never the MAINNET public
+    feed — otherwise stops fire on a foreign price and testnet can't validate before MAINNET."""
+    async def mainnet_feed(_pair):
+        return 90_000.0
+    monkeypatch.setattr(at.market, "price", mainnet_feed)
+
+    built: list[str] = []
+
+    class FakeEx:
+        async def fetch_ticker(self, _symbol):
+            return {"last": 85_000.0}
+
+        async def close(self):
+            pass
+
+    def fake_private_client(mode, *_keys):
+        built.append(mode)
+        return FakeEx()
+    monkeypatch.setattr(at.md, "private_client", fake_private_client)
+
+    testnet = await at._real_mark_price(config.MODE_TESTNET, ("k", "s"), "BTC/USDT")
+    mainnet = await at._real_mark_price(config.MODE_MAINNET, ("k", "s"), "BTC/USDT")
+
+    assert testnet == 85_000.0          # the account's own testnet price, not the 90k mainnet feed
+    assert mainnet == 90_000.0          # MAINNET still prices off the public feed it routes against
+    assert built == [config.MODE_TESTNET]  # testnet client used for testnet; mainnet never builds one

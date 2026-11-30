@@ -598,6 +598,16 @@ async def _testnet_price(keys, pair: str) -> float:
         await ex.close()
 
 
+async def _real_mark_price(mode, keys, pair):
+    """P1-14: price a real position on the venue it actually lives on. A TESTNET position must be
+    managed on the TESTNET ticker, never the MAINNET public feed — otherwise breakeven, expiry and
+    exit fire on a foreign price and testnet can't validate behaviour before MAINNET. MAINNET keeps
+    the public feed, the same price its order routes against."""
+    if mode == config.MODE_TESTNET:
+        return await _testnet_price(keys, pair)
+    return await market.price(pair)
+
+
 async def _safe(coro) -> None:
     try:
         await coro
@@ -829,7 +839,7 @@ class PositionMonitor:
             await self._alert_unmanaged(t, "API-ключи этого счёта удалены")
             return
         try:
-            last = await market.price(t["pair"])
+            last = await _real_mark_price(t["mode"], keys, t["pair"])
             await self._manage_winner(t, last)
             size = await md.position_size(t["mode"], keys, t["pair"])
             if size == 0:
@@ -837,7 +847,7 @@ class PositionMonitor:
                 if closed and closed["exit"]:
                     await finalize_trade(t, closed["exit"], exit_reason(t, closed["exit"]), pnl=closed["pnl"])
                 else:
-                    price = await market.price(t["pair"])
+                    price = await _real_mark_price(t["mode"], keys, t["pair"])
                     await _alert(f"Сделка {t['id']} ({t['pair']} {t['mode']}) закрыта на бирже без записи "
                                  "closedPnl — PnL оценён по текущей цене, требуется сверка.")
                     await finalize_trade(t, price, "exchange")
@@ -845,7 +855,9 @@ class PositionMonitor:
                 price = await md.close_position(t["mode"], keys, t["pair"], t["side"], t["qty"])
                 price, pnl = await _exchange_settlement(t, keys, price)
                 await finalize_trade(t, price, "expiry", pnl=pnl)
-        except ExchangeError as exc:
+        except (ExchangeError, TradeError) as exc:
+            # transient: exchange/testnet-price fetch failed this tick — retry next tick, don't
+            # flag the position as unmanaged (it is still fine, we just lacked a fresh price).
             log.warning("real position check %s failed: %s", t["id"], exc)
         except Exception as exc:  # noqa: BLE001 — anything else silently stopped managing the position
             log.exception("real position check %s crashed", t["id"])
