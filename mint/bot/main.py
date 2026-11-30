@@ -233,6 +233,8 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     from bot.services.lead_msg_alert import reply_router as lead_reply_router
     dp.include_router(inbox_router)  # ПЕРВЫМ: группа-инбокс (тема на лида) — её сообщения никуда дальше
     dp.include_router(lead_reply_router)  # ответ ШЕФА реплаем на алерт → лиду
+    from bot.admin_console import router as admin_router
+    dp.include_router(admin_router)
     from bot.editor.handlers import router as editor_router
     dp.include_router(editor_router)
     dp.include_router(warmup.router)  # разминка до регистрации (wu:*) — ДО registration
@@ -244,6 +246,14 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     await antispam.load()
     from bot.editor import store as editor_store
     await editor_store.init()
+    from bot import admin_access
+    await admin_access.init()
+    from bot.admin_console import commands as admin_commands
+    for admin_uid in settings.admin_ids:
+        try:
+            await admin_commands(bot, admin_uid)
+        except Exception:
+            logger.warning("Could not update scoped admin commands")
     # Глобальная кнопка меню — стандартная (ШЕФ 22.11): «Платформа» в обход нашей реги не светится
     # до регистрации. Зарегистрированным её ставит registration.set_platform_menu (на их языке).
     try:

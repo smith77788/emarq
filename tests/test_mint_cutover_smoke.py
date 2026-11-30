@@ -72,7 +72,9 @@ async def test_new_entrypoint_handles_start_premium_ui_and_web(tmp_path, databas
     env.update({"BOT_TOKEN": "123456789:local-test-token-not-valid-for-telegram", "BLACKBOX_RUNTIME": "mint",
                 "TG_API_BASE": f"http://127.0.0.1:{api_port}", "MINT_DATA_DIR": str(tmp_path / "mint-data"),
                 "DATABASE_PATH": str(tmp_path / "legacy-does-not-exist.db"), "PORT": str(port),
-                "WEBAPP_BASE": f"http://localhost:{port}", "LIVE_TRADING_ENABLED": "false", "ADMIN_TG_IDS": str(user["id"])})
+                "WEBAPP_BASE": f"http://localhost:{port}", "LIVE_TRADING_ENABLED": "false", "ADMIN_TG_IDS": str(user["id"]),
+                "ADMIN_SETUP_HASH": hashlib.sha256(b"isolated-smoke-owner-enrollment-code").hexdigest(),
+                "ADMIN_SETUP_EXPIRES_AT": str(int(time.time())+600)})
     if with_legacy:
         import config
         await database.create_user(989898, "legacy", "Legacy")
@@ -130,6 +132,38 @@ async def test_new_entrypoint_handles_start_premium_ui_and_web(tmp_path, databas
             deadline = time.monotonic() + 8
             while not any("Очередь пуста" in data.get("text", "") or "· queued</b>" in data.get("text", "") for _, data in sent):
                 assert time.monotonic() < deadline, "Registration middleware blocked editorial controls"
+                await asyncio.sleep(0.1)
+            queued.append({"update_id": 4, "message": {"message_id": 4, "date": int(time.time()),
+                           "from": user, "chat": {"id": user["id"], "type": "private"}, "text": "/admin",
+                           "entities": [{"type": "bot_command", "offset": 0, "length": 6}]}})
+            deadline = time.monotonic() + 8
+            while not any("ad:system" in str(data.get("reply_markup", "")) for _, data in sent):
+                assert time.monotonic() < deadline, "Admin home was not visible"
+                await asyncio.sleep(0.1)
+            queued.append({"update_id": 5, "callback_query": {"id": "admin-roles", "from": user,
+                           "chat_instance": "local-test", "data": "ad:roles", "message": {"message_id": 23,
+                           "date": int(time.time()), "from": bot_user, "chat": {"id": user["id"], "type": "private"}, "text": "Admin"}}})
+            deadline = time.monotonic() + 8
+            while not any("Владельцы из настроек" in data.get("text", "") for _, data in sent):
+                assert time.monotonic() < deadline, "Admin callback was blocked before registration"
+                await asyncio.sleep(0.1)
+            newcomer={**user,"id":50124}
+            queued.append({"update_id":6,"message":{"message_id":6,"date":int(time.time()),
+                           "from":newcomer,"chat":{"id":50124,"type":"private"},
+                           "text":"/admin_setup isolated-smoke-owner-enrollment-code",
+                           "entities":[{"type":"bot_command","offset":0,"length":12}]}})
+            deadline=time.monotonic()+8
+            while not any("Владелец подключён" in data.get("text", "") for _,data in sent):
+                assert time.monotonic()<deadline,"Owner enrollment blocked in real dispatcher"
+                await asyncio.sleep(0.1)
+            with sqlite3.connect(tmp_path / "mint-data/mint.db") as admin_db:
+                assert admin_db.execute('SELECT role FROM admin_role WHERE tg_id=50124').fetchone()[0]=='owner'
+            queued.append({"update_id":7,"callback_query":{"id":"enrolled-owner","from":newcomer,
+                           "chat_instance":"local-test","data":"ad:roles","message":{"message_id":24,
+                           "date":int(time.time()),"from":bot_user,"chat":{"id":50124,"type":"private"},"text":"Admin"}}})
+            deadline=time.monotonic()+8
+            while not any("50124: owner" in data.get("text","") for _,data in sent):
+                assert time.monotonic()<deadline,"Enrolled owner callback blocked before registration"
                 await asyncio.sleep(0.1)
             page = await client.get("/reg-app?lang=ru&m=1")
             assert page.status_code == 200 and "@@" not in page.text

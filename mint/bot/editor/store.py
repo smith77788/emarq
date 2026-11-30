@@ -70,7 +70,7 @@ async def schedule(zone, hours):
     async with connection() as db:
         await db.execute("UPDATE editor_channel SET timezone=?,hours=? WHERE id=1", (zone, hours))
         # Preserve custom drafts and evidence; rebuild only future templated queue.
-        await db.execute("UPDATE editor_post SET status='cancelled' WHERE status='queued' AND template_id IS NOT NULL AND due_at>?", (int(time.time()),))
+        await db.execute("UPDATE editor_post SET status='cancelled',error='schedule_changed' WHERE status='queued' AND template_id IS NOT NULL AND due_at>?", (int(time.time()),))
         await db.commit()
 
 
@@ -78,8 +78,8 @@ async def enqueue(chat_id, body, category, due_at, template_id=None, status='que
     async with connection() as db:
         cur = await db.execute("INSERT INTO editor_post(chat_id,body,category,due_at,template_id,status,created_at,media_type,media_id) "
                                "VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(chat_id,due_at) DO UPDATE SET body=excluded.body,"
-                               "category=excluded.category,template_id=excluded.template_id,status=excluded.status "
-                               "WHERE editor_post.status='cancelled' AND excluded.template_id IS NOT NULL",
+                               "category=excluded.category,template_id=excluded.template_id,status=excluded.status,error=NULL "
+                               "WHERE editor_post.status='cancelled' AND editor_post.error='schedule_changed' AND excluded.template_id IS NOT NULL",
                                (chat_id, body, category, due_at, template_id, status, int(time.time()), media_type, media_id))
         await db.commit()
         return cur.lastrowid if cur.rowcount else None

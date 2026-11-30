@@ -53,6 +53,9 @@ class CustomEmojiSniffer(BaseMiddleware):
         event: TelegramObject,
         data: dict[str, Any],
     ) -> Any:
+        # Owner enrollment arguments are secrets, never emoji/reference material.
+        if isinstance(event, Message) and (event.text or '').split(' ', 1)[0].split('@', 1)[0] == '/admin_setup':
+            return await handler(event, data)
         if isinstance(event, Message) and event.from_user and event.from_user.id in settings.admin_ids:
             # sticker file_id (for send_sticker)
             if event.sticker:

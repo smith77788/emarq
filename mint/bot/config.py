@@ -44,6 +44,8 @@ class Settings(BaseSettings):
     tg_api_base: str = Field(default="")
     bot_name: str = Field(default="BLACKBOX")
     admin_tg_ids: str = Field(default="")
+    admin_setup_hash: str = Field(default="")
+    admin_setup_expires_at: int = Field(default=0)
     # Саппорт: @username без @ через запятую. Видят алерты «Лид пишет боту» и отвечают реплаем.
     # Числовой id подхватывается при первом сообщении такого юзера боту (var/support_ids.json).
     support_usernames: str = Field(default="")

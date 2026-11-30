@@ -12,19 +12,17 @@ replace stale lines instead of appending history).
   fresh initData vs expired/future/duplicate rejection, postback auth and clean SIGTERM.
 - Imported financial engine remains upstream float/REAL/progression code. Bybit money gates
   do not certify MINT trading; no broker credentials or real-fund execution were used.
-- Published cutover: `fe54904` on railway; all seven local gates passed (532 collected tests).
-- Railway deployment `4460d240-92f8-48ed-8fc8-a7630f9dbe71` returned failure. Cause unknown: logs
-  require Railway connection; private panel is signed out. GitHub Actions jobs again have no steps.
-- Railway connected: crash traced to open legacy positions. Legacy runtime temporarily restored.
-- Live: `da24a01` deployed successfully (`a5ba5a7d-d4e4-4d54-8b8d-8668c840f4cd`).
-  New MINT dispatcher polls the existing BLACKBOX bot; isolated legacy monitor supervises Bybit.
-- OAuth Binodex credentials are absent in Railway (names inspected, no secrets read). Broker activation pending.
-
-- Tests: 450 passing, including 20 BLACKBOX workspace regressions. Release gate: OPEN in this workspace.
-- Mobile: Chromium/Playwright at 390×844; chart preferences, copy/TP-SL/close/CSV, conditional entries, AI start/stop and profile checked.
-- Release scope and limits: `docs/RELEASE_2026-11-30.md`. No real exchange execution or profitability claim.
-- Published code: `f523477` on `railway`. GitHub Actions failed before any job steps ran;
-  the connector returned empty step lists and missing job logs. Remote CI/deployment are NOT verified.
+- Live: MINT dispatcher on the existing @BLACK_ORBIS_BOT; isolated legacy monitor supervises
+  old Bybit positions. Current channel release `9dfdd5a` deployed successfully on Railway.
+- Broker OAuth/partner credentials absent (names inspected, no secrets read); live trading disabled.
+- Administration: private /admin + persistent staff keyboard before registration; content queue,
+  archive/restore/reschedule, template/media drafts, calendar, real start attribution, users/search,
+  editor roles, read-only health/DB diagnostics and audit. Server-side roles checked on every action.
+- Owner enrollment: expiring random single-use code, only SHA256 in service variables; atomic DB
+  claim, no grant from /admin or Telegram ID alone. Environment admins remain protected.
+- Release tests include actual dispatcher admin screens/callbacks before broker registration,
+  concurrent enrollment/reuse/expiry, immediate revocation and post cancellation persistence.
+- GitHub Actions previously failed before any job steps; local release gate is required independently.
 - Money: exact Decimal settlement and new controls; legacy REAL trade columns remain. Ratchet: 348 usages / 28 files.
 - Layers: clean except reviewed exceptions (`features/integration.py`, `webapp/api.py -> bot`).
 - Audit verdict (`docs/AUDIT.md`): not ready for real user money. Open P0: P0-5, P0-10, P0-12.
@@ -61,7 +59,7 @@ replace stale lines instead of appending history).
 ## Open questions for the owner
 
 - Binodex: scope of the withdrawal integration (custody model, networks, limits) before any code.
-- Should agents ever push directly to `railway`, or always via PR (current hook allows direct push; CI gates it)?
+- Owner explicitly authorized direct pushes/deployment on `railway`; main is unrelated.
 
 ## Last session
 

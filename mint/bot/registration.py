@@ -178,7 +178,7 @@ _ACCOUNT_TEXTS = all_variants("rbtn_account")
 _FAQ_TEXTS = all_variants("rbtn_faq")
 
 
-def main_reply_kb(mode_demo: bool = True) -> ReplyKeyboardMarkup:
+def main_reply_kb(mode_demo: bool = True, administrator: bool = False) -> ReplyKeyboardMarkup:
     """Persistent bottom keyboard. Launch button follows the lead's stage:
     DEMO пока на демо-режиме, РЕАЛ когда переключился на реал. Подписи — на языке лида."""
     launch = t("rbtn_launch_demo") if mode_demo else t("rbtn_launch_real")
@@ -188,7 +188,7 @@ def main_reply_kb(mode_demo: bool = True) -> ReplyKeyboardMarkup:
             [KeyboardButton(text=t("rbtn_home"))],
             [KeyboardButton(text=t("rbtn_topup")), KeyboardButton(text=t("rbtn_account"))],
             [KeyboardButton(text=t("rbtn_faq"))],
-        ],
+        ] + ([[KeyboardButton(text="Администрирование")]] if administrator else []),
         resize_keyboard=True, is_persistent=True,
     )
 
@@ -238,13 +238,18 @@ async def _attach_reply_kb(bot, chat_id: int, tg_id: int) -> None:
     # through _ensure_session → set_state(Reg.email) → the lead types email IN CHAT,
     # and chat-reg never sees the real IP → geo lost. Registration must go only
     # through the webapp «Create account» button (real IP → correct geo).
+    from bot.admin_access import allowed
+    administrator = await allowed(tg_id)
     if not (lead and lead.get("access_token_enc")):
+        if administrator:
+            from bot.admin_console import keyboard
+            await bot.send_message(chat_id, "Управление BLACKBOX", reply_markup=keyboard())
         return
     await set_platform_menu(bot, chat_id)
     mode_demo = (lead or {}).get("mode", "demo") != "real"
     try:
         sent = await bot.send_message(chat_id, t("reply_kb_hint"),
-                                      reply_markup=main_reply_kb(mode_demo))
+                                      reply_markup=main_reply_kb(mode_demo, administrator))
         if len(_kb_hints) >= _KB_HINTS_MAX:  # bound: drop oldest insertion
             _kb_hints.pop(next(iter(_kb_hints)), None)
         _kb_hints[key] = sent.message_id

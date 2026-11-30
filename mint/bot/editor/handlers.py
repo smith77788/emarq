@@ -14,8 +14,9 @@ from bot.editor import store, service
 from bot.editor.content import ARTICLES, render
 
 router = Router(name='blackbox_channel_editor')
-router.message.filter(F.chat.type == 'private', F.from_user.id.in_(settings.admin_ids))
-router.callback_query.filter(F.message.chat.type == 'private', F.from_user.id.in_(settings.admin_ids))
+from bot.admin_access import Staff, audit
+router.message.filter(F.chat.type == 'private', Staff())
+router.callback_query.filter(F.message.chat.type == 'private', Staff())
 REQUEST_ID = 74021
 
 
@@ -157,6 +158,7 @@ async def actions(cb: CallbackQuery):
     await cb.answer()
     if action in {'on', 'off'}:
         await store.enable(action == 'on')
+        await audit(cb.from_user.id,'editor_'+action)
         await dashboard(cb.message)
     elif action == 'queue':
         posts = await store.posts(cfg['chat_id'])
@@ -175,6 +177,7 @@ async def actions(cb: CallbackQuery):
             await cb.message.answer('Редактор на паузе. Нажми «Запустить публикации».')
             return
         post_id = cb.data.split(':')[-1]
+        await audit(cb.from_user.id,'publish_requested',int(post_id) if post_id.isdigit() else None)
         sent = await service.deliver(cb.bot, int(post_id)) if post_id.isdigit() else False
         await cb.message.answer('Опубликовано' if sent else 'Публикация не выполнена. Проверь очередь; повторная отправка автоматически не выполняется.')
     elif action == 'resolve':
