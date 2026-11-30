@@ -119,6 +119,8 @@ async def _edit(bot, inline_message_id: str, call: dict, lang: str, sender: int)
         await bot.edit_message_text(text=text, inline_message_id=inline_message_id, reply_markup=kb, parse_mode="HTML",
                                     link_preview_options=LinkPreviewOptions(is_disabled=True))
     except TelegramRetryAfter as exc:
+        from bot.autopilot import core as autopilot
+        autopilot.note_flood(exc.retry_after)
         return f"retry:{exc.retry_after}"
     except TelegramAPIError as exc:
         if "not modified" not in str(exc).lower():
@@ -184,7 +186,9 @@ async def resolve_due(bot, now: float | None = None) -> int:
 
 
 async def loop(bot) -> None:
+    from bot.autopilot import core as autopilot
     while True:
+        autopilot.beat("ai_cards")
         try:
             await resolve_due(bot)
         except Exception:  # noqa: BLE001 — the loop must survive any single failure

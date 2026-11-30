@@ -248,7 +248,8 @@ class Ctx:
 
     def chart(self, pair_id: Any, interval: str, thumb: bool = False, now: float | None = None) -> str:
         """1–3. The pair's live chart picture; ?v= changes every minute so Telegram re-fetches it."""
-        if not self.img_base:
+        from bot.autopilot import core as autopilot
+        if not self.img_base or not autopilot.enabled("charts"):
             return ""
         v = int((time.time() if now is None else now) // 60)
         return (f"{self.img_base}/inline-chart/{pair_id}.jpg?i={interval}&l={self.lang}&v={v}"
@@ -381,18 +382,27 @@ async def section_cards(x: Ctx, pairs: list[dict[str, Any]] | None = None) -> li
 
 
 async def hall_cards(x: Ctx, rest: str = "") -> list[InlineQueryResultArticle]:
+    from bot.autopilot import core as autopilot
     from bot.floor.handlers import board_article, hall_article
+    if not autopilot.enabled("hall"):
+        return []
     return [await hall_article(x.tg_id, x.first_name, rest, x.lang), await board_article(x.lang, x.bot)]
 
 
 async def round_cards(x: Ctx) -> list[InlineQueryResultArticle]:
+    from bot.autopilot import core as autopilot
     from bot.league.handlers import round_article
+    if not autopilot.enabled("round"):
+        return []
     item = await round_article(x.lang)
     return [item] if item is not None else []
 
 
 async def ai_cards(pairs: list[dict[str, Any]], it: Intent, x: Ctx) -> list[InlineQueryResultArticle]:
+    from bot.autopilot import core as autopilot
     from bot.inline_menu import live_ai
+    if not autopilot.enabled("ai_cards"):
+        return []
     found = pick_pairs(pairs, it) if it.pair_filter else [p for p in pairs if p.get("type") == "currency"] or pairs
     return [await live_ai.article(p, x.tg_id, x.lang, x.bot) for p in found[:AI_CARDS]]
 
@@ -651,8 +661,9 @@ async def chart_jpeg(pair_id: str, interval: str, lang: str, thumb: bool, now: f
     import asyncio
     from bot.inline_menu.chart import render
     now = time.time() if now is None else now
+    from bot.autopilot import core as autopilot
     pair = next((p for p in await load_pairs() if str(p["id"]) == pair_id), None)
-    if pair is None:
+    if pair is None or not autopilot.enabled("charts"):
         return None
     key = (pair_id, interval, lang, thumb, int(now // 60))
     if key in _charts:

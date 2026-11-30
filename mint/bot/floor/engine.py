@@ -16,6 +16,7 @@ from typing import Any
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramRetryAfter
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions
 
+from bot.autopilot import core as autopilot
 from bot.config import settings
 from bot.floor import store
 from bot.floor.texts import ARROWS, arrow_word, tr
@@ -27,7 +28,7 @@ logger = logging.getLogger(__name__)
 ROUND_S = 90
 VOTE_S = 30
 TICK_S = 5
-MAX_LIVE = 200
+MAX_LIVE = 1000               # hard ceiling; the autopilot sets the cap in force (autopilot.live_cap)
 IDLE_ROUNDS = 3
 VOID_AFTER_S = 600
 _PAIRS_TTL = 60.0
@@ -99,6 +100,7 @@ async def feed(now: float) -> tuple[dict | None, list]:
                 rows = league._candles(await api.chart(pair["id"], interval="5s", limit=60))
         except (BrokerError, OSError, ValueError, KeyError) as exc:
             logger.warning("hall feed failed: %s", exc)
+    autopilot.note_quote(bool(rows), now)
     _feed.clear()
     _feed[bucket] = (pair, rows)
     return pair, rows
@@ -230,6 +232,7 @@ async def push(bot, hall: dict, now: float) -> str:
         await bot.edit_message_text(text=text, inline_message_id=hall["inline_message_id"], reply_markup=kb,
                                     parse_mode="HTML", link_preview_options=preview)
     except TelegramRetryAfter as exc:
+        autopilot.note_flood(exc.retry_after)
         return f"retry:{exc.retry_after}"
     except TelegramBadRequest as exc:
         msg = str(exc).lower()
@@ -248,10 +251,12 @@ async def push(bot, hall: dict, now: float) -> str:
     return "ok"
 
 
-async def pause_if_idle(bot, hall: dict, now: float) -> bool:
+async def pause_if_idle(bot, hall: dict, now: float, force: bool = False) -> bool:
+    """Pause a hall nobody plays (or, with ``force``, one the autopilot has to shed)."""
     slot = slot_of(now)
     started = int(hall.get("started_at") or now)
-    if slot - slot_of(started) < IDLE_ROUNDS or await store.active_recently(hall["team"], slot - IDLE_ROUNDS + 1):
+    if not force and (slot - slot_of(started) < IDLE_ROUNDS
+                      or await store.active_recently(hall["team"], slot - IDLE_ROUNDS + 1)):
         return False
     await store.set_status(hall["id"], "idle")
     text, kb = idle_view(hall, hall.get("last_text") or "")
@@ -269,7 +274,11 @@ async def tick(bot, now: float | None = None) -> int:
     await lock_due(now)
     await settle_due(now)
     halls = await store.live(MAX_LIVE)
-    every = edit_every(len(halls))
+    cap = autopilot.live_cap() if autopilot.enabled("hall") else 0
+    for extra in halls[cap:]:                      # the newest halls over the cap go on pause (Resume button)
+        await pause_if_idle(bot, extra, now, force=True)
+    halls = halls[:cap]
+    every = edit_every(len(halls)) * autopilot.pace()
     edited = 0
     for hall in halls:
         if await pause_if_idle(bot, hall, now):
@@ -287,6 +296,7 @@ async def tick(bot, now: float | None = None) -> int:
 
 async def loop(bot) -> None:
     while True:
+        autopilot.beat("hall")
         try:
             await tick(bot)
         except Exception:  # noqa: BLE001 — the halls must survive any single failure

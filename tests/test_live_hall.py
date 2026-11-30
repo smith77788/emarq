@@ -190,7 +190,9 @@ class LiveHall(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await store.get("h1"))["status"], "gone")
 
     async def test_live_cap(self):
-        engine.MAX_LIVE, old = 1, engine.MAX_LIVE
+        from bot.autopilot import core as autopilot          # the cap in force comes from the autopilot
+        old = autopilot.CAP_MIN, dict(autopilot.S.settings)
+        autopilot.CAP_MIN, autopilot.S.settings["hall_cap"] = 1, "1"
         try:
             await self.start("h1")
             await store.draft("h2", "x", 1, "ru")
@@ -199,7 +201,7 @@ class LiveHall(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(c.answer.await_args.kwargs.get("show_alert"))
             self.assertEqual((await store.get("h2"))["status"], "draft")
         finally:
-            engine.MAX_LIVE = old
+            autopilot.CAP_MIN, autopilot.S.settings = old
 
     async def test_inline_article_and_chart(self):
         art = await handlers.hall_article(42, "<Ann>", "  Мой   <b>чат</b> ", "ru")
