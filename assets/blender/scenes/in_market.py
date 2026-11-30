@@ -31,7 +31,7 @@ def build(preview: bool) -> None:
     frame_h = frame_w / 2
     cz = R * 1.04
     # base_y: where the watch bottom (z=0) lands; centre must land on y 0.45
-    base_y = 0.50 + cz / frame_h
+    base_y = 0.53 + cz / frame_h
     C.frame_camera(cz * 2, cz * 2 / frame_h, base_y, 0.73, fstop=2.2, focus=(0, -0.1, cz))
     P.stopwatch(loc=(0, 0, cz), rot_z=math.radians(14), tilt=math.radians(6), progress=5 / 12)
     C.light_rig(center=(0, 0, cz), key=420, rim=420)
