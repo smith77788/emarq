@@ -7,6 +7,8 @@ CPU) скриптами из `assets/blender/`. Чужих моделей, те�
 | Файл | Сцена | Размер |
 |---|---|---|
 | `level-5.jpg` | `assets/blender/scenes/level5.py` — золотой кубок в разлёте монет и мятных камней | 2560×1280 |
+| `level-1.jpg` … `level-4.jpg` | `assets/blender/scenes/levels.py` (+ `level1..4.py`) — пять стеклянных колонн-прогресс, мятные ядра до текущего уровня, золотая корона над текущим | 2560×1280 |
+| `profit-hero.jpg` / `loss-hero.jpg` | `assets/blender/scenes/result.py` — кубок справа сверху, низ тёмный под сумму; LOSS: обсидиан, холодный свет, без мяты | 1408×1040 |
 | `in-market.jpg` | `assets/blender/scenes/in_market.py` — хромированный секундомер, мятная дуга прогресса, стеклянные свечи | 2560×1280 |
 
 Пересборка (нужен Python 3.13):

@@ -71,7 +71,7 @@ TROPHY_PROFILE = [
 ]
 
 
-def trophy(loc=(0, 0, 0), scale=1.0, mat=None, plinth=True):
+def trophy(loc=(0, 0, 0), scale=1.0, mat=None, plinth=True, gem_mat=None, inlay_hex=None):
     mat = mat or C.gold("TrophyGold", 0.13)
     parts = []
     cup = C.lathe("Trophy", TROPHY_PROFILE, steps=192, mat=mat, subsurf=1)
@@ -83,7 +83,7 @@ def trophy(loc=(0, 0, 0), scale=1.0, mat=None, plinth=True):
         h = C.tube_curve(f"Handle{side}", pts, 0.032, mat)
         parts.append(h)
     # gem set into the bowl front
-    g = C.gem("TrophyGem", 0.075, C.mint_glass("TrophyGemMat", 0.3, "#3FE39A"))
+    g = C.gem("TrophyGem", 0.075, gem_mat or C.mint_glass("TrophyGemMat", 0.3, "#3FE39A"))
     g.rotation_euler = (math.radians(90), 0, 0)
     g.location = (0, -0.455, 1.12)
     parts.append(g)
@@ -93,7 +93,7 @@ def trophy(loc=(0, 0, 0), scale=1.0, mat=None, plinth=True):
         p.name = "Plinth"
         p.scale = (0.62, 0.62, 0.17)
         bpy.ops.object.transform_apply(scale=True)
-        p.location = (0, 0, -0.085)
+        p.location = (0, 0, 0.085)
         C.bevel(p, 0.02, 4)
         p.data.materials.append(C.principled("PlinthMat", "#121725", roughness=0.18, coat=1.0,
                                              coat_rough=0.04, specular=0.6))
@@ -103,8 +103,8 @@ def trophy(loc=(0, 0, 0), scale=1.0, mat=None, plinth=True):
         s.name = "PlinthLine"
         s.scale = (0.625, 0.625, 0.008)
         bpy.ops.object.transform_apply(scale=True)
-        s.location = (0, 0, -0.12)
-        s.data.materials.append(C.emission("PlinthLineMat", C.MINT_HEX, 4.0))
+        s.location = (0, 0, 0.05)
+        s.data.materials.append(C.emission("PlinthLineMat", inlay_hex or C.MINT_HEX, 4.0))
         parts += [p, s]
         for o in (cup, *parts[1:]):
             if o.name not in ("Plinth", "PlinthLine"):
@@ -329,7 +329,7 @@ def glass_candles(rng, n=18, start=(-1.0, 1.2), end=(3.5, 7.5), base=0.0, height
 
 
 # ---------------------------------------------------------------- level columns
-LEVEL_COLORS = ["#2FE08A", "#3D8BFF", "#9B5CFF", "#F2B84B", "#FF4D4D"]
+LEVEL_MINT = "#2FE08A"  # every column is mint: red means loss, purple is off-brand
 
 
 def _desat(hex_color: str, amount: float) -> str:
@@ -385,7 +385,8 @@ def level_columns(active: int, heights=(0.75, 1.05, 1.4, 1.8, 2.25), width=0.42,
     for i, h in enumerate(heights):
         lvl = i + 1
         on = lvl == active
-        col = LEVEL_COLORS[i] if on else _desat(LEVEL_COLORS[i], 0.35)
+        passed = lvl < active
+        col = LEVEL_MINT
         x = i * (width + gap)
         xs.append(x)
         # chrome washer
@@ -406,7 +407,7 @@ def level_columns(active: int, heights=(0.75, 1.05, 1.4, 1.8, 2.25), width=0.42,
         C.smooth(g, 30)
         g.data.materials.append(glass_m)
         # glowing core (a light "liquid" filling most of the column)
-        fill = h * (0.86 if on else 0.62)
+        fill = h * (0.86 if (on or passed) else 0.55)
         bpy.ops.mesh.primitive_cube_add(size=1)
         c = bpy.context.active_object
         c.scale = (width * 0.78, width * 0.78, fill)
@@ -415,9 +416,11 @@ def level_columns(active: int, heights=(0.75, 1.05, 1.4, 1.8, 2.25), width=0.42,
         C.bevel(c, 0.025, 4)
         if on:
             cm = C.emission(f"Core{lvl}", col, 1.25)
+        elif passed:
+            cm = C.principled(f"Core{lvl}", _darken(col, 0.55), roughness=0.3, transmission=0.3,
+                              emission_hex=col, emission=0.35)
         else:
-            cm = C.principled(f"Core{lvl}", _darken(col, 0.3), roughness=0.35, transmission=0.3,
-                              emission_hex=col, emission=0.12)
+            cm = C.principled(f"Core{lvl}", "#1A2130", roughness=0.35, transmission=0.3)
         c.data.materials.append(cm)
         parts += [w, g, c]
         if on:
@@ -429,3 +432,193 @@ def level_columns(active: int, heights=(0.75, 1.05, 1.4, 1.8, 2.25), width=0.42,
     for o in parts:
         o.parent = root
     return root, xs, 0.045 + heights[active - 1]
+
+
+# ---------------------------------------------------------------- brand mark
+def brand_mark(size=1.0, glass_hex="#A3F0C4", glow=0.6, band_hex="#0E3B24", name="Mark"):
+    """The recorder-box mark in 3D: a chunky rounded mint-glass cube with a glowing core,
+    wrapped by two dark bands at 30–40 % and 60–70 % of its height (the CSS mark's stripes)."""
+    s = size
+    bpy.ops.mesh.primitive_cube_add(size=1)
+    box = bpy.context.active_object
+    box.name = name + "Box"
+    box.scale = (s, s * 0.62, s)
+    bpy.ops.object.transform_apply(scale=True)
+    C.bevel(box, s * 0.22, 8)
+    C.smooth(box, 30)
+    box.data.materials.append(C.principled(name + "Glass", glass_hex, transmission=1.0, roughness=0.05,
+                                           ior=1.5, emission_hex=C.MINT_HEX, emission=glow * 0.4))
+    bpy.ops.mesh.primitive_cube_add(size=1)
+    core = bpy.context.active_object
+    core.scale = (s * 0.62, s * 0.3, s * 0.62)
+    bpy.ops.object.transform_apply(scale=True)
+    C.bevel(core, s * 0.12, 6)
+    core.data.materials.append(C.emission(name + "Core", C.MINT_HEX, 2.5 * glow))
+    parts = [box, core]
+    band_m = C.principled(name + "Band", band_hex, metallic=0.6, roughness=0.25, coat=0.6)
+    for z0 in (0.30, 0.60):
+        bpy.ops.mesh.primitive_cube_add(size=1)
+        b = bpy.context.active_object
+        b.scale = (s * 1.012, s * 0.632, s * 0.1)
+        bpy.ops.object.transform_apply(scale=True)
+        b.location = (0, 0, s * (z0 + 0.05 - 0.5))
+        C.bevel(b, s * 0.2, 8)
+        C.smooth(b, 30)
+        b.data.materials.append(band_m)
+        parts.append(b)
+    root = bpy.data.objects.new(name, None)
+    bpy.context.collection.objects.link(root)
+    for o in parts:
+        o.parent = root
+    return root
+
+
+def holo_platform(radius=1.2, rings=4, name="Platform"):
+    """Dark chrome pedestal disk with glowing concentric mint rings and a soft light beam."""
+    parts = [C.lathe(name + "Base", [(0.0, 0.0), (radius, 0.0), (radius * 1.02, 0.03), (radius, 0.09),
+                                     (radius * 0.97, 0.1), (0.0, 0.1)], 160,
+                     C.principled(name + "Metal", "#1B2230", metallic=1.0, roughness=0.18), subsurf=1)]
+    ring_m = C.emission(name + "Ring", C.MINT_HEX, 3.0)
+    for i in range(rings):
+        r = radius * (0.32 + 0.2 * i)
+        bpy.ops.mesh.primitive_torus_add(major_radius=r, minor_radius=0.008 + 0.003 * (rings - i),
+                                         major_segments=192, minor_segments=12)
+        t = bpy.context.active_object
+        t.location = (0, 0, 0.105)
+        t.data.materials.append(ring_m)
+        parts.append(t)
+    # floor rings beyond the pedestal, fainter
+    faint = C.emission(name + "RingFaint", C.MINT_HEX, 0.9)
+    for r in (radius * 1.35, radius * 1.75):
+        bpy.ops.mesh.primitive_torus_add(major_radius=r, minor_radius=0.006, major_segments=192, minor_segments=8)
+        t = bpy.context.active_object
+        t.location = (0, 0, 0.006)
+        t.data.materials.append(faint)
+        parts.append(t)
+    # beam: open cone, emission fading with height, transparent elsewhere
+    bpy.ops.mesh.primitive_cone_add(vertices=96, radius1=radius * 0.55, radius2=radius * 0.85, depth=1.8,
+                                    end_fill_type="NOTHING")
+    beam = bpy.context.active_object
+    beam.location = (0, 0, 0.1 + 0.9)
+    m = bpy.data.materials.new(name + "Beam")
+    m.use_nodes = True
+    nt = m.node_tree
+    nt.nodes.clear()
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    inv = nt.nodes.new("ShaderNodeMath")
+    inv.operation = "SUBTRACT"
+    inv.inputs[0].default_value = 1.0
+    pw = nt.nodes.new("ShaderNodeMath")
+    pw.operation = "POWER"
+    pw.inputs[1].default_value = 2.2
+    mul = nt.nodes.new("ShaderNodeMath")
+    mul.operation = "MULTIPLY"
+    mul.inputs[1].default_value = 0.22
+    em = nt.nodes.new("ShaderNodeEmission")
+    em.inputs["Color"].default_value = C.hex_lin(C.MINT_HEX)
+    em.inputs["Strength"].default_value = 1.6
+    tr = nt.nodes.new("ShaderNodeBsdfTransparent")
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    L = nt.links.new
+    L(tc.outputs["Generated"], sep.inputs[0])
+    L(sep.outputs["Z"], inv.inputs[1])
+    L(inv.outputs[0], pw.inputs[0])
+    L(pw.outputs[0], mul.inputs[0])
+    L(mul.outputs[0], mix.inputs[0])
+    L(tr.outputs[0], mix.inputs[1])
+    L(em.outputs[0], mix.inputs[2])
+    L(mix.outputs[0], out.inputs[0])
+    beam.data.materials.append(m)
+    beam.visible_shadow = False
+    parts.append(beam)
+    root = bpy.data.objects.new(name, None)
+    bpy.context.collection.objects.link(root)
+    for o in parts:
+        o.parent = root
+    return root
+
+
+# ---------------------------------------------------------------- bull & bear (low-poly busts)
+def _meta_head(name, balls, resolution=0.06, decimate=0.08, mat=None):
+    """Build a head from metaball ellipsoids, convert to mesh and facet it into a low-poly
+    sculpture. ``balls`` is a list of (location, radius, (sx, sy, sz))."""
+    mb = bpy.data.metaballs.new(name)
+    mb.resolution = resolution
+    mb.render_resolution = resolution
+    mb.threshold = 0.6
+    for loc, r, sc in balls:
+        el = mb.elements.new(type="ELLIPSOID")
+        el.co = loc
+        el.radius = r
+        el.size_x, el.size_y, el.size_z = sc
+    ob = bpy.data.objects.new(name, mb)
+    bpy.context.collection.objects.link(ob)
+    bpy.context.view_layer.objects.active = ob
+    for o in bpy.context.selected_objects:
+        o.select_set(False)
+    ob.select_set(True)
+    bpy.ops.object.convert(target="MESH")
+    me_ob = bpy.context.active_object
+    me_ob.name = name
+    d = me_ob.modifiers.new("Facet", "DECIMATE")
+    d.ratio = decimate
+    C.apply_mods(me_ob)
+    for p in me_ob.data.polygons:
+        p.use_smooth = False
+    if mat:
+        me_ob.data.materials.append(mat)
+    return me_ob
+
+
+def bull_head(mat, horn_mat=None):
+    """Low-poly bull bust facing +X: heavy skull, broad muzzle, thick neck, forward-curving horns."""
+    head = _meta_head("BullHead", [
+        ((0.0, 0, 0.0), 0.62, (1.0, 0.85, 0.8)),     # skull
+        ((0.55, 0, -0.32), 0.42, (1.0, 0.8, 0.7)),   # muzzle
+        ((0.78, 0, -0.42), 0.30, (0.7, 0.85, 0.6)),  # nose
+        ((-0.6, 0, -0.55), 0.75, (1.0, 1.0, 1.1)),   # neck
+        ((-1.0, 0, -1.05), 0.85, (1.0, 1.1, 0.8)),   # shoulders
+        ((-0.05, 0.42, 0.18), 0.18, (0.6, 1.4, 0.4)),  # ears
+        ((-0.05, -0.42, 0.18), 0.18, (0.6, 1.4, 0.4)),
+        ((0.15, 0, 0.38), 0.32, (0.9, 1.3, 0.5)),    # brow
+    ], mat=mat)
+    horns = []
+    for side in (1, -1):
+        pts = [(0.05, side * 0.38, 0.38), (0.05, side * 0.78, 0.48), (0.25, side * 1.02, 0.78),
+               (0.55, side * 0.98, 1.05)]
+        h = tube_taper(f"Horn{side}", pts, 0.11, 0.015, horn_mat or mat)
+        horns.append(h)
+    root = bpy.data.objects.new("Bull", None)
+    bpy.context.collection.objects.link(root)
+    for o in (head, *horns):
+        o.parent = root
+    return root
+
+
+def bear_head(mat):
+    """Low-poly bear bust facing -X: round skull, short snout, round ears, heavy shoulders."""
+    head = _meta_head("BearHead", [
+        ((0.0, 0, 0.0), 0.68, (1.0, 1.0, 0.9)),
+        ((-0.55, 0, -0.18), 0.36, (1.0, 0.75, 0.65)),   # snout
+        ((-0.78, 0, -0.16), 0.20, (0.7, 0.8, 0.6)),     # nose
+        ((0.05, 0.5, 0.48), 0.22, (0.6, 0.9, 0.9)),     # ears
+        ((0.05, -0.5, 0.48), 0.22, (0.6, 0.9, 0.9)),
+        ((0.55, 0, -0.55), 0.85, (1.0, 1.1, 1.0)),      # neck
+        ((1.0, 0, -1.1), 0.95, (1.0, 1.2, 0.8)),        # shoulders
+    ], mat=mat)
+    root = bpy.data.objects.new("Bear", None)
+    bpy.context.collection.objects.link(root)
+    head.parent = root
+    return root
+
+
+def tube_taper(name, points, r0, r1, mat=None):
+    """Bezier tube whose radius tapers from r0 to r1 (horns)."""
+    ob = C.tube_curve(name, points, 1.0, mat, resolution=24)
+    sp = ob.data.splines[0]
+    n = len(sp.bezier_points)
+    for i, bp in enumerate(sp.bezier_points):
+        bp.radius = r0 + (r1 - r0) * (i / (n - 1))
+    return ob
