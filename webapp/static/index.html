@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark light">
   <title>BLACKBOX</title>
-  <link rel="stylesheet" href="/static/styles.css?v=13">
+  <link rel="stylesheet" href="/static/styles.css?v=14">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <!-- TradingView Lightweight Charts v4.2.3 (Apache-2.0), vendored so the app works without a CDN -->
   <script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
@@ -97,7 +97,7 @@
         <small class="muted">Без своих цен — автоматическая защита по ATR. Риск и плечо ограничены стратегией; TP от 2R.</small>
       </details>
       <div class="order-meta">
-        <span><span data-i18n="profit">Доход при TP</span>: <b class="up" id="potential">+$0.00</b></span>
+        <span><span data-i18n="profit">Доход при TP</span>: <b id="potential">—</b></span>
         <span id="levelInfo" hidden></span>
       </div>
       <div class="order-risk-note" id="orderRiskNote"></div>
@@ -253,8 +253,8 @@
   <div class="toast" id="toast" hidden></div>
 </div>
 
-<script src="/static/chart.js?v=8"></script>
-<script src="/static/app.js?v=9"></script>
+<script src="/static/chart.js?v=9"></script>
+<script src="/static/app.js?v=10"></script>
 </body>
 </html>
 

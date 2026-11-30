@@ -64,7 +64,8 @@ LIMITS = {
     "public": (30, 10),       # unauthenticated, compute-heavy: /api/signal, /api/candles, /api/funding
     "exchange": (10, 5),      # per user: endpoints that call the private Bybit API
     "trade": (20, 5),         # per user: open / close / autotrade start
-    "write": (60, 20),        # per user: other state-changing calls
+    "write": (60, 20),
+    "preview": (120, 20),     # per user: order-form quote, debounced by the Mini App        # per user: other state-changing calls
 }
 
 

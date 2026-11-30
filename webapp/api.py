@@ -32,7 +32,7 @@ from database import db
 from features import integration
 from services import autotrader as at
 from services import chart_generator as charts
-from services import key_guard, money, trading_controls, strategy_health
+from services import key_guard, money, order_quote, trading_controls, strategy_health
 from services import market_data as md
 from services import tasks
 from services.market_data import ExchangeError, market
@@ -249,6 +249,17 @@ class TradeIn(BaseModel):
     trigger_price: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
 
 
+class PreviewIn(BaseModel):
+    pair: str
+    side: Literal["buy", "sell"] = "buy"
+    amount: Decimal | None = Field(default=None, ge=0, allow_inf_nan=False)
+    amount_pct: Decimal | None = Field(default=None, ge=0, le=100, allow_inf_nan=False)
+    level: int | None = Field(default=None, ge=1, le=5)
+    leverage: int | None = Field(default=None, ge=1, le=config.MAX_LEVERAGE)
+    tp: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
+    sl: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
+
+
 class ProtectionIn(BaseModel):
     tp: Decimal = Field(gt=0, allow_inf_nan=False)
     sl: Decimal = Field(gt=0, allow_inf_nan=False)
@@ -301,7 +312,11 @@ def trade_dict(t: dict) -> dict:
     if t.get("entry") and t.get("qty"):
         x = t.get("exit_price") or t["entry"]
         gross, fees, _ = money.pnl_breakdown(t["side"], t["entry"], x, t["qty"], at.TAKER_FEE)
-        result.update({"gross_pnl": str(gross), "fees_estimate": str(fees)})
+        result.update({"gross_pnl": str(gross), "fees_estimate": str(fees),
+                       "notional": str(money.q_usd(money.D(t["entry"]) * money.D(t["qty"])))})
+    risk = money.D(t.get("risk_usd") or 0)
+    if t.get("status") == "closed" and t.get("pnl") is not None and risk > 0:
+        result["r_multiple"] = str((money.D(t["pnl"]) / risk).quantize(money.D("0.01")))
     return result
 
 
@@ -678,6 +693,14 @@ async def place_trade(body: TradeIn, user: dict = Depends(limit("trade"))):
     return {"trade": trade_dict(trade), "user": await user_payload(user)}
 
 
+@app.post("/api/trade/preview")
+async def trade_preview(body: PreviewIn, user: dict = Depends(limit("preview"))):
+    """What the order form would open right now: stake, TP/SL, net result at TP and SL. Places nothing."""
+    return await order_quote.preview(user, pair=body.pair, side=body.side, level_id=body.level or user["level"],
+                                     amount=body.amount, amount_pct=body.amount_pct, leverage=body.leverage,
+                                     tp=body.tp, sl=body.sl)
+
+
 @app.get("/api/orders")
 async def order_list(user: dict = Depends(current_user)):
     rows = await db.fetchall("SELECT * FROM order_tickets WHERE user_id = ? AND mode = ? "
@@ -720,7 +743,15 @@ async def close_trade(trade_id: int, user: dict = Depends(limit("trade"))):
 
 @app.get("/api/trades/open")
 async def trades_open(user: dict = Depends(current_user)):
-    return {"trades": [trade_dict(t) for t in await db.open_trades(user["id"], user["mode"])]}
+    quotes = await market.tickers()
+    out = []
+    for t in await db.open_trades(user["id"], user["mode"]):
+        d = trade_dict(t)
+        d.update(order_quote.mark(t, (quotes.get(t["pair"]) or {}).get("last")))
+        out.append(d)
+    total = money.total(money.D(d["upnl"]) for d in out if d.get("upnl") is not None)
+    return {"trades": out, "upnl_total": str(money.q_usd(total)),
+            "margin_total": str(money.q_usd(money.total(money.D(t["stake"] or 0) for t in out)))}
 
 
 @app.get("/api/trades/history")

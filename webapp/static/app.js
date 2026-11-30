@@ -144,10 +144,11 @@
     if ($("#sheet-menu").hidden) $("#scrim").hidden = true;
     if (tg && tg.BackButton) tg.BackButton.hide();
   }
-  function openMenu() { closeSheet(); $("#sheet-menu").hidden = false; $("#scrim").hidden = false; $("#menuBtn").innerHTML = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>'; }
+  function openMenu() { closeSheet(); $("#sheet-menu").hidden = false; $("#scrim").hidden = false; document.body.classList.add("menu-open"); $("#menuBtn").innerHTML = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>'; }
   function closeMenu() {
     $("#sheet-menu").hidden = true;
     if ($("#sheet").hidden) $("#scrim").hidden = true;
+    document.body.classList.remove("menu-open");
     $("#menuBtn").innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
   }
 
@@ -209,21 +210,35 @@
     lev.value = Math.min(old, lv.leverage);
     updatePotential();
   }
-  function stakeValue() {
-    const v = parseFloat($("#amount").value) || 0;
-    return S.amountPct ? (S.user ? S.user.available * v / 100 : 0) : v;
+  // Order-form money is quoted by the server (POST /api/trade/preview): the client never sizes or prices a trade.
+  function previewBody(extra) {
+    const v = $("#amount").value.trim();
+    const custom = $("#customProtection").checked;
+    return { pair: S.pair, side: custom ? S.protectionSide || "buy" : "buy", level: currentLevel().id,
+      leverage: Number($("#leverage").value) || null,
+      ...(S.amountPct ? { amount_pct: v || "0" } : { amount: v || "0" }),
+      tp: custom ? $("#takeProfit").value || null : null, sl: custom ? $("#stopLoss").value || null : null, ...extra };
+  }
+  async function fetchQuote(extra) {
+    const seq = (S.quoteSeq = (S.quoteSeq || 0) + 1);
+    const q = await api("/api/trade/preview", { method: "POST", body: previewBody(extra) });
+    if (seq === S.quoteSeq && !extra) S.quote = q;
+    return q;
+  }
+  function renderQuote() {
+    const q = S.quote;
+    if (!q) return;
+    const pot = $("#potential");
+    pot.className = q.ok && Number(q.gain_tp) > 0 ? "up" : "";
+    pot.textContent = q.ok ? money(Number(q.gain_tp), true) + " после комиссий" : "—";
+    $("#orderRiskNote").textContent = q.ok
+      ? `Маржа ${money(Number(q.stake))} · при SL ${money(Number(q.loss_sl), true)} · комиссии ≈ ${money(Number(q.fees_tp))} · доступно ${money(Number(q.available))}. Оценка по текущей цене, точное исполнение — на сервере.`
+      : `${q.error || "Не удалось рассчитать сделку"} · доступно ${money(Number(q.available || 0))}`;
   }
   function updatePotential() {
     if (!S.cfg || !S.user) return;
-    const lv = currentLevel();
-    const lev = Number($("#leverage").value || lv.leverage);
-    const notional = stakeValue() * lev, entry = Number(S.tickers[S.pair]?.last || 0);
-    const custom = $("#customProtection").checked;
-    const target = Number($("#takeProfit").value), stop = Number($("#stopLoss").value);
-    const gain = custom && entry && target ? notional * Math.abs(target - entry) / entry : notional * Math.max(lv.tp_pct, 2 * lv.sl_pct) / 100;
-    const risk = custom && entry && stop ? notional * Math.abs(entry - stop) / entry : notional * lv.sl_pct / 100;
-    $("#potential").textContent = money(gain, true) + " ≈ до комиссий";
-    $("#orderRiskNote").textContent = `Риск ≈ ${money(risk)} · комиссии ≈ ${money(notional * .0011)} · доступно ${money(S.user.available)}. Точные цены и лимиты проверяет сервер.`;
+    clearTimeout(S.quoteTimer);
+    S.quoteTimer = setTimeout(async () => { try { await fetchQuote(); renderQuote(); } catch (_) { /* keep last quote */ } }, 250);
   }
 
   function renderPairHeader() {
@@ -297,6 +312,7 @@
       const before = new Set(S.open.map((t) => t.id));
       const closedNow = [...before].filter((id) => !d.trades.find((t) => t.id === id));
       S.open = d.trades;
+      S.openTotals = { upnl_total: d.upnl_total, margin_total: d.margin_total };
       S.chart.setPositions(S.open.filter((t) => t.pair === S.pair));
       renderPositionBadge();
       if (closedNow.length) { refreshUser(); if (S.histTab && $("#view-history").classList.contains("active")) loadHistory(true); }
@@ -309,15 +325,17 @@
     const el = $("#positionBadge");
     if (!mine.length) { el.hidden = true; return; }
     const t = mine[0];
-    const last = Number((S.tickers[t.pair] || {}).last || t.entry);
-    const pnl = (last - t.entry) * t.qty * (t.side === "buy" ? 1 : -1) - (last + t.entry) * t.qty * .00055;
+    const pnl = t.upnl == null ? null : Number(t.upnl);
     const left = Math.max(0, Math.round((t.expires_at || 0) - Date.now() / 1000));
     el.hidden = false;
-    el.innerHTML = `${t.side === "buy" ? "▲ BUY" : "▼ SELL"} · <b class="${pnl >= 0 ? "up" : "down"}">${money(pnl, true)}</b> · ⏳ ${left}s` + (mine.length > 1 ? ` · +${mine.length - 1}` : "");
+    el.innerHTML = `${t.side === "buy" ? "▲ BUY" : "▼ SELL"} · <b class="${pnl > 0 ? "up" : pnl < 0 ? "down" : ""}">${pnl == null ? "—" : money(pnl, true)}</b> · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` + (mine.length > 1 ? ` · +${mine.length - 1}` : "");
   }
 
   async function placeTrade(side) {
-    const amount = stakeValue();
+    let amount = Number($("#amount").value) || 0;
+    if (S.amountPct) {  // the server converts % of free balance into a stake
+      try { const q = await fetchQuote({ side }); if (!q.ok) return toast(q.error, "err"); amount = Number(q.stake); } catch (e) { return toast(e.message, "err"); }
+    }
     if (!amount || amount <= 0) return toast("Введите сумму сделки", "err");
     const u = S.user;
     if (u.mode !== "demo" || u.settings?.confirm_orders !== false) {
@@ -332,7 +350,7 @@
     btn.innerHTML = '<span class="spinner"></span>';
     btns.forEach((b) => (b.disabled = true));
     try {
-      const d = await api("/api/trade", { method: "POST", body: { pair: S.pair, side, amount: Math.round(amount * 100) / 100, expiration: $("#expiration").value,
+      const d = await api("/api/trade", { method: "POST", body: { pair: S.pair, side, amount: String(amount), expiration: $("#expiration").value,
         leverage: Number($("#leverage").value), order_type: $("#orderType").value,
         trigger_price: $("#orderType").value !== "market" ? $("#triggerPrice").value || null : null,
         tp: $("#customProtection").checked ? $("#takeProfit").value || null : null,
@@ -348,9 +366,9 @@
 
   // ------------------------------------------------------------------ history
   function tradeCard(t, open) {
-    const last = Number((S.tickers[t.pair] || {}).last || t.entry);
-    const pnl = open ? (last - t.entry) * t.qty * (t.side === "buy" ? 1 : -1) - (last + t.entry) * t.qty * .00055 : Number(t.pnl || 0);
-    const pct = t.stake ? pnl / t.stake * 100 : 0;
+    const pnl = Number((open ? t.upnl : t.pnl) || 0);
+    const pct = Number((open ? t.upnl_pct : t.pnl_pct) || 0);
+    const rMul = open ? t.upnl_r : t.r_multiple;
     const dir = t.side === "buy" ? '<span class="dir up">↗ ВВЕРХ</span>' : '<span class="dir down">↘ ВНИЗ</span>';
     const src = { manual: "ручная", auto: "автобот", copy: "копия", synthetic: "синтетика", training: "учебное демо" }[t.source] || t.source;
     const reason = { tp: "TP", sl: "SL", expiry: "экспирация", manual: "вручную", stop: "стоп", exchange: "биржа", error: "ошибка" }[t.close_reason] || "";
@@ -363,12 +381,12 @@
     return `<div class="card trade-card">
       <div class="tc-top">${coinHtml(t.pair)}<b>${esc(t.pair)}</b><span class="src">${src} · ${t.mode.toUpperCase()}</span>${dir}</div>
       <div class="tc-mid"><div><small>Маржа · ${t.leverage}x</small><b>${money(t.stake)}</b></div>
-        <div><small>${open ? "Net PnL ≈" : "Net PnL"}</small><b class="${pnl >= 0 ? "up" : "down"}">${money(pnl, true)}</b>${t.risk_usd ? `<small>${(pnl / t.risk_usd).toFixed(2)}R${t.be_moved ? " · BE" : ""}${t.parent_id ? " · пирамида" : ""}</small>` : ""}<span class="pct ${pnl >= 0 ? "up" : "down"}">${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%</span></div>
+        <div><small>${open ? "Net PnL ≈" : "Net PnL"}</small><b class="${pnl >= 0 ? "up" : "down"}">${money(pnl, true)}</b>${rMul != null ? `<small>${Number(rMul).toFixed(2)}R${t.be_moved ? " · BE" : ""}${t.parent_id ? " · пирамида" : ""}</small>` : ""}<span class="pct ${pnl >= 0 ? "up" : "down"}">${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%</span></div>
         ${open ? `<div class="position-actions"><button class="btn ghost" data-protect="${t.id}">TP / SL</button><button class="btn red close-btn" data-close="${t.id}">Закрыть</button></div>` : ""}</div>
       <div class="tc-bot"><div>Вход<b>${fmtPrice(t.entry)}</b></div><div>${open ? "TP / SL" : "Выход"}<b>${open ? fmtPrice(t.tp) + " / " + fmtPrice(t.sl) : fmtPrice(t.exit_price)}</b></div>
         <div>${open ? "Открыта" : "Закрыта"}<b>${open ? fmtTime(t.opened_at) : fmtDate(t.closed_at) + " " + fmtTime(t.closed_at)}${!open && reason ? " · " + reason : ""}</b></div></div>${extra}
       <details class="trade-details"><summary>Детали сделки #${t.id}</summary><div class="detail-grid">
-        <div>Объём<b>${Number(t.qty).toPrecision(6)} ${base(t.pair)}</b></div><div>Номинал<b>${money(t.entry * t.qty)}</b></div>
+        <div>Объём<b>${Number(t.qty).toPrecision(6)} ${base(t.pair)}</b></div><div>Номинал<b>${t.notional != null ? money(Number(t.notional)) : "—"}</b></div>
         <div>Take Profit<b>${fmtPrice(t.tp)}</b></div><div>Stop Loss<b>${fmtPrice(t.sl)}</b></div>
         <div>Открыта<b>${fmtDate(t.opened_at)} ${fmtTime(t.opened_at)}</b></div><div>${open ? "Экспирация" : "Закрыта"}<b>${fmtDate(open ? t.expires_at : t.closed_at)} ${fmtTime(open ? t.expires_at : t.closed_at)}</b></div>
         <div>Комиссии (оценка)<b>${money(Number(t.fees_estimate || 0))}</b></div><div>Риск при входе<b>${money(t.risk_usd || 0)}</b></div>
@@ -386,8 +404,9 @@
       $("#toChart").onclick = () => showTab("trade");
       return;
     }
-        const pnl = trades.reduce((sum, t) => { const last = Number((S.tickers[t.pair] || {}).last || t.entry); return sum + (last - t.entry) * t.qty * (t.side === "buy" ? 1 : -1) - (last + t.entry) * t.qty * .00055; }, 0);
-    $("#historyStats").innerHTML = `<div><small>Позиций</small><b>${trades.length}</b></div><div><small>Маржа</small><b>${money(trades.reduce((sum, t) => sum + t.stake, 0))}</b></div><div><small>Плавающий net PnL ≈</small><b class="${pnl >= 0 ? "up" : "down"}">${money(pnl, true)}</b></div>`;
+    const filtered = trades.length !== S.open.length;  // totals come from the server for the unfiltered list only
+    const pnl = Number(S.openTotals?.upnl_total || 0);
+    $("#historyStats").innerHTML = `<div><small>Позиций</small><b>${trades.length}</b></div><div><small>Маржа</small><b>${filtered ? "—" : money(Number(S.openTotals?.margin_total || 0))}</b></div><div><small>Плавающий net PnL ≈</small><b class="${pnl > 0 ? "up" : pnl < 0 ? "down" : ""}">${filtered ? "—" : money(pnl, true)}</b></div>`;
     list.innerHTML = trades.map((t) => tradeCard(t, true)).join("");
   }
 
@@ -845,8 +864,8 @@
       $("#sheetBody").innerHTML = `
         <div class="card"><b>Как это работает</b><p class="muted" style="font-size:13px">Когда фандинг положительный, держат <b>лонг на споте</b> и <b>шорт перпетуала</b> на ту же сумму: цена взаимно компенсируется, а шорт получает выплаты фандинга. Рекомендация исследования: 50–70% капитала в нейтральном модуле стабилизирует результат независимо от направления рынка.</p>
           <div class="kv"><span>Ваш капитал</span><b>${money(capital)}</b></div>
-          <div class="kv"><span>Нейтральный модуль 50–70%</span><b>${money(capital * 0.5)} – ${money(capital * 0.7)}</b></div>
-          <div class="kv"><span>Направленный автобот</span><b>${money(capital * 0.3)} – ${money(capital * 0.5)}</b></div></div>
+          <div class="kv"><span>Нейтральный модуль</span><b>50–70% капитала</b></div>
+          <div class="kv"><span>Направленный автобот</span><b>30–50% капитала</b></div></div>
         <div class="label">Текущие ставки (Bybit, годовых до комиссий)</div>${rows}
         <div class="warn">${esc(d.note)} Комиссии 4 ног (~0,22% за цикл), риск ликвидации шорта при резком росте (держите плечо 1–2x) и смена знака фандинга снижают доходность. Исполнение этой связки — вручную на Bybit; автоматизация модуля — следующий этап.</div>`;
     } catch (e) { $("#sheetBody").innerHTML = `<div class="warn">${esc(e.message)}</div>`; }
@@ -1191,7 +1210,9 @@
     $("#orderType").onchange = () => { $("#triggerEntry").hidden = $("#orderType").value === "market"; };
     $("#leverage").onchange = updatePotential;
     ["#takeProfit", "#stopLoss"].forEach((id) => $(id).oninput = updatePotential);
-    $("#amountShortcuts").onclick = (e) => { const b = e.target.closest("[data-size]"); if (b) { $("#amount").value = S.amountPct ? Number(b.dataset.size) : Math.floor(S.user.available * Number(b.dataset.size)) / 100; updatePotential(); } };
+    $("#amountShortcuts").onclick = (e) => { const b = e.target.closest("[data-size]"); if (!b) return;
+      if (S.amountPct) { $("#amount").value = Number(b.dataset.size); updatePotential(); return; }
+      fetchQuote({ amount: undefined, amount_pct: b.dataset.size }).then((q) => { $("#amount").value = q.stake; updatePotential(); }).catch((err) => toast(err.message, "err")); };
     $("#customProtection").onchange = () => { ["#takeProfit", "#stopLoss"].forEach((id) => $(id).disabled = !$("#customProtection").checked); seedProtection(); };
     $("#protectionSide").onclick = (e) => { const b = e.target.closest("[data-side]"); if (!b) return; S.protectionSide = b.dataset.side; $$("#protectionSide button").forEach((el) => el.classList.toggle("on", el === b)); seedProtection(); };
     $("#historyFilters").onchange = () => loadHistory(true);

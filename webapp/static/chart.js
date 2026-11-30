@@ -10,7 +10,12 @@
       this.prefs = { grid: true, positions: true, order_lines: true, log_scale: false };
       this.timezone = "UTC"; this.loadingHistory = false;
       this.build();
-      this.observer = new ResizeObserver(() => this._resize()); this.observer.observe(el);
+      // spec 4.2.3: vertical close-time line of the position on this pair, with label and time
+      this.expEl = document.createElement("div"); this.expEl.className = "exp-line"; this.expEl.hidden = true;
+      this.expEl.innerHTML = '<span class="exp-tag"><small>Время закрытия</small><b></b></span>';
+      el.parentElement.appendChild(this.expEl);
+      this.chart.timeScale().subscribeVisibleLogicalRangeChange(() => this.drawExpiry());
+      this.observer = new ResizeObserver(() => { this._resize(); this.drawExpiry(); }); this.observer.observe(el);
     }
     time(t) {
       const unix = typeof t === "number" ? t : Date.UTC(t.year, t.month - 1, t.day) / 1000;
@@ -107,7 +112,7 @@
       }
       this.drawLines();
     }
-    setData(rows) { this.data = (rows || []).map((r) => ({ ...r })); this.push(); this.visibility(); }
+    setData(rows) { this.data = (rows || []).map((r) => ({ ...r })); this.push(); this.visibility(); this.drawExpiry(); }
     prependHistory(rows) {
       if (!this.data.length) return;
       const older = (rows || []).filter((r) => r.time < this.data[0].time);
@@ -125,6 +130,7 @@
       else { last.close = price; last.high = Math.max(last.high, price); last.low = Math.min(last.low, price); }
       const { time, open, high, low, close } = last;
       this.candles.update({ time, open, high, low, close }); this.bars.update({ time, open, high, low, close }); this.line.update({ time, value: close });
+      this.drawExpiry();
     }
     setType(type) { this.type = type; this.visibility(); this.drawLines(); }
     toggleIndicator(k) { this.indicators[k] = !this.indicators[k]; this.visibility(); return this.indicators[k]; }
@@ -135,7 +141,33 @@
       this.rsiEl.hidden = !this.indicators.rsi; this.macdEl.hidden = !this.indicators.macd;
       requestAnimationFrame(() => this._resize());
     }
-    setPositions(trades) { this.positions = trades; this.drawLines(); }
+    setPositions(trades) { this.positions = trades; this.drawLines(); this.drawExpiry(); }
+    drawExpiry() {
+      const el = this.expEl, n = this.data.length;
+      const soon = this.prefs.positions ? this.positions.filter((t) => Number(t.expires_at) > 0).sort((a, b) => a.expires_at - b.expires_at)[0] : null;
+      if (!el || n < 2 || !soon) { if (el) el.hidden = true; return; }
+      const exp = Number(soon.expires_at), ts = this.chart.timeScale();
+      const last = this.data[n - 1].time, step = last - this.data[n - 2].time || 60;
+      // future times have no bar: place the line by logical index (last bar + elapsed bars).
+      // logicalToCoordinate only takes whole indexes, so interpolate between the two neighbours.
+      const idx = n - 1 + (exp - last) / step;
+      if (this._expFor !== soon.id) {  // once per position: bring its close time into view if it is close enough
+        this._expFor = soon.id;
+        const r = ts.getVisibleLogicalRange();
+        if (r && idx + 3 > r.to && idx + 3 - r.from <= 400) ts.setVisibleLogicalRange({ from: r.from, to: idx + 3 });
+      }
+      const i0 = Math.floor(idx), x0 = ts.logicalToCoordinate(i0), x1 = ts.logicalToCoordinate(i0 + 1);
+      const w = this.el.clientWidth - (this.chart.priceScale("right").width() || 0);
+      if (x0 == null || x1 == null) { el.hidden = true; return; }
+      const x = x0 + (x1 - x0) * (idx - i0), off = x > w;
+      if (x < 0) { el.hidden = true; return; }
+      el.hidden = false;
+      el.classList.toggle("off", off);  // beyond the visible range: keep the label at the right edge, no line
+      el.classList.toggle("flip", off || x > w - 120);
+      el.style.transform = `translateX(${Math.round(off ? w : x)}px)`;
+      el.style.height = this.el.clientHeight - 28 + "px";
+      el.querySelector("b").textContent = new Intl.DateTimeFormat("ru", { timeZone: this.timezone, hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(new Date(exp * 1000)) + (off ? " →" : "");
+    }
     setTickets(orders) { this.tickets = orders; this.drawLines(); }
     drawLines() {
       this.priceLines.forEach(([s, l]) => s.removePriceLine(l)); this.priceLines = [];
