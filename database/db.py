@@ -318,6 +318,15 @@ MIGRATIONS: list[tuple[int, str, list[str]]] = [
         "CREATE INDEX IF NOT EXISTS ix_demo_ledger_user ON demo_ledger(user_id, id)",
         "CREATE UNIQUE INDEX IF NOT EXISTS ux_demo_ledger_ref ON demo_ledger(ref) WHERE ref IS NOT NULL",
     ]),
+    (4, "persistent trigger tickets and copy execution receipts", [
+        "CREATE TABLE IF NOT EXISTS order_tickets (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, "
+        "mode TEXT NOT NULL, pair TEXT NOT NULL, side TEXT NOT NULL, kind TEXT NOT NULL, trigger_price TEXT NOT NULL, "
+        "payload TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', trade_id INTEGER, error TEXT, "
+        "created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS ix_tickets_user ON order_tickets(user_id, status)",
+        "CREATE TABLE IF NOT EXISTS copy_receipts (follower_id INTEGER NOT NULL, leader_trade_id INTEGER NOT NULL, "
+        "trade_id INTEGER NOT NULL, PRIMARY KEY (follower_id, leader_trade_id))",
+    ]),
     # NB: a UNIQUE index on open real trades per pair was considered and rejected: it would make
     # the INSERT fail AFTER the exchange already filled the order, turning a duplicate into an
     # untracked position. The per-(user, mode) lock in services/autotrader.open_trade prevents it.
@@ -722,6 +731,41 @@ async def api_key_status(user_id: int) -> dict:
     return out
 
 
+async def get_api_key_info(user_id: int, mode: str) -> dict | None:
+    row = await fetchone("SELECT info FROM api_keys WHERE user_id = ? AND mode = ?", (user_id, mode))
+    if not row:
+        return None
+    try:
+        info = json.loads(row["info"] or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return info if isinstance(info, dict) else {}
+
+
+async def update_api_key_info(user_id: int, mode: str, patch: dict) -> None:
+    """Merge ``patch`` into the key's info JSON (None values remove the field)."""
+    async with _lock:
+        async with conn().execute("SELECT info FROM api_keys WHERE user_id = ? AND mode = ?",
+                                  (user_id, mode)) as cur:
+            row = await cur.fetchone()
+        if row is None:
+            return
+        try:
+            info = json.loads(row[0] or "{}")
+        except (TypeError, ValueError):
+            info = {}
+        if not isinstance(info, dict):
+            info = {}
+        for k, v in patch.items():
+            if v is None:
+                info.pop(k, None)
+            else:
+                info[k] = v
+        await conn().execute("UPDATE api_keys SET info = ? WHERE user_id = ? AND mode = ?",
+                             (json.dumps(info), user_id, mode))
+        await conn().commit()
+
+
 async def delete_api_keys(user_id: int, mode: str) -> None:
     await execute("DELETE FROM api_keys WHERE user_id = ? AND mode = ?", (user_id, mode))
 
@@ -779,11 +823,19 @@ async def pending_trades(older_than: float = 0.0) -> list[dict]:
 
 
 async def update_trade(trade_id: int, **fields: Any) -> None:
-    allowed = {"sl", "be_moved", "pyramided", "risk_usd"}
+    allowed = {"sl", "tp", "expires_at", "be_moved", "pyramided", "risk_usd"}
     if set(fields) - allowed:
         raise ValueError("bad trade fields")
     cols = ", ".join(f"{k} = ?" for k in fields)
     await execute(f"UPDATE trades SET {cols} WHERE id = ?", (*fields.values(), trade_id))  # guard: allow (whitelisted identifiers)
+
+
+async def transition_ticket(order_id: int, user_id: int, expected: str, new_status: str) -> bool:
+    async with _lock:
+        cur = await conn().execute("UPDATE order_tickets SET status = ? WHERE id = ? AND user_id = ? AND status = ?",
+                                   (new_status, order_id, user_id, expected))
+        await conn().commit()
+        return cur.rowcount == 1
 
 
 async def child_trades(parent_id: int) -> list[dict]:
@@ -918,6 +970,38 @@ async def leaderboard(since: float, search: str = "", limit: int = 20) -> list[d
     return rows
 
 
+async def trader_profile(user_id: int, since: int, recent: int = 12) -> dict | None:
+    """Public trader card: stats, cumulative PnL by day and the latest closed trades, all from `trades`."""
+    u = await fetchone(
+        "SELECT id, COALESCE(nickname, username, first_name, 'trader') AS name, is_system, level, created_at "
+        "FROM users WHERE id = ? AND public_profile = 1", (user_id,))
+    if not u:
+        return None
+    where = "user_id = ? AND status = 'closed' AND closed_at >= ? AND source != 'copy'"
+    st = await fetchone(
+        "SELECT COUNT(*) AS trades, SUM(CASE WHEN pnl > 0 THEN 1 ELSE 0 END) AS wins, "
+        f"COALESCE(SUM(pnl), 0) AS pnl, COALESCE(MAX(pnl), 0) AS best, COALESCE(MIN(pnl), 0) AS worst FROM trades WHERE {where}",
+        (user_id, since))
+    days = await fetchall(
+        "SELECT CAST(closed_at / 86400 AS INTEGER) AS day, SUM(pnl) AS pnl, COUNT(*) AS n "
+        f"FROM trades WHERE {where} GROUP BY day ORDER BY day", (user_id, since))
+    last = await fetchall(
+        "SELECT pair, side, leverage, pnl, pnl_pct, close_reason, opened_at, closed_at "
+        f"FROM trades WHERE {where} ORDER BY closed_at DESC LIMIT ?", (user_id, since, recent))
+    followers = await fetchone("SELECT COUNT(*) AS n FROM copy_follows WHERE leader_id = ?", (user_id,))
+    n = int(st["trades"] or 0)
+    curve, run = [], 0
+    for d in days:
+        run += d["pnl"] or 0
+        curve.append({"day": d["day"] * 86400, "pnl": round(d["pnl"] or 0, 2), "cum": round(run, 2), "n": d["n"]})
+    return {
+        **u, "trades": n, "wins": int(st["wins"] or 0),
+        "winrate": round((st["wins"] or 0) / n * 100, 1) if n else 0,
+        "pnl": round(st["pnl"] or 0, 2), "best": round(st["best"] or 0, 2), "worst": round(st["worst"] or 0, 2),
+        "followers": int(followers["n"] if followers else 0), "curve": curve, "recent": last,
+    }
+
+
 # --------------------------------------------------------------- notifications
 async def add_notification(user_id: int, text: str, kind: str = "info") -> None:
     await execute("INSERT INTO notifications (user_id, kind, text, created_at) VALUES (?, ?, ?, ?)",
@@ -1014,3 +1098,4 @@ async def find_key_owner(mode: str, uid: str) -> int | None:
     row = await fetchone("SELECT user_id FROM api_keys WHERE mode = ? AND CAST(json_extract(info, '$.uid') AS TEXT) = ? LIMIT 1",
                          (mode, str(uid)))
     return int(row["user_id"]) if row else None
+

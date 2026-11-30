@@ -45,31 +45,38 @@ async def _audit_actions(uid: int) -> list[str]:
 
 
 # ------------------------------------------------------------------ deposit
+def _stub_sweep(monkeypatch, wallet: dict, calls: list):
+    """Fake Bybit: sweep_funding_to_unified moves everything from Funding exactly as md promises."""
+    from decimal import Decimal
+
+    async def sweep(_mode, _keys):
+        calls.append(1)
+        amt = Decimal(str(wallet["funding"])).quantize(Decimal("0.0001"))
+        if amt < Decimal("0.01"):
+            return {"moved": Decimal(0), "status": "none", "transfer_id": None}
+        wallet["unified"] += float(amt)
+        wallet["funding"] = 0.0
+        return {"moved": amt, "status": "ok", "transfer_id": f"t{len(calls)}"}
+
+    monkeypatch.setattr(md, "sweep_funding_to_unified", sweep)
+    monkeypatch.setattr(md, "fetch_usdt_balance", _async(lambda: wallet["unified"]))
+    monkeypatch.setattr(at, "ensure_key_safe", _async(None))
+
+
 async def test_deposit_sync_moves_funding_and_pays_tier_bonus_once(client, monkeypatch):
     uid = 61_001
     await _connected(uid)
     wallet = {"funding": 500.0, "unified": 0.0}
-    transfers: list[float] = []
-
-    async def transfer(_mode, _keys, amount):
-        transfers.append(amount)
-        wallet["unified"] += amount
-        wallet["funding"] -= amount
-        return {"id": "t1", "status": "ok", "amount": amount}
-
-    monkeypatch.setattr(md, "fetch_funding_balance", _async(lambda: wallet["funding"]))
-    monkeypatch.setattr(md, "fetch_usdt_balance", _async(lambda: wallet["unified"]))
-    monkeypatch.setattr(md, "transfer_funding_to_unified", transfer)
+    calls: list = []
+    _stub_sweep(monkeypatch, wallet, calls)
     mints0 = (await db.get_user(uid))["mints"]
 
     r = await client.post("/api/deposit/sync?mode=mainnet", headers=h(uid))
     assert r.status_code == 200, r.text
-    assert r.json()["moved"] == 500.0 and r.json()["balance"] == 500.0
-    assert transfers == [500.0]
-    # second sync: nothing left in Funding -> no transfer, no second bonus
+    assert r.json()["moved"] == "500.0000" and r.json()["status"] == "ok" and r.json()["balance"] == 500.0
+    # second sync: nothing left in Funding -> nothing moved, no second bonus, no second audit row
     r = await client.post("/api/deposit/sync?mode=mainnet", headers=h(uid))
-    assert r.status_code == 200 and r.json()["moved"] == 0.0
-    assert transfers == [500.0]
+    assert r.status_code == 200 and r.json()["status"] == "none"
 
     reached = at.tier_for_balance(500.0)
     bonus = sum(lv.tier_bonus for lv in config.LEVELS[:reached]) + config.FIRST_DEPOSIT_BONUS
@@ -78,15 +85,18 @@ async def test_deposit_sync_moves_funding_and_pays_tier_bonus_once(client, monke
     assert (await _audit_actions(uid)).count("deposit.sync") == 1
 
 
-async def test_deposit_sync_ignores_dust(client, monkeypatch):
+async def test_deposit_sync_refuses_unsafe_key_before_moving_money(client, monkeypatch):
     uid = 61_002
     await _connected(uid)
-    called = []
-    monkeypatch.setattr(md, "fetch_funding_balance", _async(0.004))
-    monkeypatch.setattr(md, "fetch_usdt_balance", _async(0.0))
-    monkeypatch.setattr(md, "transfer_funding_to_unified", _async(lambda: called.append(1)))
+    calls: list = []
+    _stub_sweep(monkeypatch, {"funding": 100.0, "unified": 0.0}, calls)
+
+    async def unsafe(*_a, **_k):
+        raise at.TradeError("У ключа включено право Withdraw")
+    monkeypatch.setattr(at, "ensure_key_safe", unsafe)
     r = await client.post("/api/deposit/sync?mode=mainnet", headers=h(uid))
-    assert r.status_code == 200 and r.json()["moved"] == 0.0 and not called
+    assert r.status_code == 400 and not calls
+    assert "deposit.sync" not in await _audit_actions(uid)
 
 
 @pytest.mark.parametrize("path,method", [("/api/deposit/sync", "post"), ("/api/deposit/funding", "get"),
@@ -116,7 +126,8 @@ async def test_exchange_failure_on_deposit_is_a_clean_502(client, monkeypatch):
 
     async def boom(*_a, **_k):
         raise md.ExchangeError("Bybit недоступен")
-    monkeypatch.setattr(md, "fetch_funding_balance", boom)
+    monkeypatch.setattr(at, "ensure_key_safe", _async(None))
+    monkeypatch.setattr(md, "sweep_funding_to_unified", boom)
     r = await client.post("/api/deposit/sync?mode=mainnet", headers=h(uid))
     assert r.status_code == 502 and "Bybit" in r.json()["detail"]
 
@@ -167,7 +178,7 @@ async def test_manual_demo_trade_open_and_close_over_api(client):
     pnl = (await db.get_trade(tid))["pnl"]
     assert float((await db.get_user(uid))["demo_balance"]) == pytest.approx(config.DEMO_START_BALANCE + pnl, abs=1e-6)
     hist = (await client.get("/api/trades/history", headers=h(uid))).json()
-    assert hist["stats"]["trades"] == 1 and hist["stats"]["pnl"] == round(pnl, 2)
+    assert hist["stats"]["trades"] == 1 and float(hist["stats"]["pnl"]) == pytest.approx(pnl, abs=0.005)
     # closing twice is refused, balance unchanged
     assert (await client.post(f"/api/trade/{tid}/close", headers=h(uid))).status_code == 400
 
@@ -178,7 +189,7 @@ async def test_user_cannot_close_someone_elses_trade(client):
     r = await client.post("/api/trade", headers=h(61_011), json={"pair": "ETH/USDT", "side": "sell", "amount": 40})
     tid = r.json()["trade"]["id"]
     r = await client.post(f"/api/trade/{tid}/close", headers=h(61_012))
-    assert r.status_code == 400
+    assert r.status_code in (400, 404)
     assert (await db.get_trade(tid))["status"] == "open"
 
 

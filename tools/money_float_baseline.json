@@ -23,8 +23,8 @@
   "features/track_record/store.py": 0,
   "features/trust_wallet/__init__.py": 0,
   "features/trust_wallet/trust.py": 17,
-  "services/autotrader.py": 51,
+  "services/autotrader.py": 49,
   "services/backtest.py": 14,
-  "services/market_data.py": 68,
-  "webapp/api.py": 5
+  "services/market_data.py": 67,
+  "webapp/api.py": 4
 }

@@ -10,11 +10,14 @@ import base64
 import contextvars
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+from decimal import Decimal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from urllib.parse import parse_qsl
 
 import pandas as pd
@@ -29,6 +32,7 @@ from database import db
 from features import integration
 from services import autotrader as at
 from services import chart_generator as charts
+from services import key_guard, money, trading_controls, strategy_health
 from services import market_data as md
 from services import tasks
 from services.market_data import ExchangeError, market
@@ -46,12 +50,28 @@ spawn = tasks.spawn
 
 
 CSP = ("default-src 'self'; script-src 'self' https://telegram.org; "
-       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; "
+       "style-src 'self' 'unsafe-inline'; font-src 'self'; "
        "img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; "
        "form-action 'none'; frame-ancestors 'self' https://web.telegram.org https://*.telegram.org")
 
 
 def client_ip(request: Request) -> str:
+    """Caller IP for rate limits and the audit log.
+
+    uvicorn runs with ``forwarded_allow_ips="*"`` (Railway's edge IPs are not fixed), which makes
+    ``request.client`` the *leftmost* X-Forwarded-For entry, a value the caller controls. A
+    client could then rotate fake IPs to dodge the per-IP limits and poison the audit log. Proxies
+    append to the right, so the rightmost public address is the one our edge actually saw.
+    """
+    xff = request.headers.get("x-forwarded-for")
+    if xff and config.TRUST_FORWARDED_FOR:
+        for part in reversed([p.strip() for p in xff.split(",")]):
+            try:
+                addr = ipaddress.ip_address(part)
+            except ValueError:
+                continue
+            if addr.is_global:
+                return str(addr)
     return request.client.host if request.client else "?"
 
 
@@ -180,6 +200,16 @@ class ModeIn(BaseModel):
     mode: str
 
 
+class ChartPrefs(BaseModel):
+    height: int = Field(default=360, ge=220, le=800)
+    type: Literal["candles", "line", "bars"] = "candles"
+    grid: bool = True
+    positions: bool = True
+    order_lines: bool = True
+    log_scale: bool = False
+    indicators: list[Literal["ma50", "ma200", "ema20", "bb", "rsi", "volume", "macd"]] = Field(default_factory=list, max_length=7)
+
+
 class SettingsIn(BaseModel):
     lang: str | None = None
     timezone: str | None = None
@@ -194,6 +224,10 @@ class SettingsIn(BaseModel):
     onboarding_done: bool | None = None
     assistants: bool | None = None       # tooltips / hints
     pyramiding: bool | None = None       # add to winners only (DEMO autotrade)
+    hide_balance: bool | None = None
+    confirm_orders: bool | None = None
+    default_leverage: int | None = Field(default=None, ge=1, le=config.MAX_LEVERAGE)
+    chart: ChartPrefs | None = None
 
 
 class KeysIn(BaseModel):
@@ -205,9 +239,19 @@ class KeysIn(BaseModel):
 class TradeIn(BaseModel):
     pair: str
     side: str
-    amount: float = Field(gt=0)
+    amount: Decimal = Field(gt=0, allow_inf_nan=False)
     expiration: str | None = None
-    level: int | None = None
+    level: int | None = Field(default=None, ge=1, le=5)
+    leverage: int | None = Field(default=None, ge=1, le=config.MAX_LEVERAGE)
+    tp: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
+    sl: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
+    order_type: Literal["market", "above", "below"] = "market"
+    trigger_price: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
+
+
+class ProtectionIn(BaseModel):
+    tp: Decimal = Field(gt=0, allow_inf_nan=False)
+    sl: Decimal = Field(gt=0, allow_inf_nan=False)
 
 
 class SupportIn(BaseModel):
@@ -252,7 +296,13 @@ def trade_dict(t: dict) -> dict:
     keep = ("id", "mode", "pair", "side", "stake", "qty", "leverage", "entry", "tp", "sl", "exit_price", "pnl",
             "pnl_pct", "status", "source", "session_id", "cycle", "leader_id", "close_reason", "opened_at",
             "expires_at", "closed_at", "init_sl", "risk_usd", "be_moved", "parent_id")
-    return {k: t.get(k) for k in keep}
+    result = {k: t.get(k) for k in keep}
+    result["synthetic"] = t.get("source") == "synthetic"
+    if t.get("entry") and t.get("qty"):
+        x = t.get("exit_price") or t["entry"]
+        gross, fees, _ = money.pnl_breakdown(t["side"], t["entry"], x, t["qty"], at.TAKER_FEE)
+        result.update({"gross_pnl": str(gross), "fees_estimate": str(fees)})
+    return result
 
 
 async def user_payload(user: dict) -> dict:
@@ -316,8 +366,9 @@ async def health():
 
 @app.get("/api/config")
 async def get_config():
+    await market.tickers()
     return {
-        "brand": config.BRAND, "pairs": config.PAIRS, "timeframes": config.TIMEFRAMES,
+        "brand": config.BRAND, "pairs": market.pairs, "timeframes": config.TIMEFRAMES,
         "levels": [level_dict(lv) for lv in config.LEVELS], "expirations": list(config.EXPIRATIONS),
         "modes": [{"id": m, "label": config.MODE_LABELS[m]} for m in config.MODES],
         "networks": [{"id": k, "label": v["label"]} for k, v in config.DEPOSIT_NETWORKS.items()],
@@ -356,7 +407,11 @@ async def set_settings(body: SettingsIn, user: dict = Depends(limit("write"))):
     if body.lang in ("ru", "en"):
         fields["lang"] = body.lang
     if body.timezone:
-        fields["timezone"] = body.timezone[:40]
+        try:
+            ZoneInfo(body.timezone)
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            raise HTTPException(400, "Неизвестный часовой пояс") from exc
+        fields["timezone"] = body.timezone
     if body.theme in ("dark", "oled", "light"):
         fields["theme"] = body.theme
     if body.expiration in config.EXPIRATIONS:
@@ -372,7 +427,8 @@ async def set_settings(body: SettingsIn, user: dict = Depends(limit("write"))):
     if fields:
         await db.update_user(user["id"], **fields)
     extra = {k: v for k, v in body.model_dump().items()
-             if k in ("notifications", "sound", "onboarding_done", "assistants", "pyramiding") and v is not None}
+             if k in ("notifications", "sound", "onboarding_done", "assistants", "pyramiding",
+                      "hide_balance", "confirm_orders", "default_leverage", "chart") and v is not None}
     if body.onboarding:
         extra["onboarding_done"] = False
     if extra:
@@ -449,11 +505,14 @@ async def save_keys(body: KeysIn, user: dict = Depends(limit("exchange"))):
         raise HTTPException(409, "Этот счёт Bybit уже подключён к другому аккаунту. Для бота нужен отдельный "
                                  "субаккаунт Bybit со своим API-ключом.")
     if info.get("withdraw"):
-        raise HTTPException(400, "У ключа включено право Withdraw (вывод средств). В целях безопасности "
-                                 "создайте ключ БЕЗ права вывода и попробуйте снова.")
+        await audit(user, "keys.rejected_withdraw", {"mode": body.mode, "uid": uid})
+        raise HTTPException(400, key_guard.WITHDRAW_TEXT)
     if info.get("read_only"):
-        raise HTTPException(400, "Ключ только для чтения. Нужны права «Чтение и запись» для торговли.")
-    await db.save_api_keys(user["id"], body.mode, *keys, info={k: v for k, v in info.items() if k != "balance"})
+        raise HTTPException(400, key_guard.READ_ONLY_TEXT)
+    checked = time.time()
+    await db.save_api_keys(user["id"], body.mode, *keys,
+                           info={**{k: v for k, v in info.items() if k != "balance"}, "checked_at": checked})
+    key_guard.mark_ok(user["id"], body.mode, checked)
     await audit(user, "keys.save", {"mode": body.mode, "uid": uid, "key": keys[0][:4] + "…" + keys[0][-4:],
                                     "permissions": info.get("permissions")})
     await db.set_real_balance(user["id"], body.mode, info.get("balance", 0))
@@ -465,9 +524,12 @@ async def save_keys(body: KeysIn, user: dict = Depends(limit("exchange"))):
 
 @app.delete("/api/keys/{mode}")
 async def delete_keys(mode: str, user: dict = Depends(limit("write"))):
+    if mode not in (config.MODE_TESTNET, config.MODE_MAINNET):
+        raise HTTPException(400, "Неизвестный режим")
     if await db.open_trades(user["id"], mode):
         raise HTTPException(400, "Сначала закройте открытые позиции этого счёта")
     await db.delete_api_keys(user["id"], mode)
+    key_guard.forget(user["id"], mode)
     await audit(user, "keys.delete", {"mode": mode})
     if user["mode"] == mode:
         await db.update_user(user["id"], mode=config.MODE_DEMO)
@@ -478,8 +540,8 @@ async def delete_keys(mode: str, user: dict = Depends(limit("write"))):
 @app.get("/api/deposit-networks")
 async def deposit_networks(mode: str = Query(config.MODE_MAINNET), user: dict = Depends(limit("exchange"))):
     """Networks Bybit actually offers for USDT deposits on this account (falls back to the full list)."""
-    if mode not in (config.MODE_TESTNET, config.MODE_MAINNET):
-        raise HTTPException(400, "Доступно только для счетов Bybit")
+    if mode != config.MODE_MAINNET:
+        raise HTTPException(400, "Депозит в блокчейне доступен только для счёта Bybit MAINNET")
     keys = await db.get_api_keys(user["id"], mode)
     if not keys:
         raise HTTPException(400, f"Подключите API-ключ Bybit {config.MODE_LABELS[mode]}")
@@ -514,24 +576,27 @@ async def deposit_sync(mode: str = Query(config.MODE_MAINNET), user: dict = Depe
     if not keys:
         raise HTTPException(400, f"Подключите API-ключ Bybit {config.MODE_LABELS[mode]}")
     require_fresh(user)
-    funding = await md.fetch_funding_balance(mode, keys)
-    moved = 0.0
-    if funding >= 0.01:
-        await md.transfer_funding_to_unified(mode, keys, round(funding, 4))
-        moved = round(funding, 4)
-        await audit(user, "deposit.sync", {"mode": mode, "amount": moved})
-        await db.add_notification(user["id"], f"💸 Переведено {moved:.2f} USDT из Funding в Unified Trading "
+    await at.ensure_key_safe(user["id"], mode)
+    res = await md.sweep_funding_to_unified(mode, keys)
+    moved = res["moved"]  # Decimal; serialised as a string, never as float
+    if res["status"] != "none":
+        await audit(user, "deposit.sync", {"mode": mode, "amount": format(res["moved"], "f"),
+                                           "status": res["status"], "transfer_id": res["transfer_id"]})
+        verb = "Переведено" if res["status"] == "ok" else "Отправлен перевод"
+        await db.add_notification(user["id"], f"💸 {verb} {moved:.2f} USDT из Funding в Unified Trading "
                                               f"({config.MODE_LABELS[mode]}) — доступно для торговли", "account")
     balance = await at.get_balance(user, mode, refresh=True)
     ping_pin(user["id"])
-    return {"moved": moved, "balance": balance, "user": await user_payload(user)}
+    return {"moved": format(moved, "f"), "status": res["status"], "balance": balance, "user": await user_payload(user)}
 
 
 @app.get("/api/deposit-address")
 async def deposit_address(network: str = Query("TRC20"), mode: str = Query(config.MODE_MAINNET),
                           user: dict = Depends(limit("exchange"))):
-    if mode not in (config.MODE_TESTNET, config.MODE_MAINNET):
-        raise HTTPException(400, "Депозит доступен только для счетов Bybit")
+    if mode != config.MODE_MAINNET:
+        raise HTTPException(400, "Депозит в блокчейне доступен только для счёта Bybit MAINNET")
+    if network not in config.DEPOSIT_NETWORKS:
+        raise HTTPException(400, "Неизвестная сеть")
     keys = await db.get_api_keys(user["id"], mode)
     if not keys:
         raise HTTPException(400, f"Подключите API-ключ Bybit {config.MODE_LABELS[mode]}")
@@ -550,13 +615,13 @@ async def deposit_address(network: str = Query("TRC20"), mode: str = Query(confi
 # ------------------------------------------------------------- market data
 @app.get("/api/tickers")
 async def tickers():
-    return {"tickers": await market.tickers(), "feed": market.source}
+    return {"tickers": await market.tickers(), "pairs": market.pairs, "feed": market.source}
 
 
 @app.get("/api/candles", dependencies=[Depends(limit_ip("public"))])
 async def candles(pair: str = Query("BTC/USDT"), tf: str = Query("1m"), limit: int = Query(300, ge=50, le=1000),
                   before: int | None = Query(None, description="unix seconds; return bars ending before this time")):
-    if pair not in config.PAIRS:
+    if pair not in market.pairs:
         raise HTTPException(400, "Неизвестная пара")
     if tf not in config.TIMEFRAMES:
         raise HTTPException(400, "Неизвестный таймфрейм")
@@ -573,13 +638,15 @@ def _candle_rows(df) -> list[dict]:
     out["ma50"] = df["ma50"].round(8)
     out["ma200"] = df["ma200"].round(8)
     out["rsi"] = df["rsi"].round(2)
+    for key in ("macd", "macd_signal", "macd_hist"):
+        out[key] = df[key].round(10)
     out = out.astype(object).where(out.notna(), None)
     return out.to_dict("records")
 
 
 @app.get("/api/signal", dependencies=[Depends(limit_ip("public"))])
 async def signal(pair: str = Query("BTC/USDT")):
-    if pair not in config.PAIRS:
+    if pair not in market.pairs:
         raise HTTPException(400, "Неизвестная пара")
     return (await market.analyze(pair)).as_dict()
 
@@ -587,19 +654,64 @@ async def signal(pair: str = Query("BTC/USDT")):
 # ----------------------------------------------------------------- trading
 @app.post("/api/trade")
 async def place_trade(body: TradeIn, user: dict = Depends(limit("trade"))):
+    if user["mode"] != config.MODE_DEMO:
+        require_fresh(user)
     level = body.level or user["level"]
+    if body.pair not in market.pairs or body.side.lower() not in ("buy", "sell"):
+        raise HTTPException(400, "Неизвестная пара или направление")
+    expiration = body.expiration or user["expiration"]
+    if expiration not in config.EXPIRATIONS:
+        raise HTTPException(400, "Неизвестная экспирация")
+    if body.order_type != "market":
+        if body.trigger_price is None:
+            raise HTTPException(400, "Укажите цену срабатывания")
+        payload = {**body.model_dump(mode="json"), "side": body.side.lower(), "level": level, "expiration": expiration}
+        ticket = await trading_controls.queue_entry(user, payload)
+        await audit(user, "order.queue", {"ticket_id": ticket["id"], "mode": user["mode"]})
+        return {"order": ticket, "user": await user_payload(user)}
     trade = await at.open_trade(user["id"], pair=body.pair, side=body.side.lower(), level_id=level,
-                                expiration=body.expiration or user["expiration"], source="manual",
-                                stake=body.amount)
-    if trade.get("mode") != config.MODE_DEMO:
-        await audit(user, "trade.open", {"trade_id": trade.get("id"), "mode": trade.get("mode"), "pair": body.pair,
-                                         "side": body.side, "stake": body.amount})
+                                expiration=expiration, source="manual", stake=money.usd(body.amount),
+                                leverage=body.leverage, tp=body.tp, sl=body.sl)
+    await audit(user, "trade.open", {"trade_id": trade.get("id"), "mode": trade.get("mode"), "pair": body.pair,
+                                    "side": body.side, "stake": str(body.amount)})
     ping_pin(user["id"])
     return {"trade": trade_dict(trade), "user": await user_payload(user)}
 
 
+@app.get("/api/orders")
+async def order_list(user: dict = Depends(current_user)):
+    rows = await db.fetchall("SELECT * FROM order_tickets WHERE user_id = ? AND mode = ? "
+                            "ORDER BY id DESC LIMIT 100", (user["id"], user["mode"]))
+    return {"orders": rows}
+
+
+@app.delete("/api/orders/{order_id}")
+async def order_cancel(order_id: int, user: dict = Depends(limit("write"))):
+    row = await db.fetchone("SELECT * FROM order_tickets WHERE id = ? AND user_id = ?", (order_id, user["id"]))
+    if not row:
+        raise HTTPException(404, "Заявка не найдена")
+    if row["status"] != "waiting":
+        raise HTTPException(409, "Заявка уже обрабатывается или завершена")
+    if not await db.transition_ticket(order_id, user["id"], "waiting", "cancelled"):
+        raise HTTPException(409, "Заявка уже начала исполняться")
+    return {"ok": True}
+
+
+@app.post("/api/trade/{trade_id}/protection")
+async def trade_protection(trade_id: int, body: ProtectionIn, user: dict = Depends(limit("trade"))):
+    if user["mode"] != config.MODE_DEMO:
+        require_fresh(user)
+    trade = await trading_controls.protection(user, trade_id, body.tp, body.sl)
+    return {"trade": trade_dict(trade)}
+
+
 @app.post("/api/trade/{trade_id}/close")
 async def close_trade(trade_id: int, user: dict = Depends(limit("trade"))):
+    owned = await db.get_trade(trade_id)
+    if not owned or owned["user_id"] != user["id"]:
+        raise HTTPException(404, "Позиция не найдена")
+    if owned["mode"] != config.MODE_DEMO:
+        require_fresh(user)
     trade = await at.close_trade(user["id"], trade_id, "manual")
     if trade.get("mode") != config.MODE_DEMO:
         await audit(user, "trade.close", {"trade_id": trade_id, "pnl": trade.get("pnl")})
@@ -608,14 +720,49 @@ async def close_trade(trade_id: int, user: dict = Depends(limit("trade"))):
 
 @app.get("/api/trades/open")
 async def trades_open(user: dict = Depends(current_user)):
-    return {"trades": [trade_dict(t) for t in await db.open_trades(user["id"])]}
+    return {"trades": [trade_dict(t) for t in await db.open_trades(user["id"], user["mode"])]}
 
 
 @app.get("/api/trades/history")
 async def trades_history(limit: int = Query(30, ge=1, le=200), offset: int = Query(0, ge=0),
-                         mode: str | None = Query(None), user: dict = Depends(current_user)):
-    rows = await db.trade_history(user["id"], mode, limit, offset)
-    return {"trades": [trade_dict(t) for t in rows], "stats": await db.user_stats(user["id"], mode=mode)}
+                         mode: str | None = Query(None), pair: str = Query(""), side: str = Query(""),
+                         source: str = Query(""), days: int = Query(0, ge=0, le=365),
+                         user: dict = Depends(current_user)):
+    mode = mode or user["mode"]
+    if mode not in config.MODES:
+        raise HTTPException(400, "Неизвестный счёт")
+    sql = " FROM trades WHERE user_id = ? AND status = 'closed' AND mode = ?"
+    args: list[Any] = [user["id"], mode]
+    for name, val, allowed in (("pair", pair, market.candidates), ("side", side, ("buy", "sell")),
+                                ("source", source, ("manual", "auto", "copy", "synthetic", "training"))):
+        if val:
+            if val not in allowed:
+                raise HTTPException(400, "Неизвестный фильтр")
+            sql += " AND " + name + " = ?"  # names come exclusively from the tuple above
+            args.append(val)
+    if days:
+        sql += " AND closed_at >= ?"
+        args.append(time.time() - days * 86400)
+    rows = await db.fetchall("SELECT *" + sql + " ORDER BY closed_at DESC, id DESC LIMIT ? OFFSET ?", (*args, limit, offset))
+    totals = await db.fetchone("SELECT COUNT(*) AS trades, SUM(CASE WHEN pnl > 0 THEN 1 ELSE 0 END) AS wins, "
+                              "COALESCE(SUM(pnl), 0) AS pnl" + sql, args)
+    totals["winrate"] = round((totals["wins"] or 0) / totals["trades"] * 100, 1) if totals["trades"] else 0
+    return {"trades": [trade_dict(t) for t in rows], "stats": totals, "has_more": offset + len(rows) < totals["trades"]}
+
+
+@app.get("/api/autotrade/progress")
+async def autotrade_progress(user: dict = Depends(current_user)):
+    return at.session_progress(user["id"])
+
+
+@app.get("/api/strategy/health")
+async def strategy_report(user: dict = Depends(current_user)):
+    return await strategy_health.report(user["id"], user["mode"])
+
+
+@app.get("/api/user/activity")
+async def user_activity(user: dict = Depends(current_user)):
+    return {"items": await db.audit_tail(user["id"], 30)}
 
 
 # -------------------------------------------------------------- autotrade
@@ -653,8 +800,10 @@ PERIODS = {"24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400}
 
 def _badge(r: dict) -> str:
     from services import sample_traders
-    if int(r["is_system"] or 0) == sample_traders.SAMPLE_FLAG:
+    if r.get("is_system"):
         r["demo_only"] = True
+    if int(r["is_system"] or 0) == sample_traders.SAMPLE_FLAG:
+        r["synthetic"] = True
         r["avatar"] = sample_traders.avatar_for(r["id"])
         return "Demo"
     if r["is_system"]:
@@ -686,20 +835,52 @@ async def copytrade_mine(user: dict = Depends(current_user)):
     return {"leaders": rows}
 
 
+@app.get("/api/copytrade/{leader_id}")
+async def trader_card(leader_id: int, period: str = Query("30d"), user: dict = Depends(current_user)):
+    since = int(time.time()) - PERIODS.get(period, 30 * 86400)  # whole seconds
+    r = await db.trader_profile(leader_id, since)
+    if not r:
+        raise HTTPException(404, "Трейдер не найден")
+    r["badge"] = _badge(r)
+    r["following"] = leader_id in set(await db.following(user["id"]))
+    r["is_me"] = leader_id == user["id"]
+    r["period"] = period if period in PERIODS else "30d"
+    return r
+
+
 @app.post("/api/copytrade/{leader_id}/follow")
-async def follow(leader_id: int, user: dict = Depends(limit("write"))):
+async def follow(leader_id: int, user: dict = Depends(limit("trade"))):
     leader = await db.get_user(leader_id)
     if not leader or not leader["public_profile"]:
         raise HTTPException(404, "Трейдер не найден")
     if leader_id == user["id"]:
         raise HTTPException(400, "Нельзя копировать самого себя")
-    if int(leader.get("is_system") or 0) == 2 and user["mode"] != config.MODE_DEMO:
+    if leader.get("is_system") and user["mode"] != config.MODE_DEMO:
         raise HTTPException(400, "Это демо-профиль: копировать его можно только на демо-счёте")
+    if user["mode"] != config.MODE_DEMO:
+        require_fresh(user)
     await db.follow(user["id"], leader_id)
     await audit(user, "copy.follow", {"leader_id": leader_id})
     name = leader.get("nickname") or leader.get("username") or leader.get("first_name")
     await db.add_notification(user["id"], f"📋 Вы копируете {name}", "copy")
-    return {"ok": True}
+    # Historical trades are training examples, never replayed at historical fill prices.
+    # DEMO followers get an immediate fresh-price execution; live follows wait for new entries.
+    example = None
+    if leader.get("is_system") and user["mode"] == config.MODE_DEMO:
+        from services import sample_traders
+        example = await sample_traders.entry_signal(leader_id)
+    else:
+        current = await db.open_trades(leader_id)
+        example = current[0] if current else None
+    copied, warning = None, None
+    if example:
+        try:
+            copied = trade_dict(await at.copy_one(user["id"], leader_id, example))
+        except (at.TradeError, ExchangeError) as exc:
+            warning = str(exc)
+    return {"ok": True, "trade": copied, "warning": warning,
+            "message": "Копирование включено" if copied else "Подписка сохранена; ожидаем следующий вход трейдера"}
+
 
 
 @app.delete("/api/copytrade/{leader_id}/follow")
@@ -1016,3 +1197,4 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 @app.get("/")
 async def index():
     return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+
