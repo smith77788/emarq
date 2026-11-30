@@ -169,8 +169,10 @@ async def close_previous_week(notify=None, now: float | None = None) -> list[dic
 
 
 async def scheduler(bot) -> None:
+    from bot.autopilot import core as autopilot
     from bot.league import handlers
     while True:
+        autopilot.beat("round")
         try:
             await resolve_due(notify=lambda c: handlers.notify_result(bot, c))
             await close_previous_week(notify=lambda p: handlers.notify_prize(bot, p))

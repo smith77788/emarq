@@ -73,6 +73,11 @@ async def _edit_now(cb: CallbackQuery, hall: dict) -> None:
     await engine.push(cb.bot, hall, time.time())
 
 
+def _cap() -> int:
+    from bot.autopilot import core as autopilot
+    return autopilot.live_cap() if autopilot.enabled("hall") else 0
+
+
 @router.callback_query(F.data.startswith("fl:go:"))
 async def cb_start(cb: CallbackQuery) -> None:
     hid = cb.data.split(":", 2)[2]
@@ -83,7 +88,7 @@ async def cb_start(cb: CallbackQuery) -> None:
     if hall["team"] and hall["team"] != cb.chat_instance:
         await cb.answer(tr("inline_desc", hall["lang"]), show_alert=True)
         return
-    if hall["status"] != "live" and await store.count_live() >= engine.MAX_LIVE:
+    if hall["status"] != "live" and await store.count_live() >= _cap():
         await cb.answer(tr("full", hall["lang"]), show_alert=True)
         return
     hall = await store.bind(hid, cb.chat_instance, cb.inline_message_id)
@@ -98,7 +103,7 @@ async def cb_resume(cb: CallbackQuery) -> None:
     if hall is None or hall["team"] != cb.chat_instance:
         await cb.answer()
         return
-    if hall["status"] != "live" and await store.count_live() >= engine.MAX_LIVE:
+    if hall["status"] != "live" and await store.count_live() >= _cap():
         await cb.answer(tr("full", hall["lang"]), show_alert=True)
         return
     await store.set_status(hall["id"], "live", now=time.time())
@@ -144,7 +149,8 @@ async def hall_chart(slot: int, lang: str, now: float | None = None) -> bytes | 
     import asyncio
     from bot.inline_menu.chart import render
     now = time.time() if now is None else now
-    if slot not in (engine.slot_of(now), engine.slot_of(now) - 1):
+    from bot.autopilot import core as autopilot
+    if not autopilot.enabled("charts") or slot not in (engine.slot_of(now), engine.slot_of(now) - 1):
         return None
     key = (slot, lang, int(now // 10))
     if key in _img_cache:
