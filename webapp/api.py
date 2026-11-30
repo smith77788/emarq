@@ -1177,6 +1177,19 @@ async def leagues_table(league: str, _user: dict = Depends(current_user)):
         conn.close()
 
 
+@app.post("/api/battles")
+async def battle_create(body: dict, _user: dict = Depends(current_user)):
+    # Валидация и расчёт победителя — в чистом слое #4 (service/battle), не в роуте.
+    from features.battle_leagues import service as leagues
+    conn = integration._feature_conn()
+    try:
+        return leagues.api_create_battle(conn, body)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    finally:
+        conn.close()
+
+
 @app.get("/api/battles/{battle_id}")
 async def battle_get(battle_id: int, _user: dict = Depends(current_user)):
     from features.battle_leagues import service as leagues
