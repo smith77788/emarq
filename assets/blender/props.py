@@ -283,7 +283,7 @@ def stopwatch(loc=(0, 0, 0), rot_z=0.0, tilt=0.0, progress=0.72, scale=1.0):
 
 
 def glass_candles(rng, n=18, start=(-1.0, 1.2), end=(3.5, 7.5), base=0.0, height0=0.35, trend=0.09,
-                  width=0.16, gap_ratio=1.0, name="Candle"):
+                  width=0.16, gap_ratio=1.0, name="Candle", body=(0.18, 0.5)):
     """A receding row of glass candlesticks climbing in a trend. Bullish ones are mint glass
     with a glowing core, a few bearish ones smoky glass."""
     up_glass = C.principled("CandleUp", "#7EF3AF", transmission=1.0, roughness=0.06, ior=1.45,
@@ -298,31 +298,31 @@ def glass_candles(rng, n=18, start=(-1.0, 1.2), end=(3.5, 7.5), base=0.0, height
         x = start[0] + (end[0] - start[0]) * t
         y = start[1] + (end[1] - start[1]) * t
         up = rng.random() > 0.28
-        body = rng.uniform(0.18, 0.5)
-        lo = level if up else level - body * 0.6
-        level = lo + body if up else lo
+        body_h = rng.uniform(*body)
+        lo = level if up else level - body_h * 0.6
+        level = lo + body_h if up else lo
         level += trend
-        hi = lo + body
+        hi = lo + body_h
         bpy.ops.mesh.primitive_cube_add(size=1)
         b = bpy.context.active_object
         b.name = f"{name}{i}"
-        b.scale = (width, width, body)
+        b.scale = (width, width, body_h)
         bpy.ops.object.transform_apply(scale=True)
-        b.location = (x, y, base + lo + body / 2)
+        b.location = (x, y, base + lo + body_h / 2)
         C.bevel(b, 0.012, 3)
         b.data.materials.append(up_glass if up else dn_glass)
         obs.append(b)
         if up:
             bpy.ops.mesh.primitive_cube_add(size=1)
             c = bpy.context.active_object
-            c.scale = (width * 0.18, width * 0.18, body * 0.8)
+            c.scale = (width * 0.18, width * 0.18, body_h * 0.8)
             c.location = b.location
             c.data.materials.append(core_up)
             obs.append(c)
         wl = rng.uniform(0.08, 0.22)
-        bpy.ops.mesh.primitive_cylinder_add(radius=0.008, depth=body + 2 * wl, vertices=12)
+        bpy.ops.mesh.primitive_cylinder_add(radius=0.008, depth=body_h + 2 * wl, vertices=12)
         w = bpy.context.active_object
-        w.location = (x, y, base + lo + body / 2)
+        w.location = (x, y, base + lo + body_h / 2)
         w.data.materials.append(wick_m)
         obs.append(w)
     return obs
@@ -640,3 +640,239 @@ def tube_taper(name, points, r0, r1, mat=None):
     for i, bp in enumerate(sp.bezier_points):
         bp.radius = r0 + (r1 - r0) * (i / (n - 1))
     return ob
+
+
+# ---------------------------------------------------------------- mascot "Штурман"
+def mascot(pose: str = "wave"):
+    """The navigator mascot: a chunky graphite robot with a big rounded head, a dark glass
+    visor with mint eyes, a navigator cap with a mint band, mitt hands and short boots.
+    Built facing -Y (camera); the scene turns it toward the speech bubble.
+    Poses: wave (right hand up), point (right arm out to the side), cheer (both arms up,
+    happy squint)."""
+    shell = C.principled("MascotShell", "#2E3546", roughness=0.32, coat=0.8, coat_rough=0.06)
+    trim = C.principled("MascotTrim", "#C8CCD2", metallic=1.0, roughness=0.18)
+    visor_m = C.principled("MascotVisor", "#05070B", roughness=0.05, coat=1.0, coat_rough=0.0, specular=0.8)
+    eye_m = C.emission("MascotEye", C.MINT_HEX, 6.0)
+    cap_m = C.principled("MascotCap", "#161B26", roughness=0.4)
+    band_m = C.emission("MascotCapBand", C.MINT_HEX, 2.5)
+    mitt_m = C.principled("MascotMitt", "#E9EEF3", roughness=0.35, coat=0.4)
+    parts = []
+
+    def rbox(name, size, loc, bevel, mat, rot=(0, 0, 0)):
+        bpy.ops.mesh.primitive_cube_add(size=1)
+        o = bpy.context.active_object
+        o.name = name
+        o.scale = size
+        bpy.ops.object.transform_apply(scale=True)
+        C.bevel(o, bevel, 8)
+        C.apply_mods(o)
+        C.smooth(o, 30)
+        o.location = loc
+        o.rotation_euler = rot
+        o.data.materials.append(mat)
+        parts.append(o)
+        return o
+
+    def ball(name, r, loc, mat, scale=(1, 1, 1)):
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=r, segments=48, ring_count=24, location=loc)
+        o = bpy.context.active_object
+        o.name = name
+        o.scale = scale
+        C.smooth(o)
+        o.data.materials.append(mat)
+        parts.append(o)
+        return o
+
+    # body + head
+    rbox("Body", (0.62, 0.48, 0.5), (0, 0, 0.5), 0.2, shell)
+    rbox("Belt", (0.64, 0.5, 0.06), (0, 0, 0.42), 0.03, trim)
+    rbox("Head", (1.0, 0.82, 0.78), (0, 0, 1.22), 0.3, shell)
+    rbox("Visor", (0.82, 0.08, 0.5), (0, -0.39, 1.2), 0.16, visor_m)
+    happy = pose == "cheer"
+    for sx in (-0.2, 0.2):
+        e = ball(f"Eye{sx}", 0.075, (sx, -0.44, 1.22 if not happy else 1.25), eye_m,
+                 (1.0, 0.4, 1.45 if not happy else 0.38))
+    # navigator cap: crown, mint band, visor brim
+    crown = C.lathe("CapCrown", [(0.0, 0.0), (0.42, 0.0), (0.44, 0.04), (0.42, 0.2), (0.36, 0.26),
+                                 (0.0, 0.27)], 96, cap_m, subsurf=1)
+    crown.location = (0, 0.02, 1.58)
+    crown.scale = (1.1, 0.95, 1.0)
+    parts.append(crown)
+    bandr = C.lathe("CapBand", [(0.445, 0.0), (0.455, 0.0), (0.455, 0.06), (0.445, 0.06)], 96, band_m)
+    bandr.location = (0, 0.02, 1.59)
+    bandr.scale = (1.1, 0.95, 1.0)
+    parts.append(bandr)
+    brim = rbox("Brim", (0.62, 0.3, 0.035), (0, -0.46, 1.6), 0.015, cap_m, rot=(math.radians(-12), 0, 0))
+    # antenna
+    ant = C.lathe("Antenna", [(0.0, 0.0), (0.018, 0.0), (0.018, 0.22), (0.0, 0.22)], 24, trim)
+    ant.location = (0.28, 0.05, 1.8)
+    parts.append(ant)
+    ball("AntennaTip", 0.045, (0.28, 0.05, 2.04), eye_m)
+
+    # arms: shoulder → elbow → hand, as tubes; hands are mitts
+    def arm(side, hand_pos, elbow):
+        sh = (side * 0.36, 0.0, 0.66)
+        t = C.tube_curve(f"Arm{side}", [sh, elbow, hand_pos], 0.065, trim)
+        parts.append(t)
+        ball(f"Mitt{side}", 0.13, hand_pos, mitt_m, (1.0, 0.85, 1.0))
+
+    if pose == "wave":
+        arm(1, (0.78, -0.05, 1.28), (0.66, -0.02, 0.82))
+        arm(-1, (-0.52, -0.05, 0.3), (-0.5, 0.0, 0.5))
+    elif pose == "point":
+        arm(1, (0.98, -0.12, 0.78), (0.66, -0.05, 0.72))
+        arm(-1, (-0.52, -0.05, 0.3), (-0.5, 0.0, 0.5))
+    else:  # cheer
+        arm(1, (0.66, -0.05, 1.38), (0.66, 0.0, 0.88))
+        arm(-1, (-0.66, -0.05, 1.38), (-0.66, 0.0, 0.88))
+    # legs + boots
+    for sx in (-0.17, 0.17):
+        leg = C.lathe(f"Leg{sx}", [(0.0, 0.0), (0.06, 0.0), (0.06, 0.2), (0.0, 0.2)], 32, trim)
+        leg.location = (sx, 0, 0.1)
+        parts.append(leg)
+        rbox(f"Boot{sx}", (0.2, 0.3, 0.12), (sx, -0.04, 0.06), 0.05, cap_m)
+
+    root = bpy.data.objects.new("Mascot", None)
+    bpy.context.collection.objects.link(root)
+    for o in parts:
+        o.parent = root
+    return root
+
+
+# ---------------------------------------------------------------- onboarding props
+def phone(mat_body=None, screen_bars=True, name="Phone"):
+    """Slim phone slab standing upright, dark glass screen with a few glowing mint candles."""
+    body = mat_body or C.principled(name + "Body", "#1A2030", metallic=0.7, roughness=0.22, coat=0.6)
+    bpy.ops.mesh.primitive_cube_add(size=1)
+    b = bpy.context.active_object
+    b.scale = (0.78, 0.08, 1.6)
+    bpy.ops.object.transform_apply(scale=True)
+    C.bevel(b, 0.1, 8)
+    C.apply_mods(b)
+    C.smooth(b, 30)
+    b.location = (0, 0, 0.8)
+    b.data.materials.append(body)
+    bpy.ops.mesh.primitive_cube_add(size=1)
+    sc = bpy.context.active_object
+    sc.scale = (0.7, 0.01, 1.48)
+    bpy.ops.object.transform_apply(scale=True)
+    C.bevel(sc, 0.07, 6)
+    sc.location = (0, -0.041, 0.8)
+    sc.data.materials.append(C.principled(name + "Screen", "#05080C", roughness=0.45, specular=0.08))
+    parts = [b, sc]
+    if screen_bars:
+        up = C.emission(name + "Up", "#2FE08A", 2.2)
+        dn = C.emission(name + "Dn", "#5B6A86", 1.2)
+        level = 0.35
+        rng = C.scatter_rng(7)
+        for i in range(9):
+            x = -0.27 + i * 0.068
+            hgt = rng.uniform(0.08, 0.22)
+            upc = rng.random() > 0.3
+            z = level + (hgt / 2 if upc else -hgt / 2)
+            level += 0.07 if upc else -0.03
+            bpy.ops.mesh.primitive_cube_add(size=1)
+            c = bpy.context.active_object
+            c.scale = (0.04, 0.004, hgt)
+            c.location = (x, -0.049, z + 0.25)
+            c.data.materials.append(up if upc else dn)
+            parts.append(c)
+    root = bpy.data.objects.new(name, None)
+    bpy.context.collection.objects.link(root)
+    for o in parts:
+        o.parent = root
+    return root
+
+
+def shield(name="Shield", mat=None):
+    """Heater shield in mint glass with a chrome rim, standing upright facing -Y."""
+    pts = [(0, 1.0), (0.42, 0.92), (0.7, 0.8), (0.68, 0.35), (0.52, -0.1), (0.25, -0.42), (0, -0.6)]
+    outline = pts + [(-x, y) for x, y in reversed(pts[1:-1])]
+    cu = bpy.data.curves.new(name, "CURVE")
+    cu.dimensions = "2D"
+    cu.fill_mode = "BOTH"
+    cu.extrude = 0.07
+    cu.bevel_depth = 0.04
+    cu.bevel_resolution = 6
+    sp = cu.splines.new("BEZIER")
+    sp.bezier_points.add(len(outline) - 1)
+    for bp, (x, y) in zip(sp.bezier_points, outline):
+        bp.co = (x, y, 0)
+        bp.handle_left_type = bp.handle_right_type = "AUTO"
+    sp.bezier_points[0].handle_left_type = sp.bezier_points[0].handle_right_type = "VECTOR"
+    sp.bezier_points[len(pts) - 1].handle_left_type = sp.bezier_points[len(pts) - 1].handle_right_type = "VECTOR"
+    sp.use_cyclic_u = True
+    ob = bpy.data.objects.new(name, cu)
+    bpy.context.collection.objects.link(ob)
+    ob.rotation_euler = (math.radians(90), 0, 0)
+    ob.data.materials.append(mat or C.mint_glass(name + "Glass", 0.12))
+    rim = ob.copy()
+    rim.data = cu.copy()
+    rim.data.fill_mode = "NONE"
+    rim.data.extrude = 0.0
+    rim.data.bevel_depth = 0.05
+    rim.data.materials.clear()
+    rim.data.materials.append(C.chrome(name + "Rim"))
+    bpy.context.collection.objects.link(rim)
+    root = bpy.data.objects.new(name + "Root", None)
+    bpy.context.collection.objects.link(root)
+    ob.parent = rim.parent = root
+    return root
+
+
+def padlock(name="Lock"):
+    """Chrome padlock with a glowing mint keyhole, facing -Y."""
+    chrome = C.chrome(name + "Chrome", 0.1)
+    bpy.ops.mesh.primitive_cube_add(size=1)
+    b = bpy.context.active_object
+    b.scale = (1.0, 0.42, 0.8)
+    bpy.ops.object.transform_apply(scale=True)
+    C.bevel(b, 0.12, 8)
+    C.apply_mods(b)
+    C.smooth(b, 30)
+    b.location = (0, 0, 0.4)
+    b.data.materials.append(chrome)
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.32, minor_radius=0.07, major_segments=96, minor_segments=24)
+    sh = bpy.context.active_object
+    sh.rotation_euler = (math.radians(90), 0, 0)
+    sh.location = (0, 0, 0.82)
+    C.smooth(sh)
+    sh.data.materials.append(chrome)
+    # cut the lower half of the shackle into the body: hide by scaling into body is enough
+    hole = C.emission(name + "Hole", C.MINT_HEX, 5.0)
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.07, depth=0.05, vertices=48)
+    h1 = bpy.context.active_object
+    h1.rotation_euler = (math.radians(90), 0, 0)
+    h1.location = (0, -0.21, 0.48)
+    h1.data.materials.append(hole)
+    bpy.ops.mesh.primitive_cube_add(size=1)
+    h2 = bpy.context.active_object
+    h2.scale = (0.05, 0.05, 0.18)
+    h2.location = (0, -0.21, 0.36)
+    h2.data.materials.append(hole)
+    root = bpy.data.objects.new(name, None)
+    bpy.context.collection.objects.link(root)
+    for o in (b, sh, h1, h2):
+        o.parent = root
+    return root
+
+
+def magnifier(name="Loupe"):
+    """Chrome magnifying glass, lens facing -Y, handle down-right."""
+    chrome = C.chrome(name + "Chrome", 0.08)
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.5, minor_radius=0.06, major_segments=128, minor_segments=24)
+    ring = bpy.context.active_object
+    ring.rotation_euler = (math.radians(90), 0, 0)
+    C.smooth(ring)
+    ring.data.materials.append(chrome)
+    lens = C.lathe(name + "Lens", [(0.0, 0.03), (0.5, 0.0), (0.0, -0.03)], 96, C.glass(name + "Glass", "#F2FFF9", 0.0, 1.5))
+    lens.rotation_euler = (math.radians(90), 0, 0)
+    handle = C.lathe(name + "Handle", [(0.0, 0.0), (0.07, 0.0), (0.075, 0.6), (0.06, 0.62), (0.0, 0.62)], 48,
+                     C.principled(name + "Grip", "#151A24", roughness=0.4), subsurf=1)
+    handle.rotation_euler = (0, math.radians(140), 0)
+    handle.location = (0.38, 0, -0.38)
+    root = bpy.data.objects.new(name, None)
+    bpy.context.collection.objects.link(root)
+    for o in (ring, lens, handle):
+        o.parent = root
+    return root
