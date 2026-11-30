@@ -111,11 +111,16 @@ async def _league_scheduler() -> None:
     interval = getattr(config, "LEAGUE_RECOMPUTE_INTERVAL", 900)
     if interval <= 0:
         return
+
+    def _recompute() -> None:
+        integration.recompute_leagues()   # #4 лиги
+        integration.recompute_trust()     # #10 рейтинг доверия (из того же трек-рекорда #8)
+
     while True:
         try:
-            await asyncio.to_thread(integration.recompute_leagues)
+            await asyncio.to_thread(_recompute)
         except Exception:  # noqa: BLE001 — планировщик не должен падать
-            log.exception("league recompute tick failed")
+            log.exception("standings recompute tick failed")
         await asyncio.sleep(interval)
 
 

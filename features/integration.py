@@ -41,9 +41,10 @@ def init_feature_schemas(conn: sqlite3.Connection | None = None) -> None:
         from features.quiet_mode import store as quiet_store
         from features.risk_profile import store as rp_store
         from features.track_record import store as track_store
+        from features.trust_wallet import store as trust_store
 
         for store in (quiet_store, rp_store, shadow_store, shadow_resolver, news_store,
-                      track_store, league_store):
+                      track_store, league_store, trust_store):
             store.init_schema(conn)
         log.info("features: schemas initialised")
     finally:
@@ -530,6 +531,98 @@ def recompute_leagues(conn: sqlite3.Connection | None = None,
     except Exception:  # noqa: BLE001
         log.exception("recompute_leagues failed")
         return {"season_id": None, "strategies": 0, "entries": 0}
+    finally:
+        if own:
+            conn.close()
+
+
+# ---------------------------------------------------------------- #10 trust wallet
+def _monthly_returns(cap_base: float, trades) -> list[float]:
+    """Доходность по месяцам (доля от капитала под риском), в порядке появления месяцев."""
+    if cap_base <= 0:
+        return []
+    months: dict[str, float] = {}
+    order: list[str] = []
+    for t in trades:
+        key = t.closed_at[:7]
+        if key not in months:
+            months[key] = 0.0
+            order.append(key)
+        months[key] += t.pnl_usd
+    return [months[k] / cap_base for k in order]
+
+
+def trust_history_from_chain(strategy_id, chain, declared_profile: str, is_demo: bool):
+    """Строит StrategyHistory (#10) из цепочки трек-рекорда #8. Пусто → None."""
+    from features.trust_wallet.trust import StrategyHistory
+
+    trades = [e.trade for e in chain]
+    if not trades:
+        return None
+    pnls = [t.pnl_usd for t in trades]
+    sizes = [t.size_usd for t in trades]
+    cap_base = _cap_base(sizes, sum(pnls), pnls)
+    losses = [abs(p) for p in pnls if p <= 0]
+    realized_max_risk = (max(losses) / cap_base) if (losses and cap_base > 0) else 0.0
+    age_days = 0
+    try:
+        first = datetime.fromisoformat(trades[0].opened_at)
+        last = datetime.fromisoformat(trades[-1].closed_at)
+        age_days = max(0, (last - first).days)
+    except (ValueError, TypeError):
+        age_days = 0
+    return StrategyHistory(
+        strategy_id=str(strategy_id),
+        age_days=age_days,
+        trades=len(trades),
+        monthly_returns=_monthly_returns(cap_base, trades),
+        max_drawdown_pct=round(_equity_drawdown(cap_base, pnls), 6),
+        p_ruin=_estimate_league_p_ruin(pnls, cap_base),
+        declared_profile=declared_profile,
+        realized_max_risk_per_trade=round(realized_max_risk, 6),
+        is_demo=is_demo,
+    )
+
+
+def build_trust_history(conn: sqlite3.Connection, user_id: int, mode: str = "mainnet"):
+    """StrategyHistory пользователя из его цепочки #8 и заявленного риск-профиля (#6)."""
+    from features.risk_profile import service as rp
+    from features.track_record import service as tr
+    from features.track_record import store as track_store
+
+    chain = track_store.load_chain(conn, tr.chain_id_for(user_id, mode))
+    profile = rp.current_profile(conn, user_id).profile.value
+    return trust_history_from_chain(user_id, chain, profile, is_demo=(mode != "mainnet"))
+
+
+def recompute_trust(conn: sqlite3.Connection | None = None, now: datetime | None = None) -> dict:
+    """Пересчитывает рейтинг доверия (#10) для всех mainnet-стратегий из трек-рекорда #8.
+
+    Fail-safe: ошибка не роняет планировщик. Демо/testnet не рейтингуются как реальные.
+    """
+    from features.track_record import store as track_store
+    from features.trust_wallet import service as tw
+
+    own = conn is None
+    conn = conn or _feature_conn()
+    rated = 0
+    try:
+        for chain_id in track_store.chain_ids(conn):
+            parsed = _parse_chain_id(chain_id)
+            if parsed is None:
+                continue
+            user_id, mode = parsed
+            if mode not in LEAGUE_MODES:
+                continue
+            history = build_trust_history(conn, user_id, mode)
+            if history is not None:
+                tw.compute_and_store_trust(conn, history, now)
+                rated += 1
+        log.info("trust_wallet: rated %s strategies", rated)
+        return {"rated": rated}
+    except Exception:  # noqa: BLE001
+        log.exception("recompute_trust failed")
+        return {"rated": rated}
     finally:
         if own:
             conn.close()
