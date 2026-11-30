@@ -16,3 +16,7 @@ venv/
 *.key
 .coverage
 coverage.json
+
+# Uploaded MINT keeps runtime state only on its dedicated volume directory.
+mint/var
+mint/**/__pycache__/

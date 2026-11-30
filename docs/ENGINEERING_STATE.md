@@ -5,6 +5,15 @@ replace stale lines instead of appending history).
 
 ## Snapshot (2026-11-30, branch `railway`)
 
+- Owner source cutover: uploaded MINT/Binodex runtime in `mint/`, default via `start.py`.
+  Rollback: `BLACKBOX_RUNTIME=legacy`; see `docs/MINT_CUTOVER.md`. Separate volume DB/key,
+  read-only cutover barrier for open legacy positions/sessions, actual Telegram identity reused.
+- MINT local entrypoint smoke: fake Telegram `/start`, premium text/button payloads, web/3D assets,
+  fresh initData vs expired/future/duplicate rejection, postback auth and clean SIGTERM.
+- Imported financial engine remains upstream float/REAL/progression code. Bybit money gates
+  do not certify MINT trading; no broker credentials or real-fund execution were used.
+- Latest migration validation and deployment outcome are recorded in `docs/MINT_CUTOVER.md`.
+
 - Tests: 450 passing, including 20 BLACKBOX workspace regressions. Release gate: OPEN in this workspace.
 - Mobile: Chromium/Playwright at 390×844; chart preferences, copy/TP-SL/close/CSV, conditional entries, AI start/stop and profile checked.
 - Release scope and limits: `docs/RELEASE_2026-11-30.md`. No real exchange execution or profitability claim.
@@ -13,7 +22,7 @@ replace stale lines instead of appending history).
 - Money: exact Decimal settlement and new controls; legacy REAL trade columns remain. Ratchet: 348 usages / 28 files.
 - Layers: clean except reviewed exceptions (`features/integration.py`, `webapp/api.py -> bot`).
 - Audit verdict (`docs/AUDIT.md`): not ready for real user money. Open P0: P0-5, P0-10, P0-12.
-- Production: Railway, single replica, SQLite on `/data`. No production deploys from agents.
+- Production: Railway, single replica, SQLite on volume. Owner authorized this source replacement and railway push.
 
 ## Enforced vs unenforced rules
 

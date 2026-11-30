@@ -1,0 +1,294 @@
+"""Binodex Auto Trader — Telegram bot entrypoint (aiogram 3.x).
+
+Phase 1: lead funnel welcome + live partner stats for admins.
+Trading (Broker API / OAuth) is wired separately once creds land.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from aiogram import Bot, Dispatcher, F, Router
+from aiogram.client.default import DefaultBotProperties
+from aiogram.filters import Command, CommandObject
+from aiogram.types import MenuButtonDefault, Message
+
+from bot import channel_join, registration, warmup
+from bot.config import settings
+from bot.db.database import init_db
+from bot.middleware.action_log import ActionLog
+from bot.middleware.i18n import I18nMiddleware
+from bot.middleware.reg_gate import RegGate
+from bot.middleware.stale_buttons import CustomEmojiSniffer, DoubleTapGate
+from bot.services.partner_api import PartnerApi, PartnerApiError
+from bot.services import (calibration_push, dep_push, relaunch, result_push, stuck_push, warm_push, wheel_announce,
+                          wheel_push, silent_push)
+from bot.db.database import funnel_counts, funnel_macro
+from bot.services.lead_tracker import drops_card, journey_card
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
+logger = logging.getLogger("binodex.bot")
+
+router = Router()
+
+
+def _is_admin(tg_id: int) -> bool:
+    return tg_id in settings.admin_ids
+
+
+_ADMIN_INBOX = Path(__file__).resolve().parent.parent / "var" / "admin_inbox"
+
+
+@router.message(F.photo | F.document, F.from_user.id.in_(settings.admin_ids))
+async def admin_inbox(message: Message) -> None:
+    """Скрины/фото от ШЕФа в бота → var/admin_inbox/ (чтобы разработка могла их открыть)."""
+    _ADMIN_INBOX.mkdir(parents=True, exist_ok=True)
+    if message.photo:
+        file_id, name = message.photo[-1].file_id, f"{message.message_id}.jpg"
+    else:
+        doc = message.document
+        file_id, name = doc.file_id, f"{message.message_id}_{Path(doc.file_name or 'file').name}"
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    dst = _ADMIN_INBOX / f"{stamp}_{name}"
+    try:
+        f = await message.bot.get_file(file_id)
+        await message.bot.download_file(f.file_path, dst)
+    except Exception as exc:  # noqa: BLE001 — не уронить бота из-за файла
+        logger.warning("admin inbox save failed: %s", exc)
+        await message.answer("⚠️ Не смог сохранить файл")
+        return
+    if message.caption:
+        dst.with_suffix(dst.suffix + ".txt").write_text(message.caption, encoding="utf-8")
+    await message.answer("✅ Сохранил для разработки", disable_notification=True)
+
+
+async def _render_stats() -> str:
+    async with PartnerApi(settings.partner_api_url, settings.partner_api_key) as api:
+        o = await api.stats_overall()
+        t = await api.stats_today()
+    return (
+        "📊 <b>Статистика Binodex</b>\n\n"
+        "<b>Всего:</b>\n"
+        f"• Клики: {o.clicks}\n"
+        f"• Регистрации: {o.registrations}\n"
+        f"• FTD: {o.ftd}\n"
+        f"• Депозиты: {o.deposits_count} (crypto {o.deposits_crypto} / card {o.deposits_card})\n\n"
+        "<b>Сегодня:</b>\n"
+        f"• Клики: {t.get('clicks', 0)}\n"
+        f"• Регистрации: {t.get('registrations', 0)}\n"
+        f"• Депозиты: {t.get('depositsCount', 0)}\n"
+        f"• Трейдеры: {t.get('traders', 0)}"
+    )
+
+
+_FUNNEL_STEPS = ("A1", "W0", "W1", "W2", "W3", "W4", "W5", "A2", "A3",
+                 "B1", "B2", "B3", "B4", "B5", "B6", "C1", "C2", "D1", "D2", "D3", "D4")
+_STEP_LABEL = {
+    "A1": "A1 рега не нажата", "A2": "A2 форма, нет email", "A3": "A3 код, нет OTP",
+    "W0": "W0 разминка: не начал", "W1": "W1 разминка: стоп после ур.1",
+    "W2": "W2 разминка: стоп после ур.2 (минус)", "W3": "W3 разминка: стоп после ур.3",
+    "W4": "W4 разминка: стоп после ур.4", "W5": "W5 разминка пройдена, не рега",
+    "B1": "B1 зарегался, автотрейд не жал", "B2": "B2 скан, нет пары", "B3": "B3 сигнал, нет входа",
+    "B4": "B4 нет суммы", "B5": "B5 не досмотрел цикл", "B6": "B6 демо-рез, не на реал",
+    "C1": "C1 не жал деп", "C2": "C2 виджет, не задепал",
+    "D1": "D1 не запустил боевой", "D2": "D2 боевой затих", "D3": "D3 Минты тают", "D4": "D4 streak=2",
+}
+
+
+async def _render_funnel() -> str:
+    macro = await funnel_macro()
+    counts = await funnel_counts()
+    total = macro["total"] or 1
+    reg_rate = macro["registered"] / total * 100
+    dep_rate = macro["deposited"] / macro["registered"] * 100 if macro["registered"] else 0.0
+    L = ["📊 <b>ВОРОНКА MINT</b>\n",
+         f"Всего лидов: <b>{macro['total']}</b>",
+         f"Зарегалось: <b>{macro['registered']}</b> ({reg_rate:.1f}%)",
+         f"Задепало: <b>{macro['deposited']}</b> ({dep_rate:.1f}% от реги)",
+         f"Под трекингом подшагов: <b>{macro['tracked']}</b>\n",
+         "<b>Где сейчас стоят (подшаги):</b>"]
+    tracked_steps = [(s, counts[s]) for s in _FUNNEL_STEPS if counts.get(s)]
+    if tracked_steps:
+        peak = max(tracked_steps, key=lambda x: x[1])[0]
+        for s, n in tracked_steps:
+            mark = " 🔴" if s == peak else ""
+            L.append(f"  {_STEP_LABEL.get(s, s)}: <b>{n}</b>{mark}")
+        L.append(f"\n🔴 Главный затык: <b>{_STEP_LABEL.get(peak, peak)}</b>")
+    else:
+        L.append("  (подшаги накопятся по мере действий лидов после включения трекинга)")
+    return "\n".join(L)
+
+
+@router.message(Command("funnel"))
+async def cmd_funnel(message: Message) -> None:
+    if not _is_admin(message.from_user.id):
+        return
+    await message.answer(await _render_funnel())
+
+
+@router.message(Command("journey"))
+async def cmd_journey(message: Message, command: CommandObject) -> None:
+    """/journey <tg_id> — хронология лида: каждый клик + входы в подшаги (Kyiv)."""
+    if not _is_admin(message.from_user.id):
+        return
+    arg = (command.args or "").strip()
+    if not arg.isdigit():
+        await message.answer("Формат: <code>/journey 123456789</code>")
+        return
+    card = await journey_card(int(arg))
+    await message.answer(card or f"По лиду <code>{arg}</code> действий нет.")
+
+
+@router.message(Command("drops"))
+async def cmd_drops(message: Message, command: CommandObject) -> None:
+    """/drops [часы_тишины=1] [дней=7] — после какой кнопки лиды пропадают."""
+    if not _is_admin(message.from_user.id):
+        return
+    parts = (command.args or "").split()
+    idle_h = int(parts[0]) if parts and parts[0].isdigit() else 1
+    days = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 7
+    await message.answer(await drops_card(idle_h, days))
+
+
+@router.message(Command("stats"))
+async def cmd_stats(message: Message) -> None:
+    if not _is_admin(message.from_user.id):
+        return
+    try:
+        await message.answer(await _render_stats())
+    except PartnerApiError as exc:
+        logger.error("stats failed: %s", exc)
+        await message.answer("⚠️ Не удалось получить статистику, попробуй ещё раз.")
+
+
+KYIV = ZoneInfo("Europe/Kyiv")
+DAILY_STATS_HOUR = 10  # 10:00 Kyiv — утренняя сводка админам
+
+
+async def _daily_stats_loop(bot: Bot) -> None:
+    """Раз в сутки (10:00 Kyiv) слать админам сводку — без спама на рестарте."""
+    while True:
+        now = datetime.now(KYIV)
+        nxt = now.replace(hour=DAILY_STATS_HOUR, minute=0, second=0, microsecond=0)
+        if nxt <= now:
+            nxt += timedelta(days=1)
+        await asyncio.sleep((nxt - now).total_seconds())
+        try:
+            text = "☀️ <b>MINT — сводка за сутки</b>\n\n" + await _render_stats()
+        except PartnerApiError as exc:
+            text = f"☀️ MINT daily (стата недоступна: {exc})"
+        for admin_id in settings.admin_ids:
+            try:
+                await bot.send_message(admin_id, text)
+            except Exception as exc:  # noqa: BLE001 — one admin must not kill the loop
+                logger.warning("daily ping to %s failed: %s", admin_id, exc)
+
+
+_BG: list[asyncio.Task] = []
+
+
+async def main(*, ready: asyncio.Event | None = None) -> None:
+    if not settings.telegram_bot_token:
+        raise SystemExit("TELEGRAM_BOT_TOKEN missing in .env")
+    bot = Bot(
+        token=settings.telegram_bot_token,
+        default=DefaultBotProperties(parse_mode="HTML"),
+    )
+    try:
+        identity = await bot.get_me()
+        settings.bot_public_url = f"https://t.me/{identity.username}"
+        await bot.delete_webhook(drop_pending_updates=False)
+    except BaseException:
+        await bot.session.close()
+        raise
+    # FSM в SQLite: рестарт не сбрасывает «жду сумму» / выбранную пару (23.11.2026)
+    from bot.db.database import _db_file
+    from bot.db.fsm_storage import SQLiteStorage
+    dp = Dispatcher(storage=SQLiteStorage(_db_file()))
+    # Антиспам ПЕРВЫМ (ШЕФ 27.11): бан/автобан ссылок/антифлуд — до логов, инбокса и хендлеров.
+    from bot.services import antispam
+    dp.message.outer_middleware(antispam.SpamGate())
+    dp.callback_query.outer_middleware(antispam.SpamGate())
+    bot.session.middleware(antispam.BannedSendGuard())  # исходящее забаненным не уходит
+    # i18n OUTER: ставит язык лида в ContextVar до фильтрации — чтобы t() по всему
+    # коду (включая reply-кнопки и FSM-шаги) уже знал локаль.
+    dp.message.outer_middleware(I18nMiddleware())
+    dp.callback_query.outer_middleware(I18nMiddleware())
+    # Лог каждого клика/команды/сообщения лида (OUTER — ловит и клики без хендлера).
+    dp.message.outer_middleware(ActionLog())
+    dp.callback_query.outer_middleware(ActionLog())
+    dp.callback_query.middleware(DoubleTapGate())  # drop double-taps / in-flight re-taps
+    # единый путь: не регавшийся лид без 1-го уровня разминки — только в разминку (ШЕФ 23.11)
+    dp.callback_query.middleware(RegGate())
+    # OUTER: fires on every message before filtering, so stickers/emoji with no
+    # handler are still captured.
+    dp.message.outer_middleware(CustomEmojiSniffer())
+    from bot.services.inbox import router as inbox_router
+    from bot.services.lead_msg_alert import reply_router as lead_reply_router
+    dp.include_router(inbox_router)  # ПЕРВЫМ: группа-инбокс (тема на лида) — её сообщения никуда дальше
+    dp.include_router(lead_reply_router)  # ответ ШЕФА реплаем на алерт → лиду
+    dp.include_router(warmup.router)  # разминка до регистрации (wu:*) — ДО registration
+    dp.include_router(registration.router)
+    dp.include_router(channel_join.router)  # канал: автоприём заявок + привет лиду
+    dp.include_router(router)
+    dp.include_router(warmup.fallback_router)  # ПОСЛЕДНИМ: свободный текст лида в разминке
+    await init_db()
+    await antispam.load()
+    # Глобальная кнопка меню — стандартная (ШЕФ 22.11): «Платформа» в обход нашей реги не светится
+    # до регистрации. Зарегистрированным её ставит registration.set_platform_menu (на их языке).
+    try:
+        await bot.set_chat_menu_button(menu_button=MenuButtonDefault())
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("default menu button set failed: %s", exc)
+    background_before = set(asyncio.all_tasks())
+    asyncio.create_task(_daily_stats_loop(bot))  # daily summary, no startup spam
+    asyncio.create_task(result_push.scheduler_loop(bot))  # сквозной result-пуш 2×/день
+    asyncio.create_task(warm_push.scheduler_loop(bot))    # прогрев по подучасткам воронки
+    asyncio.create_task(calibration_push.scheduler_loop(bot))  # калибровка: 7 мин тишины после демо
+    asyncio.create_task(stuck_push.scheduler_loop(bot))  # зависание (сумма/мало/голый): 10 мин тишины
+    asyncio.create_task(dep_push.scheduler_loop(bot))    # задепавшие: 3 дня тишины → 1 пуш/день ×3
+    asyncio.create_task(wheel_push.scheduler_loop(bot))   # «Фортуна снова открыта» на каждый заряд
+    asyncio.create_task(wheel_announce.scheduler_loop(bot))  # разовый анонс колеса всем (флаг)
+    asyncio.create_task(relaunch.scheduler_loop(bot))  # перезапуск на новую версию (флаг var/relaunch.on)
+    asyncio.create_task(silent_push.scheduler_loop(bot))  # «Лео-фидбек»: 24ч тишины + не писал (флаг var/silent_push.on)
+    from bot.services import push_dispatch
+    asyncio.create_task(push_dispatch.scheduler_loop(bot))  # ДИСПЕТЧЕР основы (флаг var/push_dispatch.on, ШЕФ 26.11)
+    from bot.services.inbox import backfill_controls
+    from bot.services import trade_sync
+    await trade_sync.ensure_table()  # фиксирует mark_from (с этого момента: бот / руками)
+    asyncio.create_task(trade_sync.scheduler_loop(bot))  # сделки лидов демо/реал → trades (dash + инбокс)
+    asyncio.create_task(backfill_controls(bot))
+    from bot.services.inbox import upgrade_control_kb
+    asyncio.create_task(upgrade_control_kb(bot))  # старым закрепам — кнопка «Торговля сейчас»  # инбокс: закреплённая «Закрыть тему» в старых темах
+    logger.info("starting polling as admin_ids=%s", settings.admin_ids)
+    async def mark_ready(**_kwargs) -> None:
+        if ready is not None:
+            ready.set()
+
+    dp.startup.register(mark_ready)
+    before = background_before
+    try:
+        await dp.start_polling(bot, handle_signals=False)
+    finally:
+        if ready is not None:
+            ready.clear()
+        # Stop scheduler/session tasks before the shared web/SQLite process exits.
+        pending = set(asyncio.all_tasks()) - before
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+        from bot.services import rich
+        if rich._client is not None:
+            await rich._client.aclose()
+        await dp.storage.close()
+        await bot.session.close()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
