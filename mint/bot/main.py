@@ -241,6 +241,8 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     dp.include_router(inline_menu_router)  # inline-меню (@бот в любом чате) + ?start=cats — ДО registration
     from bot.autopilot.handlers import router as autopilot_router
     dp.include_router(autopilot_router)  # /autopilot — пульт владельца (только админы)
+    from bot.autopilot.retention import router as retention_router
+    dp.include_router(retention_router)  # 🔕 rt:off и /notify — отписка/возврат личных поводов
     from bot.floor.handlers import router as hall_router
     dp.include_router(hall_router)  # Живой зал: живое inline-сообщение, чат торгует командой
     from bot.league.handlers import router as league_router
@@ -262,6 +264,9 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     await inline_store.init()
     from bot.autopilot import core as autopilot
     await autopilot.init()
+    from bot.autopilot import channel as autopilot_channel, retention as autopilot_retention
+    await autopilot_retention.init()
+    await autopilot_channel.init()
     from bot import admin_access
     await admin_access.init()
     from bot.admin_console import commands as admin_commands
@@ -286,6 +291,8 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     autopilot.register("hall", lambda: hall_loop(bot), period=5)          # Живой зал: общий раунд, живые правки
     autopilot.register("ai_cards", lambda: inline_ai_loop(bot), period=5)  # прогнозы MINT AI в чатах
     autopilot.register("round", lambda: league_scheduler(bot), period=5)  # итоги прогнозов + недельные призы
+    autopilot.register("retention", lambda: autopilot_retention.loop(bot), period=600)  # личные поводы вернуться
+    autopilot.register("channel", lambda: autopilot_channel.loop(bot), period=60)       # канал: дайджест/вечер/итоги
     asyncio.create_task(autopilot.run(bot), name="autopilot")
     asyncio.create_task(_daily_stats_loop(bot))  # daily summary, no startup spam
     asyncio.create_task(result_push.scheduler_loop(bot))  # сквозной result-пуш 2×/день

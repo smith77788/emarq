@@ -46,8 +46,9 @@ REPORT_HOUR = 10             # morning report, Kyiv (minute 5, after the daily s
 CLEAN_HOUR = 4
 EVENTS_KEEP = 500
 
-FEATURES = ("hall", "ai_cards", "round", "charts")
-DEFAULTS: dict[str, str] = {"hall": "1", "ai_cards": "1", "round": "1", "charts": "1", "hall_cap": "200"}
+FEATURES = ("hall", "ai_cards", "round", "charts", "retention", "channel")
+DEFAULTS: dict[str, str] = {"hall": "1", "ai_cards": "1", "round": "1", "charts": "1", "retention": "1",
+                             "channel": "1", "hall_cap": "200", "channel_id": "-1002543037021"}
 CAP_MIN, CAP_MAX = 20, 1000
 
 SCHEMA = """
@@ -315,6 +316,8 @@ CLEANUP = (
     ("inline_ai_msg", "DELETE FROM inline_ai_msg WHERE call_id IN (SELECT id FROM inline_ai WHERE created_at < ?)",
      lambda now: int(now - 30 * 86400)),
     ("inline_ai", "DELETE FROM inline_ai WHERE created_at < ?", lambda now: int(now - 30 * 86400)),
+    ("retention_sent", "DELETE FROM retention_sent WHERE at < ?", lambda now: int(now - 30 * 86400)),
+    ("channel_post", "DELETE FROM channel_post WHERE at < ?", lambda now: int(now - 90 * 86400)),
     ("inline_share", "DELETE FROM inline_share WHERE day < ?",
      lambda now: datetime.fromtimestamp(now - 90 * 86400, KYIV).strftime("%Y-%m-%d")),
 )

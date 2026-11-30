@@ -37,6 +37,8 @@ replace stale lines instead of appending history).
   90 s round vs MINT AI and other chats, world table `/halls`. Single engine loop; needs one replica.
 - Autopilot (`docs/AUTOPILOT.md`): supervisor/watchdog for hall, AI cards, round; flood-driven load shedding,
   quote alerts, housekeeping, morning report, `/autopilot` switches. Alerts → ADMIN_TG_IDS.
+  Stage 2 retention (personal reasons, caps, shared push ledger, opt-out) and stage 3 channel autoposting
+  (digest/evening hall/weekly results to channel_id) — both switchable in `/autopilot`.
 
 ## Enforced vs unenforced rules
 
