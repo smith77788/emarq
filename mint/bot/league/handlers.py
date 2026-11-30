@@ -9,7 +9,7 @@ from urllib.parse import quote
 from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.exceptions import TelegramAPIError
-from aiogram.types import (CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, InlineQuery,
+from aiogram.types import (CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup,
                            InlineQueryResultArticle, InputTextMessageContent, Message)
 
 from bot.config import settings
@@ -238,20 +238,18 @@ async def _refresh_card(bot, inline_message_id: str, now: float) -> None:
         pass   # "message is not modified" or the card was deleted
 
 
-@router.inline_query()
-async def inline_round(query: InlineQuery) -> None:
-    card = await _card(time.time(), query.from_user.language_code)
+async def round_article(lang: str | None = None) -> InlineQueryResultArticle | None:
+    """The World Round card for the inline menu (bot.inline_menu owns inline queries)."""
+    now = time.time()
+    card = await _card(now, lang)
     if card is None:
-        await query.answer([], cache_time=5, is_personal=True)
-        return
+        return None
     symbol, text, kb = card
-    lang = query.from_user.language_code
-    item = InlineQueryResultArticle(
-        id=f"round-{int(time.time() // service.ROUND_S)}",
+    return InlineQueryResultArticle(
+        id=f"round-{int(now // service.ROUND_S)}",
         title=tr("inline_title", lang, symbol=symbol), description=tr("inline_desc", lang),
         input_message_content=InputTextMessageContent(message_text=text, parse_mode="HTML"),
         reply_markup=kb)
-    await query.answer([item], cache_time=5, is_personal=True)
 
 
 @router.callback_query(F.data == "lg:card")

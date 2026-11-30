@@ -237,6 +237,8 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     dp.include_router(admin_router)
     from bot.editor.handlers import router as editor_router
     dp.include_router(editor_router)
+    from bot.inline_menu.menu import router as inline_menu_router
+    dp.include_router(inline_menu_router)  # inline-меню (@бот в любом чате) + ?start=cats — ДО registration
     from bot.league.handlers import router as league_router
     dp.include_router(league_router)  # Мировой раунд: /league, inline-карточки, лиги чатов
     dp.include_router(warmup.router)  # разминка до регистрации (wu:*) — ДО registration
