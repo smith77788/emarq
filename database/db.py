@@ -970,6 +970,38 @@ async def leaderboard(since: float, search: str = "", limit: int = 20) -> list[d
     return rows
 
 
+async def trader_profile(user_id: int, since: int, recent: int = 12) -> dict | None:
+    """Public trader card: stats, cumulative PnL by day and the latest closed trades, all from `trades`."""
+    u = await fetchone(
+        "SELECT id, COALESCE(nickname, username, first_name, 'trader') AS name, is_system, level, created_at "
+        "FROM users WHERE id = ? AND public_profile = 1", (user_id,))
+    if not u:
+        return None
+    where = "user_id = ? AND status = 'closed' AND closed_at >= ? AND source != 'copy'"
+    st = await fetchone(
+        "SELECT COUNT(*) AS trades, SUM(CASE WHEN pnl > 0 THEN 1 ELSE 0 END) AS wins, "
+        f"COALESCE(SUM(pnl), 0) AS pnl, COALESCE(MAX(pnl), 0) AS best, COALESCE(MIN(pnl), 0) AS worst FROM trades WHERE {where}",
+        (user_id, since))
+    days = await fetchall(
+        "SELECT CAST(closed_at / 86400 AS INTEGER) AS day, SUM(pnl) AS pnl, COUNT(*) AS n "
+        f"FROM trades WHERE {where} GROUP BY day ORDER BY day", (user_id, since))
+    last = await fetchall(
+        "SELECT pair, side, leverage, pnl, pnl_pct, close_reason, opened_at, closed_at "
+        f"FROM trades WHERE {where} ORDER BY closed_at DESC LIMIT ?", (user_id, since, recent))
+    followers = await fetchone("SELECT COUNT(*) AS n FROM copy_follows WHERE leader_id = ?", (user_id,))
+    n = int(st["trades"] or 0)
+    curve, run = [], 0
+    for d in days:
+        run += d["pnl"] or 0
+        curve.append({"day": d["day"] * 86400, "pnl": round(d["pnl"] or 0, 2), "cum": round(run, 2), "n": d["n"]})
+    return {
+        **u, "trades": n, "wins": int(st["wins"] or 0),
+        "winrate": round((st["wins"] or 0) / n * 100, 1) if n else 0,
+        "pnl": round(st["pnl"] or 0, 2), "best": round(st["best"] or 0, 2), "worst": round(st["worst"] or 0, 2),
+        "followers": int(followers["n"] if followers else 0), "curve": curve, "recent": last,
+    }
+
+
 # --------------------------------------------------------------- notifications
 async def add_notification(user_id: int, text: str, kind: str = "info") -> None:
     await execute("INSERT INTO notifications (user_id, kind, text, created_at) VALUES (?, ?, ?, ?)",

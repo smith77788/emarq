@@ -47,7 +47,7 @@
     en: {
       account: "Account", amount: "Trade amount", expiration: "Expiration", profit: "Profit", history: "History",
       historySub: "Open positions and closed trades", openTrades: "Open trades", closedTrades: "Trade history",
-      copy: "Copytrading", copySub: "Demo practice and public traders.", top20: "Top 20", myTraders: "My traders",
+      copy: "Copytrading", copyTab: "Traders", copySub: "Demo practice and public traders.", top20: "Top 20", myTraders: "My traders",
       howHelp: "How can we help?", supportSub: "Describe your question — an operator will reply here", trade: "Trade", support: "Support", modes: "Modes",
     },
   };
@@ -103,6 +103,11 @@
   const haptic = (s = "light") => tg && tg.HapticFeedback && tg.HapticFeedback.impactOccurred(s);
   const selHaptic = () => tg && tg.HapticFeedback && tg.HapticFeedback.selectionChanged();
   const SKELETON = '<div class="skeleton"></div>'.repeat(3);
+  const SKELETON_ROWS = '<div class="skeleton row"></div>'.repeat(5);
+  function errorBox(e, retry) {
+    const msg = /fetch|network/i.test(e && e.message || "") ? "Нет связи с сервером" : (e && e.message) || "Ошибка";
+    return `<div class="empty err-state"><p>${esc(msg)}</p><button class="btn ghost" data-retry="${retry}">Повторить</button></div>`;
+  }
   function fmtPrice(p) {
     if (p == null) return "—";
     p = Number(p);
@@ -152,6 +157,8 @@
     closeMenu(); closeSheet();
     $$(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + tab));
     $$("#tabbar button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
+    $$(".menu-list [data-go]").forEach((li) => li.classList.toggle("on",
+      li.dataset.go === tab || (tab === "history" && li.dataset.go === S.histTab)));
     window.scrollTo(0, 0);
     if (tab === "history") loadHistory(true);
     if (tab === "copy") loadCopy();
@@ -375,7 +382,7 @@
     const list = $("#historyList");
     const trades = S.open.filter((t) => (!$("#historyPair").value || t.pair === $("#historyPair").value) && (!$("#historySource").value || t.source === $("#historySource").value));
     if (!trades.length) {
-      list.innerHTML = `<div class="empty"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="3"/><path d="M4 10h16"/></svg>У вас нет открытых позиций<button class="btn accent" id="toChart">Открыть график</button></div>`;
+      list.innerHTML = `<div class="empty"><i class="mascot-mini point"></i>У вас нет открытых позиций<button class="btn accent" id="toChart">Открыть график</button></div>`;
       $("#toChart").onclick = () => showTab("trade");
       return;
     }
@@ -436,17 +443,59 @@
     const btn = r.is_me ? '<span class="muted">это вы</span>'
       : `<div class="copy-col"><button class="copy-btn ${r.following ? "on" : ""} ${locked ? "locked" : ""}" data-follow="${r.id}" data-on="${r.following ? 1 : 0}" data-demo="${r.demo_only ? 1 : 0}" aria-label="${r.following ? "Копирую" : "Копировать"}">${r.following ? CHECK_IC : COPY_IC}</button><small>${locked ? "только демо" : r.following ? "копирую" : "копировать"}</small></div>`;
     const av = r.avatar ? `style="background-image:url('/static/img/avatar-${String(r.avatar).padStart(2, "0")}.webp')"` : "";
-    return `<div class="leader">${rank}<div class="avatar ${r.avatar ? "img" : ""}" ${av}>${initials}</div>
-      <div class="ld-main" role="button" tabindex="0" data-leader="${r.id}"><div class="nm"><span>${esc(r.name)}</span>${badge}</div>
-      <div class="meta">Сделок ${r.trades} · Винрейт ${r.winrate}% · Макс. вин ${money(r.best)}${r.synthetic ? " · синтетическая история" : ""}</div></div>
-      <div class="ld-pnl"><b class="${r.pnl >= 0 ? "up" : "down"}">${money(r.pnl, true)}</b><small>${r.followers ? "копируют " + r.followers : "PnL"}</small></div>${btn}</div>`;
+    return `<div class="leader" data-id="${r.id}" role="button" tabindex="0">${rank}<div class="avatar ${r.avatar ? "img" : ""}" ${av}>${initials}</div>
+      <div class="ld-main"><div class="nm"><span>${esc(r.name)}</span>${badge}</div>
+      <div class="meta">${r.trades ? `Сделок ${r.trades} · Винрейт ${r.winrate}% · Макс. вин ${money(r.best)}${r.synthetic ? " · синтетическая история" : ""}` : "Нет закрытых сделок за период"}</div></div>
+      <div class="ld-pnl"><b class="${r.pnl > 0 ? "up" : r.pnl < 0 ? "down" : ""}">${r.trades ? money(r.pnl, true) : "—"}</b><small>${r.followers ? "копируют " + r.followers : "PnL"}</small></div>${btn}</div>`;
+  }
+  // Trader card: every number comes from the trader's closed trades (GET /api/copytrade/{id}).
+  function curveSvg(curve) {
+    if (!curve.length) return '<div class="tr-curve empty-curve">Нет закрытых сделок за период</div>';
+    const pts = [{ cum: 0 }, ...curve];
+    const vals = pts.map((p) => p.cum), lo = Math.min(...vals, 0), hi = Math.max(...vals, 0), span = hi - lo || 1;
+    const W = 320, H = 96, step = W / (pts.length - 1 || 1);
+    const xy = pts.map((p, i) => `${(i * step).toFixed(1)},${(H - 6 - ((p.cum - lo) / span) * (H - 12)).toFixed(1)}`);
+    const zero = (H - 6 - ((0 - lo) / span) * (H - 12)).toFixed(1);
+    const last = vals[vals.length - 1];
+    return `<svg class="tr-curve ${last >= 0 ? "up" : "down"}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="Накопленный PnL по дням">
+      <line x1="0" x2="${W}" y1="${zero}" y2="${zero}" class="zero"/>
+      <polyline points="${xy.join(" ")}"/></svg>`;
+  }
+  async function openTrader(id) {
+    const period = $("#copyPeriod").value === "24h" ? "30d" : $("#copyPeriod").value;
+    openSheet("Трейдер", "", '<div class="spinner"></div>');
+    let r;
+    try { r = await api(`/api/copytrade/${id}?period=${period}`); }
+    catch (e) { $("#sheetBody").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+    const pname = { "24h": "24 часа", "7d": "7 дней", "30d": "30 дней" }[r.period] || r.period;
+    const locked = r.demo_only && S.user && S.user.mode !== "demo";
+    const av = r.avatar ? `style="background-image:url('/static/img/avatar-${String(r.avatar).padStart(2, "0")}.webp')"` : "";
+    const badge = { AI: '<span class="lb ai">AI</span>', Diamond: '<span class="lb diamond">Diamond</span>', Demo: '<span class="lb demo">Демо</span>' }[r.badge] || '<span class="lb">Pro</span>';
+    const note = r.synthetic
+      ? '<p class="tr-note">Учебный демо-профиль. История синтетическая: сделки сгенерированы для обучения, в плюс и в минус, а не исполнены на рынке. Новые позиции открываются по текущей цене. Копировать можно только на демо-счёте.</p>'
+      : r.badge === "AI" ? '<p class="tr-note">Системная стратегия BLACKBOX на демо-счёте. Статистика по её закрытым сделкам.</p>' : "";
+    const stat = (k, v, cls = "") => `<div class="tr-stat"><small>${k}</small><b class="${cls}">${v}</b></div>`;
+    const rows = r.recent.map((t) => `<div class="tr-row"><span class="side ${t.side === "buy" ? "up" : "down"}">${t.side === "buy" ? "▲" : "▼"}</span>
+      <span class="tr-pair">${esc(t.pair)}<small>${new Date(t.closed_at * 1000).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · ×${t.leverage}</small></span>
+      <b class="${t.pnl >= 0 ? "up" : "down"}">${money(t.pnl, true)}</b></div>`).join("") || '<div class="empty">Сделок за период нет</div>';
+    const action = r.is_me ? "" : `<button class="btn ${r.following ? "ghost" : "accent"} block" id="trFollow" data-follow="${r.id}" data-on="${r.following ? 1 : 0}" data-demo="${r.demo_only ? 1 : 0}" ${locked ? "disabled" : ""}>${locked ? "Только на демо-счёте" : r.following ? "Остановить копирование" : "Копировать"}</button>`;
+    $("#sheetTitle").textContent = r.name;
+    $("#sheetSub").textContent = `За ${pname} · копируют ${r.followers}`;
+    $("#sheetBody").innerHTML = `<div class="tr-head"><div class="avatar ${r.avatar ? "img" : ""}" ${av}>${esc(r.name.slice(0, 2).toUpperCase())}</div>
+        <div><div class="nm">${badge}</div><div class="tr-pnl ${r.pnl >= 0 ? "up" : "down"}">${money(r.pnl, true)}</div><small class="muted">PnL за ${pname}</small></div></div>
+      ${curveSvg(r.curve)}
+      <div class="tr-stats">${stat("Сделок", r.trades)}${stat("Винрейт", r.winrate + "%")}${stat("В плюс / в минус", `${r.wins} / ${r.trades - r.wins}`)}
+        ${stat("Лучшая", money(r.best, true), "up")}${stat("Худшая", money(r.worst, true), r.worst < 0 ? "down" : "")}${stat("Копируют", r.followers)}</div>
+      ${note}<h4 class="tr-h">Последние сделки</h4><div class="tr-list">${rows}</div>${action}`;
+    const b = $("#trFollow");
+    if (b) b.onclick = async () => { await toggleFollow(b); closeSheet(); };
   }
   let copyTimer;
   async function loadCopy() {
     $$("#copyTabs button").forEach((b) => b.classList.toggle("on", b.dataset.c === S.copyTab));
     $("#publicToggle").checked = !!(S.user && S.user.public_profile);
     const list = $("#copyList");
-    list.innerHTML = SKELETON;
+    list.innerHTML = SKELETON_ROWS;
     try {
       if (S.copyTab === "top") {
         const d = await api(`/api/copytrade?period=${$("#copyPeriod").value}&search=${encodeURIComponent($("#copySearch").value)}`);
@@ -455,9 +504,9 @@
       } else {
         const d = await api("/api/copytrade/mine");
         $("#myCount").textContent = d.leaders.length;
-        list.innerHTML = d.leaders.map(leaderRow).join("") || '<div class="empty">Вы пока никого не копируете.<br>Откройте «Топ 20» и нажмите «Копировать».</div>';
+        list.innerHTML = d.leaders.map(leaderRow).join("") || '<div class="empty"><i class="mascot-mini wave"></i>Вы пока никого не копируете.<br>Откройте «Топ 20» и нажмите «Копировать».</div>';
       }
-    } catch (e) { list.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+    } catch (e) { list.innerHTML = errorBox(e, "copy"); }
   }
   async function toggleFollow(btn) {
     const id = btn.dataset.follow;
@@ -617,7 +666,7 @@
           <button class="btn ghost wide" data-delkey="${m}">Отключить ключ ${m.toUpperCase()}</button>` : "";
     };
     const html = `
-      <div class="mascot"><div class="mascot-face">${ic('compass')}</div><div class="bubble"><b class="t">ШТУРМАН</b>Это пополнение и подключение биржи. Деньги зачисляются <b>на твой личный счёт Bybit</b> — вывод и контроль только у тебя.</div></div>
+      <div class="mascot"><div class="mascot-face img" role="img" aria-label="Штурман"></div><div class="bubble"><b class="t">ШТУРМАН</b>Это пополнение и подключение биржи. Деньги зачисляются <b>на твой личный счёт Bybit</b> — вывод и контроль только у тебя.</div></div>
       <div class="label">Режим счёта</div>
       <div class="opt-grid">${modeOpt("demo", "Demo", "$10,000")}${modeOpt("testnet", "Bybit Testnet", u.api.testnet ? "подключён" : "нужен ключ")}${modeOpt("mainnet", "Bybit Real", u.api.mainnet ? "подключён" : "нужен ключ")}</div>
       ${u.mode === "demo" ? `<button class="btn ghost wide" id="resetDemo">↺ Сбросить демо-баланс до $10,000</button>` : ""}
@@ -633,7 +682,7 @@
       <div id="depositBox"><p class="muted" style="font-size:13px">Подключите ключ Mainnet (или Testnet), затем нажмите «Получить адрес».</p></div>
       <button class="btn ghost wide" id="getAddr">${ic('bank')} Получить адрес депозита</button>
       <div id="fundingBox"></div>
-      <button class="btn accent wide" id="syncDeposit">${ic('deposit')} Зачислить депозит (Funding → торговый счёт)</button>
+      <button class="btn ghost wide" id="syncDeposit">${ic('deposit')} Зачислить депозит (Funding → торговый счёт)</button>
       <button class="btn ghost wide" id="refreshBal">${ic('refresh')} Обновить баланс с биржи</button>
       <p class="muted" style="font-size:12px;margin-top:8px">Пополнение по сети приходит в кошелёк <b>Funding</b> на Bybit. Кнопка выше переводит его в <b>Unified Trading</b>, откуда бот торгует.</p>`;
     openSheet("Кошелёк и API", "Demo · Bybit Testnet · Bybit Mainnet", html, (b) => {
@@ -919,7 +968,7 @@
   }
   function withdrawSheet() {
     openSheet("Вывод средств", "Выполняется на бирже Bybit", `
-      <div class="mascot"><div class="mascot-face">${ic('compass')}</div><div class="bubble"><b class="t">ШТУРМАН</b>Вывод выполняется <b>только на Bybit</b>. У платформы нет права Withdraw и нет доступа к вашим средствам.</div></div>
+      <div class="mascot"><div class="mascot-face img" role="img" aria-label="Штурман"></div><div class="bubble"><b class="t">ШТУРМАН</b>Вывод выполняется <b>только на Bybit</b>. У платформы нет права Withdraw и нет доступа к вашим средствам.</div></div>
       <div class="kv"><span>Шаг 1</span><b>Откройте Bybit → Активы</b></div>
       <div class="kv"><span>Шаг 2</span><b>Вывести → USDT → сеть</b></div>
       <div class="kv"><span>Шаг 3</span><b>Подтвердите 2FA на Bybit</b></div>
@@ -1017,6 +1066,10 @@
     const img = new Image();
     img.onload = () => $("#supportArt").classList.toggle("no-img", false);
     img.src = "/static/img/support-hero.webp";
+    // bull/bear chart backdrop (spec 12.5) is optional: shown only once the file exists
+    const bg = new Image();
+    bg.onload = () => { $("#chartBg").style.backgroundImage = `url("${bg.src}")`; $("#chartBg").classList.add("on"); };
+    bg.src = "/static/img/chart-backdrop.webp";
   }
 
   // ------------------------------------------------------------------ events
@@ -1083,14 +1136,6 @@
         closeSheet(); await pollOpen(); toast("Защита обновлена", "good");
       } catch (err) { toast(err.message, "err"); e.target.disabled = false; } };
     });
-  }
-  async function traderSheet(id) {
-    openSheet("История трейдера", "Загружаю результаты…", SKELETON);
-    try {
-      const d = await api(`/api/copytrade/${id}`);
-      openSheet(d.name, d.synthetic ? "Синтетическая учебная история · только DEMO" : d.demo_only ? "Демо-стратегия" : "Публичный трейдер",
-        `<div class="stats-strip"><div><small>Сделок</small><b>${d.stats.trades}</b></div><div><small>Винрейт</small><b>${d.stats.winrate}%</b></div><div><small>Net PnL</small><b>${money(d.stats.pnl, true)}</b></div></div>` + d.trades.map((t) => tradeCard(t, false)).join(""));
-    } catch (e) { $("#sheetBody").textContent = e.message; }
   }
   async function exportHistory() {
     const btn = $("#exportHistory"); btn.disabled = true;
@@ -1171,7 +1216,13 @@
     };
     $("#moreHistory").onclick = () => loadHistory(false);
     $("#copyTabs").onclick = (e) => { const b = e.target.closest("[data-c]"); if (b) { S.copyTab = b.dataset.c; loadCopy(); } };
-    $("#copyList").onclick = (e) => { const b = e.target.closest("[data-follow]"); if (b) return toggleFollow(b); const leader = e.target.closest("[data-leader]"); if (leader) traderSheet(leader.dataset.leader); };
+    $("#copyList").onclick = (e) => {
+      const b = e.target.closest("[data-follow]");
+      if (b) return toggleFollow(b);
+      const row = e.target.closest(".leader[data-id]");
+      if (row) openTrader(row.dataset.id);
+    };
+    $("#copyList").onkeydown = (e) => { const row = e.target.closest(".leader[data-id]"); if (row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openTrader(row.dataset.id); } };
     $("#copyPeriod").onchange = loadCopy;
     $("#copySearch").oninput = () => { clearTimeout(copyTimer); copyTimer = setTimeout(loadCopy, 350); };
     $("#publicToggle").onchange = (e) => saveSettings({ public_profile: e.target.checked }).then(() => { toast(e.target.checked ? "Вы в рейтинге копитрейдинга" : "Профиль скрыт", "good"); loadCopy(); });
@@ -1211,6 +1262,8 @@
       if (b.dataset.product === "neutral") fundingSheet();
       if (b.dataset.product === "spot") toast("Spot & Margin: сделки исполняются как USDT-перпетуалы с плечом 1–7x вашего уровня");
     };
+    $("#feedBadge").onclick = () => toast("SIM: Bybit сейчас недоступен, котировки синтетические. Реальные сделки в это время не открываются.", "err");
+    document.body.addEventListener("click", (e) => { const b = e.target.closest("[data-retry]"); if (b && b.dataset.retry === "copy") loadCopy(); });
     $(".menu-list").onclick = (e) => {
       const li = e.target.closest("[data-go]");
       if (!li) return;

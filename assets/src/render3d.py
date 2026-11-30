@@ -372,6 +372,281 @@ def scene_avatar(k):
     camera((0, -8.0, 0.8), (0, 0, 0), lens=50)
 
 
+
+# ------------------------------------------------------------- onboarding (DESIGN-SPEC 12.8, our 11 topics)
+# Hero sits right (x 0.42..0.98 of the frame); the left 40% is faded to #0B0E13 afterwards for the HTML text.
+def _onb_lights(target, key=420, rim=700):
+    area_light("key", (target[0] + 6, -5, 5), target, MINT, key, 3)
+    area_light("rim", (target[0] - 2, 6, 7), target, (0.55, 0.7, 1.0), rim, 5)
+    area_light("fill", (target[0] - 3, -7, target[2] + 2), target, (0.9, 0.95, 1.0), 120, 4)
+
+
+def _onb_cam(target=(2.8, 0, 1.6), dist=9.0, lens=42):
+    camera((target[0] - 4.6, target[1] - dist, target[2] + 0.9), target, lens=lens, shift_x=-0.2)
+
+
+def _candles(x0, y, n, step, base, scale, seed=3, glass=True):
+    import random
+    rnd = random.Random(seed)
+    up = mat_principled("cup", MINT, rough=0.12, transmission=0.6 if glass else 0, emission=MINT, estr=1.4, coat=1.0)
+    dn = mat_principled("cdn", srgb("#e57976"), rough=0.15, emission=srgb("#e57976"), estr=0.7, coat=1.0)
+    price = base
+    for i in range(n):
+        o = rnd.gauss(0.08, 0.3) * scale
+        h = abs(o) + 0.08 * scale
+        m = up if o > 0 else dn
+        lo = price if o > 0 else price - h
+        rounded_box("cnd", (step * 0.62, 0.16, h), (x0 + i * step, y, lo + h / 2), bevel=0.02, segs=2, mat=m)
+        rounded_box("wick", (0.03, 0.03, h + rnd.uniform(0.1, 0.4) * scale), (x0 + i * step, y, lo + h / 2),
+                    bevel=0.01, segs=1, mat=m)
+        price += o
+
+
+def _phone(loc, rot_z=0.0, screen="#1f2535", seed=4, tilt=0.0):
+    body = mat_principled("phone", srgb("#14191f"), rough=0.35, metal=0.4, coat=1.0)
+    scr = mat_principled("screen", srgb(screen), rough=0.45)
+    x, y, z = loc
+    ph = rounded_box("ph", (1.5, 0.14, 3.1), loc, bevel=0.22, segs=10, mat=body)
+    sc_ = rounded_box("scr", (1.32, 0.02, 2.86), (x, y - 0.075, z), bevel=0.14, segs=8, mat=scr)
+    import random
+    rnd = random.Random(seed)
+    up = emit_mat("pu", MINT, 3.0)
+    dn = emit_mat("pd", srgb("#e57976"), 2.0)
+    price = z - 0.4
+    kids = []
+    for i in range(9):
+        o = rnd.gauss(0.05, 0.16)
+        h = abs(o) + 0.05
+        lo = price if o > 0 else price - h
+        kids.append(rounded_box("pc", (0.07, 0.01, h), (x - 0.5 + i * 0.125, y - 0.09, lo + h / 2), bevel=0.005,
+                                segs=1, mat=up if o > 0 else dn))
+        price += o
+    for o in [ph, sc_] + kids:
+        o.select_set(True)
+    for o in [sc_] + kids:
+        o.parent = ph
+        o.matrix_parent_inverse = ph.matrix_world.inverted()
+    ph.rotation_euler = (tilt, 0, rot_z)
+    return ph
+
+
+def _shield(loc, size=2.4):
+    import bmesh
+    pts = []
+    for k in range(0, 21):  # rounded top + pointed bottom outline
+        t = k / 20
+        a = math.pi * (1 - t)
+        pts.append((0.5 * math.cos(a) * 0.95, 0.42 + 0.1 * math.sin(a)))
+    pts += [(0.47, 0.1), (0.33, -0.25), (0.0, -0.55), (-0.33, -0.25), (-0.47, 0.1)]
+    me = bpy.data.meshes.new("shield")
+    bm = bmesh.new()
+    vs = [bm.verts.new((px * size, 0, pz * size)) for px, pz in pts]
+    f = bm.faces.new(vs)
+    r = bmesh.ops.extrude_face_region(bm, geom=[f])
+    for v in [e for e in r["geom"] if isinstance(e, bmesh.types.BMVert)]:
+        v.co.y += 0.35
+    bm.to_mesh(me)
+    bm.free()
+    o = bpy.data.objects.new("shield", me)
+    bpy.context.collection.objects.link(o)
+    o.location = loc
+    bv = o.modifiers.new("bv", "BEVEL")
+    bv.width = 0.08
+    bv.segments = 6
+    return o
+
+
+def scene_onb(k):
+    floor()
+    haze(0.008)
+    T = (2.8, 0, 1.6)
+    chrome = mat_principled("chrome", (0.9, 0.92, 0.95), rough=0.1, metal=1.0)
+    mglass = mat_principled("mglass", srgb("#bff7d9"), rough=0.04, transmission=1.0, ior=1.5, coat=1.0)
+    if k == 1:   # welcome: the recorder mark on a ringed platform
+        plat = mat_principled("plat", srgb("#141a26"), rough=0.2, metal=0.6, coat=1.0)
+        cylinder("plat", 1.7, 0.16, (T[0], 0, 0.08), plat)
+        for i, R in enumerate((0.9, 1.35, 1.9, 2.5)):
+            torus(f"r{i}", R, 0.02, (T[0], 0, 0.18 if R < 1.7 else 0.02), emit_mat(f"rg{i}", MINT, 2.4 if i < 2 else 0.6))
+        logo_mark((T[0], 0, 1.45), 1.2, rot_z=math.radians(-28), glow=2.0)
+        T = (2.8, 0, 1.2)
+        _onb_lights(T)
+        _onb_cam(T, dist=10.5)
+        return
+    elif k == 2:  # demo account: stacks of coins on reflective floor
+        m = mat_principled("coin", srgb("#e2b64a"), rough=0.22, metal=1.0)
+        for j, (dx, dy, n) in enumerate([(-0.9, 0.4, 9), (0.0, 0.0, 15), (0.95, 0.5, 22), (1.9, 1.0, 12)]):
+            for i in range(n):
+                cylinder("coin", 0.42, 0.075, (T[0] + dx + (i % 3 - 1) * 0.01, dy, 0.04 + i * 0.08), m, verts=64)
+        coins((T[0], -0.6), 10, 1.4, True, seed=7)
+        T = (3.0, 0.3, 1.0)
+    elif k == 3:  # Telegram: phone with the terminal
+        _phone((T[0] - 0.2, 0, 1.75), rot_z=math.radians(-22), screen="#0f141c", tilt=math.radians(-6))
+        plane = mat_principled("plane", srgb("#a3f0c4"), rough=0.1, transmission=0.8, emission=MINT, estr=0.6, coat=1.0)
+        bpy.ops.mesh.primitive_cone_add(vertices=3, radius1=0.6, depth=0.06, location=(T[0] + 1.3, -0.4, 2.7),
+                                        rotation=(math.pi / 2, 0.3, 0.9))
+        bpy.context.active_object.data.materials.append(plane)
+        _onb_lights(T)
+        _onb_cam(T, dist=11.5)
+        return
+    elif k == 4:  # five levels: reuse the glass columns, level 3 lit
+        scene_level(3)
+        camera((-4.6, -11.5, 2.4), (2.0, 1.0, 2.3), lens=38, shift_x=-0.06)
+        return
+    elif k == 5:  # protection: shield with a mint check
+        sh = _shield((T[0], 0, 1.8), 2.4)
+        sh.data.materials.append(chrome)
+        inner = _shield((T[0], -0.06, 1.85), 1.85)
+        inner.data.materials.append(mat_principled("obs", srgb("#0e1418"), rough=0.3, metal=0.2, coat=1.0))
+        bpy.ops.curve.primitive_bezier_curve_add(location=(0, 0, 0))
+        cv = bpy.context.active_object
+        sp = cv.data.splines[0]
+        sp.bezier_points.add(1)
+        pts = [(T[0] - 0.45, -0.12, 1.85), (T[0] - 0.1, -0.12, 1.5), (T[0] + 0.55, -0.12, 2.35)]
+        for bp, co in zip(sp.bezier_points, pts):
+            bp.co = co
+            bp.handle_left_type = bp.handle_right_type = "VECTOR"
+        cv.data.bevel_depth = 0.09
+        cv.data.materials.append(emit_mat("chk", MINT, 5))
+    elif k == 6:  # copytrading: leader in a ring, followers linked by mint lines
+        ring = emit_mat("ring", MINT, 3)
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.55, location=(T[0], 0, 1.8), segments=64, ring_count=32)
+        bpy.ops.object.shade_smooth()
+        bpy.context.active_object.data.materials.append(chrome)
+        torus("lr", 0.8, 0.035, (T[0], 0, 1.8), ring, rot=(math.pi / 2, 0, 0))
+        cols = ["#a3f0c4", "#7c8cf0", "#e1cc71", "#9ea5b7", "#99a9ca", "#e57976"]
+        for i in range(6):
+            a = math.tau * i / 6 + 0.3
+            px, pz = T[0] + 2.0 * math.cos(a), 1.8 + 1.35 * math.sin(a)
+            bpy.ops.mesh.primitive_uv_sphere_add(radius=0.3, location=(px, 0.2, pz), segments=48, ring_count=24)
+            bpy.ops.object.shade_smooth()
+            bpy.context.active_object.data.materials.append(
+                mat_principled(f"f{i}", srgb(cols[i]), rough=0.25, metal=0.6, coat=1.0))
+            mid = ((px + T[0]) / 2, 0.1, (pz + 1.8) / 2)
+            ln = math.hypot(px - T[0], pz - 1.8) - 0.9
+            cylinder("ln", 0.012, ln, mid, emit_mat(f"l{i}", MINT, 2.0), verts=12,
+                     rot=(0, math.atan2(px - T[0], pz - 1.8), 0))
+    elif k == 7:  # your money stays with you: a vault door
+        cx, cz = T[0], 1.9
+        cylinder("door", 1.6, 0.3, (cx, 0.2, cz), chrome, rot=(math.pi / 2, 0, 0))
+        cylinder("inner", 1.25, 0.32, (cx, 0.15, cz), mat_principled("obs", srgb("#11161b"), rough=0.25, metal=0.6, coat=1.0),
+                 rot=(math.pi / 2, 0, 0))
+        torus("dial", 0.7, 0.04, (cx, -0.05, cz), emit_mat("dial", MINT, 3), rot=(math.pi / 2, 0, 0))
+        cylinder("hub", 0.22, 0.4, (cx, -0.1, cz), chrome, rot=(math.pi / 2, 0, 0))
+        for a in (0, math.tau / 3, 2 * math.tau / 3):
+            cylinder("spoke", 0.06, 1.3, (cx + 0.55 * math.sin(a), -0.2, cz + 0.55 * math.cos(a)), chrome,
+                     rot=(math.pi / 2, a, 0))
+        for i in range(12):
+            a = math.tau * i / 12
+            cylinder("bolt", 0.08, 0.2, (cx + 1.42 * math.cos(a), 0.0, cz + 1.42 * math.sin(a)), chrome, verts=24,
+                     rot=(math.pi / 2, 0, 0))
+        T = (2.8, 0, 1.9)
+    elif k == 8:  # three themes: phones fanned
+        for i, (scr, dx, rz) in enumerate([("#242a3a", -1.5, 0.35), ("#000000", 0.0, 0.0), ("#e8ecf2", 1.5, -0.35)]):
+            _phone((T[0] + dx, 0.4 * abs(dx), 1.75), rot_z=rz, screen=scr, seed=10 + i)
+        T = (2.8, 0.4, 1.75)
+        _onb_lights(T)
+        _onb_cam(T, dist=12.5)
+        return
+    elif k == 9:  # indicators: glass candles above two glass panels
+        _candles(T[0] - 1.8, 0, 14, 0.27, 1.9, 1.0, seed=9)
+        pane = mat_principled("pane", srgb("#c8d6e8"), rough=0.06, transmission=1.0, ior=1.45, coat=1.0)
+        rounded_box("rsi", (4.2, 0.08, 0.6), (T[0], 0.05, 1.05), bevel=0.06, segs=4, mat=pane)
+        rounded_box("macd", (4.2, 0.08, 0.6), (T[0], 0.05, 0.35), bevel=0.06, segs=4, mat=pane)
+        bpy.ops.curve.primitive_bezier_curve_add(location=(0, 0, 0))
+        cv = bpy.context.active_object
+        sp = cv.data.splines[0]
+        sp.bezier_points.add(6)
+        for i, bp in enumerate(sp.bezier_points):
+            bp.co = (T[0] - 1.8 + i * 0.6, -0.02, 1.05 + 0.18 * math.sin(i * 1.3))
+            bp.handle_left_type = bp.handle_right_type = "AUTO"
+        cv.data.bevel_depth = 0.02
+        cv.data.materials.append(emit_mat("rsiL", MINT, 3))
+        for i in range(16):
+            h = 0.22 * math.sin(i * 0.55 + 0.4)
+            m = emit_mat("mu", MINT, 1.5) if h > 0 else emit_mat("md", srgb("#e57976"), 1.2)
+            rounded_box("mb", (0.12, 0.04, abs(h) + 0.02), (T[0] - 1.9 + i * 0.25, -0.02, 0.35 + h / 2), bevel=0.01,
+                        segs=1, mat=m)
+        T = (2.8, 0, 1.4)
+    elif k == 10:  # transparency: magnifier over the candles, check inside the lens
+        _candles(T[0] - 2.0, 0.6, 16, 0.27, 1.1, 0.55, seed=12)
+        lx, lz = T[0] + 0.3, 1.9
+        torus("lens", 0.95, 0.09, (lx, -0.4, lz), chrome, rot=(math.pi / 2, 0, 0))
+        cylinder("glass", 0.92, 0.05, (lx, -0.4, lz), mglass, rot=(math.pi / 2, 0, 0))
+        cylinder("handle", 0.1, 1.6, (lx + 1.2, -0.4, lz - 1.2), mat_principled("hd", srgb("#14191f"), rough=0.4, coat=1.0),
+                 rot=(0, math.radians(135), 0))
+        bpy.ops.curve.primitive_bezier_curve_add(location=(0, 0, 0))
+        cv = bpy.context.active_object
+        sp = cv.data.splines[0]
+        sp.bezier_points.add(1)
+        for bp, co in zip(sp.bezier_points, [(lx - 0.35, -0.5, lz), (lx - 0.08, -0.5, lz - 0.28), (lx + 0.42, -0.5, lz + 0.35)]):
+            bp.co = co
+            bp.handle_left_type = bp.handle_right_type = "VECTOR"
+        cv.data.bevel_depth = 0.06
+        cv.data.materials.append(emit_mat("chk", MINT, 5))
+    elif k == 11:  # final: the mark on the support platform
+        scene_support()
+        world.node_tree.nodes["Background"].inputs[0].default_value = (*srgb("#0b0e13"), 1)
+        camera((-3.2, -11.0, 3.0), (0, 0, 1.8), lens=40, shift_x=-0.2)
+        return
+    _onb_lights(T)
+    _onb_cam(T)
+
+
+
+# ------------------------------------------------------------------ mascot (DESIGN-SPEC 12.7)
+def scene_mascot(pose):
+    """Little flight-recorder robot. Transparent film; a shadow catcher gives the contact shadow."""
+    sc.render.film_transparent = True
+    bpy.ops.mesh.primitive_plane_add(size=20, location=(0, 0, 0))
+    catcher = bpy.context.active_object
+    catcher.is_shadow_catcher = True
+    body = mat_principled("body", srgb("#14191f"), rough=0.4, coat=0.6)
+    visor = mat_principled("visor", srgb("#06080b"), rough=0.08, coat=1.0)
+    chrome = mat_principled("chrome", (0.9, 0.92, 0.95), rough=0.12, metal=1.0)
+    mint = emit_mat("mint", MINT, 4)
+    H = 1.25  # body centre height
+    rounded_box("torso", (1.2, 0.7, 0.95), (0, 0, H), bevel=0.18, segs=10, mat=body)
+    rounded_box("visor", (1.0, 0.05, 0.56), (0, -0.35, H + 0.06), bevel=0.1, segs=8, mat=visor)
+    for k in (-1, 1):
+        rounded_box("band", (1.22, 0.72, 0.04), (0, 0, H - 0.3 + (k + 1) * 0.0), bevel=0.02, segs=2, mat=mint) if k == -1 else None
+    for dx in (-0.18, 0.18):  # eyes; squinting "smile" eyes when cheering
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.075, location=(dx, -0.38, H + 0.08), segments=32, ring_count=16)
+        e = bpy.context.active_object
+        e.scale = (1.1, 0.3, 0.45) if pose == "cheer" else (0.8, 0.3, 1.25)
+        bpy.ops.object.shade_smooth()
+        e.data.materials.append(mint)
+    # legs
+    for dx in (-0.24, 0.24):
+        cylinder("leg", 0.1, 0.75, (dx, 0, 0.5), chrome, verts=32)
+        rounded_box("foot", (0.26, 0.36, 0.12), (dx, -0.05, 0.08), bevel=0.05, segs=4, mat=body)
+    # arms: (shoulder x, angle from down, rotating in the xz plane)
+    arms = {"wave": (math.radians(25), math.radians(150)), "point": (math.radians(25), math.radians(95)),
+            "cheer": (math.radians(160), math.radians(160))}[pose]
+    for side, ang in ((-1, arms[0]), (1, arms[1])):
+        sx, sz = side * 0.66, H + 0.18
+        L = 0.6
+        cx, cz = sx + side * math.sin(ang) * L / 2, sz - math.cos(ang) * L / 2
+        cylinder("arm", 0.07, L, (cx, 0, cz), chrome, verts=32, rot=(0, -side * ang, 0))
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.11, location=(sx + side * math.sin(ang) * L, 0, sz - math.cos(ang) * L),
+                                             segments=32, ring_count=16)
+        bpy.ops.object.shade_smooth()
+        bpy.context.active_object.data.materials.append(chrome)
+    # antenna
+    cylinder("ant", 0.025, 0.3, (0.2, 0, H + 0.62), chrome, verts=16)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.06, location=(0.2, 0, H + 0.8), segments=24, ring_count=12)
+    bpy.context.active_object.data.materials.append(mint)
+    bpy.ops.object.empty_add(location=(0, 0, 0))
+    root = bpy.context.active_object
+    for o in list(sc.objects):
+        if o.type in ("MESH", "CURVE") and o is not catcher:
+            o.parent = root
+    root.rotation_euler[2] = math.radians(20)  # whole robot turned 20° to the right, as one piece
+    area_light("key", (2.5, -3, 3.5), (0, 0, 1.2), MINT, 220, 2)
+    area_light("fill", (-3, -3, 2.5), (0, 0, 1.2), (0.95, 0.97, 1.0), 260, 3)
+    area_light("rim", (-1, 3, 3), (0, 0, 1.2), (0.55, 0.7, 1.0), 300, 2)
+    camera((0, -5.2, 1.4), (0, 0, 1.0), lens=50)
+
+
 if scene_name.startswith("level"):
     scene_level(int(scene_name[5:]))
 elif scene_name == "profit":
@@ -384,6 +659,10 @@ elif scene_name == "support":
     scene_support()
 elif scene_name == "splash":
     scene_splash()
+elif scene_name.startswith("mascot_"):
+    scene_mascot(scene_name[7:])
+elif scene_name.startswith("onb"):
+    scene_onb(int(scene_name[3:]))
 elif scene_name.startswith("avatar"):
     scene_avatar(int(scene_name[6:]))
 else:

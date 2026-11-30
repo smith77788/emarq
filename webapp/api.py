@@ -50,7 +50,7 @@ spawn = tasks.spawn
 
 
 CSP = ("default-src 'self'; script-src 'self' https://telegram.org; "
-       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; "
+       "style-src 'self' 'unsafe-inline'; font-src 'self'; "
        "img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; "
        "form-action 'none'; frame-ancestors 'self' https://web.telegram.org https://*.telegram.org")
 
@@ -835,6 +835,19 @@ async def copytrade_mine(user: dict = Depends(current_user)):
     return {"leaders": rows}
 
 
+@app.get("/api/copytrade/{leader_id}")
+async def trader_card(leader_id: int, period: str = Query("30d"), user: dict = Depends(current_user)):
+    since = int(time.time()) - PERIODS.get(period, 30 * 86400)  # whole seconds
+    r = await db.trader_profile(leader_id, since)
+    if not r:
+        raise HTTPException(404, "Трейдер не найден")
+    r["badge"] = _badge(r)
+    r["following"] = leader_id in set(await db.following(user["id"]))
+    r["is_me"] = leader_id == user["id"]
+    r["period"] = period if period in PERIODS else "30d"
+    return r
+
+
 @app.post("/api/copytrade/{leader_id}/follow")
 async def follow(leader_id: int, user: dict = Depends(limit("trade"))):
     leader = await db.get_user(leader_id)
@@ -868,17 +881,6 @@ async def follow(leader_id: int, user: dict = Depends(limit("trade"))):
     return {"ok": True, "trade": copied, "warning": warning,
             "message": "Копирование включено" if copied else "Подписка сохранена; ожидаем следующий вход трейдера"}
 
-
-
-@app.get("/api/copytrade/{leader_id}")
-async def trader_details(leader_id: int, user: dict = Depends(current_user)):
-    leader = await db.get_user(leader_id)
-    if not leader or not leader["public_profile"]:
-        raise HTTPException(404, "Трейдер не найден")
-    return {"name": leader.get("nickname") or leader.get("first_name"), "demo_only": bool(leader["is_system"]),
-            "synthetic": int(leader["is_system"] or 0) == 2,
-            "stats": await db.user_stats(leader_id),
-            "trades": [trade_dict(t) for t in await db.trade_history(leader_id, limit=50)]}
 
 
 @app.delete("/api/copytrade/{leader_id}/follow")
