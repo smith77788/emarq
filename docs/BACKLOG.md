@@ -12,7 +12,7 @@ Statuses were derived on 2026-11-29 from test names in `tests/`; anything not ba
 | P0-2 | Double-click races bypass risk limits | test-covered (partial) | `test_same_pair_same_side_refused`, `_user_locks` |
 | P0-3 | Order idempotency, orphan positions | test-covered | `tests/test_idempotency.py` |
 | P0-4 | Withdraw-permission check fails closed | test-covered | `test_validate_keys_rejects_when_permissions_unreadable` |
-| P0-5 | Expiration vs ATR stop drains fees | open | — |
+| P0-5 | Expiration vs ATR stop drains fees | test-covered (guardrail) | `test_real_expiration_never_below_signal_horizon`; real expiry clamped to `REAL_MIN_EXPIRATION_S` (default 4h). Final threshold / dropping forced expiry pending backtest (P0-12) + owner |
 | P0-6 | Encryption key must not live next to DB | test-covered | `test_production_refuses_missing_encryption_key` |
 | P0-7 | DB must be on a volume | test-covered | `test_production_refuses_database_off_volume` |
 | P0-8 | Backups | test-covered | `test_backup_is_consistent_and_rotated` |

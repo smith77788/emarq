@@ -338,6 +338,18 @@ async def guard(user: dict, mode: str, plan: Plan, balance: float) -> None:
 _trade_events: dict[int, asyncio.Event] = {}
 
 
+def expiration_seconds(mode: str, expiration: str) -> int:
+    """Seconds until a position is force-closed at market if neither TP nor SL is hit.
+
+    P0-5: on real accounts never shorter than REAL_MIN_EXPIRATION_S. A sub-horizon expiry closes
+    trades near break-even and drains taker fees with no edge; DEMO keeps the chosen value (it pays
+    no fees/slippage)."""
+    base = config.EXPIRATIONS.get(expiration, 900)
+    if mode != config.MODE_DEMO:
+        return max(base, config.REAL_MIN_EXPIRATION_S)
+    return base
+
+
 async def open_trade(user_id: int, *, pair: str, side: str, level_id: int, expiration: str,
                      source: str, mode: str | None = None, stake: float | None = None,
                      session_id: int | None = None, cycle: int | None = None,
@@ -358,7 +370,7 @@ async def open_trade(user_id: int, *, pair: str, side: str, level_id: int, expir
             raise TradeError(f"Максимум {config.MAX_OPEN_POSITIONS} открытых позиций")
         if mode != config.MODE_DEMO and any(t["pair"] == pair and t["mode"] == mode for t in opened):
             raise TradeError(f"По {pair} уже есть открытая позиция")
-        exp_s = config.EXPIRATIONS.get(expiration, 900)
+        exp_s = expiration_seconds(mode, expiration)
         if atr is None:
             atr = signal.atr if signal else None
         if atr is None:
@@ -882,7 +894,7 @@ async def _scan_with_progress(ui: SessionUI) -> Signal:
 async def _run_session(rs: RunningSession, user: dict, level: config.Level, start_balance: float,
                        ui: SessionUI) -> None:
     user_id, mode = user["id"], user["mode"]
-    exp_s = config.EXPIRATIONS.get(user["expiration"], 60)
+    exp_s = expiration_seconds(mode, user["expiration"])
     total_pnl, wins, losses = 0.0, 0, 0
     status, note = "finished", None
     first_signal: Signal | None = None
