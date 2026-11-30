@@ -23,7 +23,7 @@ def build(preview: bool) -> None:
     C.reset(W // s, H // s, samples=48 if preview else 256, transparent=True)
     rng = C.scatter_rng(SEED)
 
-    fl = C.floor()
+    fl = C.soft_floor(12.0, "#07090C", 0.18)
     trophy = P.trophy()
     hero_h = 1.585
     C.frame_camera(hero_h, 0.62, 0.80, 0.72, focus=(0, -0.3, 0.8), fstop=2.0)

@@ -25,7 +25,7 @@ def build(preview: bool) -> None:
     C.reset(W // s, H // s, samples=48 if preview else 256, transparent=True)
     rng = C.scatter_rng(SEED)
 
-    fl = C.floor()
+    fl = C.soft_floor(12.0, "#07090C", 0.18)
     diameter = 2 * R * 1.02
     frame_w = diameter / 0.25
     frame_h = frame_w / 2

@@ -20,7 +20,7 @@ def make(level: int):
         s = 2 if preview else 1
         C.reset(W // s, H // s, samples=48 if preview else 256, transparent=True)
         rng = C.scatter_rng(100 + level)
-        fl = C.floor()
+        fl = C.soft_floor(12.0, "#07090C", 0.18)
         root, xs, top = P.level_columns(level)
         span = xs[-1]
         root.location = (-span / 2, 0, 0)
