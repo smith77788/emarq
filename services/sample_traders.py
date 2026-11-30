@@ -1,10 +1,9 @@
-"""Demo traders for the copytrading leaderboard while the platform has no real public traders.
+"""Clearly labelled synthetic/demo traders for the copytrading training board.
 
 Honesty rules (owner decision 29.11, "Профили с бейджем"):
 - every profile is flagged ``is_system = 2`` and shown with a «Демо» badge in the Mini App;
-- their history is not invented: each trade is simulated on real historical quotes (Bybit candles,
-  or the offline feed when Bybit is unreachable) with a fixed, simple rule per trader style,
-  so wins and losses are whatever the market gave;
+- historical training trades are explicitly SYNTHETIC and include wins and losses;
+- new demo positions execute against the current price feed;
 - following a demo trader is allowed only on the DEMO account (enforced in the API and when
   mirroring trades).
 """
@@ -18,6 +17,8 @@ import random
 import time
 
 import config
+from services import money
+from services.market_data import BASE_PRICES
 from database import db
 from services.market_data import market
 
@@ -97,42 +98,6 @@ def _side(style: str, closes: list[float], rnd: random.Random) -> str:
     return trend if rnd.random() < 0.6 else ("sell" if trend == "buy" else "buy")
 
 
-def simulate(rows: list[list[float]], i: int, side: str, hold: int) -> tuple[float, float, float, float, str, float]:
-    """Walks candles after index ``i``. Returns (entry, exit, tp, sl, reason, exit_ts)."""
-    entry = rows[i][4]
-    rng = [abs(r[2] - r[3]) / r[4] for r in rows[max(0, i - 14):i + 1]]
-    sl_pct = max(0.002, 1.5 * sum(rng) / len(rng))
-    tp_pct = 2 * sl_pct
-    sgn = 1 if side == "buy" else -1
-    tp, sl = entry * (1 + sgn * tp_pct), entry * (1 - sgn * sl_pct)
-    for k in range(i + 1, min(len(rows), i + 1 + hold)):
-        _, _o, hi, lo, _c, *_ = rows[k]
-        hit_sl = lo <= sl if side == "buy" else hi >= sl
-        hit_tp = hi >= tp if side == "buy" else lo <= tp
-        if hit_sl:  # conservative: a bar touching both counts as a stop
-            return entry, sl, tp, sl, "sl", rows[k][0] / 1000 + TF_S
-        if hit_tp:
-            return entry, tp, tp, sl, "tp", rows[k][0] / 1000 + TF_S
-    k = min(len(rows) - 1, i + hold)
-    return entry, rows[k][4], tp, sl, "expiry", rows[k][0] / 1000 + TF_S
-
-
-async def _history(pair: str, days: int) -> list[list[float]]:
-    need = days * 86400 // TF_S
-    rows: list[list[float]] = []
-    end = time.time()
-    while len(rows) < need:
-        page = await market.ohlcv(pair, TF, 1000, end_ts=end)
-        if not page:
-            break
-        older = [r for r in page if not rows or r[0] < rows[0][0]]
-        if not older:
-            break
-        rows = older + rows
-        end = older[0][0] / 1000 - 1
-    return rows[-need:]
-
-
 async def seed_profiles() -> None:
     now = time.time()
     for i, (nick, _style, _stake, _lev, _tpd) in enumerate(PROFILES):
@@ -145,54 +110,63 @@ async def seed_profiles() -> None:
 
 
 async def backfill(days: int = HISTORY_DAYS) -> int:
-    """Simulated history on real quotes for demo traders that have none yet. Returns trades written."""
-    pending = []
-    for i, prof in enumerate(PROFILES):
-        uid = profile_id(i)
-        row = await db.fetchone("SELECT COUNT(*) AS n FROM trades WHERE user_id = ?", (uid,))
-        if not row or not row["n"]:
-            pending.append((i, prof))
-    if not pending:
-        return 0
-    cache: dict[str, list[list[float]]] = {}
+    """Explicit synthetic training history; deterministic, fee-aware, no exchange I/O.
+
+    Versioned per profile, additive and idempotent. Existing genuine demo executions stay intact.
+    This data is NEVER used to place or rank live-account executions as verified performance.
+    """
     written = 0
-    for i, (nick, style, stake, lev, per_day) in pending:
+    now = time.time()
+    for i, (_nick, style, stake, lev, per_day) in enumerate(PROFILES):
         uid = profile_id(i)
-        rnd = _rng(uid, "hist")
-        pairs = rnd.sample(config.PAIRS, k=min(len(config.PAIRS), rnd.randint(2, 5)))
-        n = max(5, int(per_day * days * rnd.uniform(0.7, 1.1)))
-        for _ in range(n):
-            pair = rnd.choice(pairs)
-            if pair not in cache:
-                try:
-                    cache[pair] = await _history(pair, days)
-                except Exception:  # noqa: BLE001 — history is best-effort
-                    log.exception("demo traders: history for %s failed", pair)
-                    cache[pair] = []
-            rows = cache[pair]
-            if len(rows) < 60:
+        version = f"synthetic_history_v2:{uid}"
+        if await db.get_state(version):
+            continue
+        rnd = _rng(uid, "synthetic-v2")
+        n = max(30, int(per_day * days))
+        pairs = market.pairs or ["BTC/USDT", "ETH/USDT", "SOL/USDT"]
+        for j in range(n):
+            # Every profile has fresh 24h examples and a different distribution, including losses.
+            closed_at = now - (n - 1 - j) * days * 86400 / n - 30
+            side = "buy" if rnd.randrange(2) else "sell"
+            pair = pairs[(i + j) % len(pairs)]
+            sign = 1 if side == "buy" else -1
+            entry = money.D(BASE_PRICES.get(pair, 100)) * money.D(str(rnd.uniform(0.85, 1.15)))
+            margin = money.q_usd(money.D(stake) * money.D(str(rnd.uniform(0.6, 1.3))))
+            qty = margin * lev / entry
+            win = rnd.randrange(100) < 42 + i % 24
+            movement = money.D("0.018") if win else money.D("-0.009")
+            movement *= money.D(str(rnd.uniform(0.6, 1.4)))
+            exit_ = entry * (1 + sign * movement)
+            tp, sl = entry * (1 + sign * money.D("0.03")), entry * (1 - sign * money.D("0.015"))
+            pnl = money.q_usd(money.net_pnl(side, entry, exit_, qty, "0.00055"))
+            link = f"synthetic-v2-{uid}-{j}"
+            if await db.fetchone("SELECT id FROM trades WHERE order_link_id = ?", (link,)):
                 continue
-            idx = rnd.randint(20, len(rows) - 20)
-            side = _side(style, [r[4] for r in rows[idx - 8:idx + 1]], rnd)
-            hold = rnd.randint(2, 16)
-            entry, exit_, tp, sl, reason, closed_at = simulate(rows, idx, side, hold)
-            margin = round(stake * rnd.uniform(0.6, 1.3), 2)
-            notional = margin * lev
-            qty = notional / entry
-            ret = (exit_ - entry) / entry * (1 if side == "buy" else -1)
-            pnl = round(notional * ret - notional * 0.00055 * 2, 2)
-            opened_at = rows[idx][0] / 1000 + TF_S
-            await db.create_trade(
-                user_id=uid, mode=config.MODE_DEMO, pair=pair, side=side, stake=margin, qty=qty, leverage=lev,
-                entry=entry, tp=tp, sl=sl, init_sl=sl, exit_price=exit_, pnl=pnl,
-                pnl_pct=round(pnl / margin * 100, 2), status="closed", source="auto", close_reason=reason,
-                signal=json.dumps({"demo_trader": True, "style": style}), opened_at=opened_at,
-                expires_at=opened_at + hold * TF_S, closed_at=min(closed_at, time.time()),
-                risk_usd=round(abs(entry - sl) * qty, 2))
+            await db.create_trade(user_id=uid, mode=config.MODE_DEMO, pair=pair, side=side,
+                order_link_id=link,
+                stake=str(margin), qty=str(qty), leverage=lev, entry=str(entry), tp=str(tp), sl=str(sl),
+                init_sl=str(sl), exit_price=str(exit_), pnl=str(pnl), pnl_pct=money.pnl_pct(pnl, margin),
+                status="closed", source="synthetic", close_reason="simulation", opened_at=closed_at - 900,
+                closed_at=closed_at, expires_at=closed_at,
+                signal=json.dumps({"synthetic": True, "version": 2, "style": style}),
+                risk_usd=str(money.q_usd(abs(entry - sl) * qty)))
             written += 1
+        await db.set_state(version, "complete")
         await asyncio.sleep(0)
-    log.info("demo traders: wrote %d simulated trades on real quotes", written)
+    log.info("demo traders: wrote %d explicitly synthetic training trades", written)
     return written
+
+
+async def entry_signal(leader_id: int) -> dict:
+    """Fresh demo entry based on the profile's latest training example, with current pricing."""
+    row = await db.fetchone("SELECT * FROM trades WHERE user_id = ? AND status = 'closed' "
+                           "ORDER BY closed_at DESC LIMIT 1", (leader_id,))
+    if not row:
+        raise ValueError("У демо-трейдера пока нет торговой истории")
+    if row["pair"] not in market.pairs:
+        row["pair"] = next(iter(market.pairs), "BTC/USDT")
+    return row
 
 
 async def live_tick(interval_s: float) -> None:
@@ -200,13 +174,14 @@ async def live_tick(interval_s: float) -> None:
     from services import autotrader as at  # local import: autotrader imports this module's caller
 
     for i, (_nick, style, stake, _lev, per_day) in enumerate(PROFILES):
-        if random.random() > per_day * interval_s / 86400:
+        followed = await db.followers_of(profile_id(i))
+        if not followed and random.random() > per_day * interval_s / 86400:
             continue
         uid = profile_id(i)
         if await db.open_trades(uid):
             continue
         rnd = random.Random()
-        pair = rnd.choice(config.PAIRS)
+        pair = rnd.choice(market.pairs)
         try:
             rows = await market.ohlcv(pair, TF, 12)
             side = _side(style, [r[4] for r in rows[-9:]], rnd)
@@ -225,3 +200,4 @@ async def ensure() -> None:
         await backfill()
     except Exception:  # noqa: BLE001 — never block startup
         log.exception("demo traders seeding failed")
+

@@ -34,5 +34,6 @@ async def test_candle_rows_serialisation(monkeypatch):
     assert len(rows) == 300
     last = rows[-1]
     assert last["time"] == int(df.index[-1].timestamp()) and isinstance(last["time"], int)
-    assert set(last) == {"time", "open", "high", "low", "close", "volume", "ma50", "ma200", "rsi"}
+    assert set(last) == {"time", "open", "high", "low", "close", "volume", "ma50", "ma200", "rsi", "macd", "macd_signal", "macd_hist"}
     assert all(v is None or isinstance(v, (int, float)) for v in last.values())
+

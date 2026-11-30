@@ -6,8 +6,8 @@
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const TF_SEC = { "1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400 };
-  const COIN = { BTC: ["₿", "#f7931a"], ETH: ["Ξ", "#627eea"], SOL: ["◎", "#9945ff"], TON: ["◆", "#0098ea"], XRP: ["✕", "#23292f"], DOGE: ["Ð", "#c2a633"], AVAX: ["A", "#e84142"], LINK: ["⬡", "#2a5ada"], ADA: ["₳", "#0033ad"], NEAR: ["N", "#00c08b"], SUI: ["S", "#4da2ff"], APT: ["A", "#2b2b2b"], ARB: ["A", "#28a0f0"], OP: ["O", "#ff0420"], DOT: ["●", "#e6007a"] };
+  const TF_SEC = { "3m": 180, "30m": 1800, "2h": 7200, "1d": 86400, "1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400 };
+  const COIN = { BTC: ["₿", "#f7931a"], ETH: ["Ξ", "#627eea"], SOL: ["◎", "#9945ff"], GRAM: ["◆", "#0098ea"], XRP: ["✕", "#23292f"], DOGE: ["Ð", "#c2a633"], AVAX: ["A", "#e84142"], LINK: ["⬡", "#2a5ada"], ADA: ["₳", "#0033ad"], NEAR: ["N", "#00c08b"], SUI: ["S", "#4da2ff"], APT: ["A", "#2b2b2b"], ARB: ["A", "#28a0f0"], OP: ["O", "#ff0420"], DOT: ["●", "#e6007a"] };
 
   // ------------------------------------------------------- icon set (monochrome contour, no emoji; DESIGN-SPEC 24-grid)
   const ICON_PATHS = {
@@ -47,7 +47,7 @@
     en: {
       account: "Account", amount: "Trade amount", expiration: "Expiration", profit: "Profit", history: "History",
       historySub: "Open positions and closed trades", openTrades: "Open trades", closedTrades: "Trade history",
-      copy: "Copytrading", copyTab: "Traders", copySub: "Stats from closed trades, wins and losses.", top20: "Top 20", myTraders: "My traders",
+      copy: "Copytrading", copyTab: "Traders", copySub: "Demo practice and public traders.", top20: "Top 20", myTraders: "My traders",
       howHelp: "How can we help?", supportSub: "Describe your question — an operator will reply here", trade: "Trade", support: "Support", modes: "Modes",
     },
   };
@@ -64,7 +64,7 @@
   // ------------------------------------------------------------------ state
   const S = {
     cfg: null, user: null, pair: "BTC/USDT", tf: "1m", tickers: {}, open: [], historyOffset: 0,
-    copyTab: "top", histTab: "open", amountPct: false, chart: null, category: null, product: "futures",
+    copyTab: "top", histTab: "open", amountPct: false, chart: null, orders: [], history: [], protectionSide: "buy", category: null, product: "futures",
   };
 
   // ------------------------------------------------------------------ API
@@ -174,7 +174,7 @@
     badge.textContent = { demo: "Demo", testnet: "Testnet", mainnet: "Mainnet" }[u.mode];
     badge.className = "badge " + u.mode;
     $(".account-label [data-i18n]").textContent = u.mode === "demo" ? (u.lang === "en" ? "Demo account" : "Демо счёт") : (u.lang === "en" ? "Bybit account" : "Счёт Bybit");
-    $("#balance").textContent = money(u.balance);
+    $("#balance").textContent = u.settings?.hide_balance ? "••••••" : money(u.balance);
     const apiOn = !!(u.api[u.mode] || (u.mode === "demo" && (u.api.mainnet || u.api.testnet)));
     $("#apiDot").classList.toggle("on", apiOn);
     const un = $("#unread");
@@ -183,6 +183,7 @@
     $("#feedBadge").hidden = u.feed !== "offline";
     document.documentElement.dataset.theme = u.theme || "dark";
     applyLang(u.lang);
+    $(".account-label [data-i18n]").textContent = u.mode === "demo" ? (u.lang === "en" ? "Demo account" : "Демо счёт") : (u.lang === "en" ? "Bybit account" : "Счёт Bybit");
     renderLevelInfo();
   }
 
@@ -202,6 +203,10 @@
     if (!S.cfg || !S.user) return;
     const lv = currentLevel();
     $("#levelInfo").textContent = `${lv.name} · риск ${lv.risk_pct}% · стоп 1,5 ATR · ≤${lv.leverage}x`;
+    const lev = $("#leverage");
+    const old = Number(lev.value || S.user.settings?.default_leverage || lv.leverage);
+    lev.innerHTML = Array.from({ length: lv.leverage }, (_, i) => `<option value="${i + 1}">${i + 1}x</option>`).join("");
+    lev.value = Math.min(old, lv.leverage);
     updatePotential();
   }
   function stakeValue() {
@@ -211,8 +216,14 @@
   function updatePotential() {
     if (!S.cfg || !S.user) return;
     const lv = currentLevel();
-    const gain = stakeValue() * lv.leverage * lv.tp_pct / 100;
-    $("#potential").textContent = money(gain, true);
+    const lev = Number($("#leverage").value || lv.leverage);
+    const notional = stakeValue() * lev, entry = Number(S.tickers[S.pair]?.last || 0);
+    const custom = $("#customProtection").checked;
+    const target = Number($("#takeProfit").value), stop = Number($("#stopLoss").value);
+    const gain = custom && entry && target ? notional * Math.abs(target - entry) / entry : notional * Math.max(lv.tp_pct, 2 * lv.sl_pct) / 100;
+    const risk = custom && entry && stop ? notional * Math.abs(entry - stop) / entry : notional * lv.sl_pct / 100;
+    $("#potential").textContent = money(gain, true) + " ≈ до комиссий";
+    $("#orderRiskNote").textContent = `Риск ≈ ${money(risk)} · комиссии ≈ ${money(notional * .0011)} · доступно ${money(S.user.available)}. Точные цены и лимиты проверяет сервер.`;
   }
 
   function renderPairHeader() {
@@ -239,13 +250,14 @@
   async function loadCandles(fit = true) {
     const token = ++chartToken;
     const pair = S.pair, tf = S.tf;
-    if (S.chart.clear) S.chart.clear(); // drop stale pair/axis while the new series loads
+    if (fit && S.chart.clear) S.chart.clear(); // drop stale pair/axis while the new series loads
     try {
       const d = await api(`/api/candles?pair=${encodeURIComponent(pair)}&tf=${tf}&limit=500`);
       if (token !== chartToken) return; // a newer pair/timeframe switch superseded this load
       S.chart.setData(d.candles);
       if (fit) S.chart.fit();
       S.chart.setPositions(S.open.filter((t) => t.pair === S.pair));
+      await loadOrders();
       if (S.user) { S.user.feed = d.feed; $("#feedBadge").hidden = d.feed !== "offline"; }
     } catch (e) {
       if (token === chartToken) toast(e.message, "err");
@@ -265,6 +277,13 @@
     try {
       const d = await api("/api/tickers");
       S.tickers = d.tickers;
+      if (d.pairs?.length) {
+        S.cfg.pairs = d.pairs;
+        if (!d.pairs.includes(S.pair)) {
+          const next = S.pair === "TON/USDT" && d.pairs.includes("GRAM/USDT") ? "GRAM/USDT" : d.pairs[0];
+          S.pair = next; localStorageSet("pair", next); await loadCandles();
+        }
+      }
       renderPairHeader();
       const t = S.tickers[S.pair];
       if (t && t.last) S.chart.tick(Number(t.last), TF_SEC[S.tf]);
@@ -291,7 +310,7 @@
     if (!mine.length) { el.hidden = true; return; }
     const t = mine[0];
     const last = Number((S.tickers[t.pair] || {}).last || t.entry);
-    const pnl = (last - t.entry) * t.qty * (t.side === "buy" ? 1 : -1);
+    const pnl = (last - t.entry) * t.qty * (t.side === "buy" ? 1 : -1) - (last + t.entry) * t.qty * .00055;
     const left = Math.max(0, Math.round((t.expires_at || 0) - Date.now() / 1000));
     el.hidden = false;
     el.innerHTML = `${t.side === "buy" ? "▲ BUY" : "▼ SELL"} · <b class="${pnl >= 0 ? "up" : "down"}">${money(pnl, true)}</b> · ⏳ ${left}s` + (mine.length > 1 ? ` · +${mine.length - 1}` : "");
@@ -301,10 +320,11 @@
     const amount = stakeValue();
     if (!amount || amount <= 0) return toast("Введите сумму сделки", "err");
     const u = S.user;
-    if (u.mode !== "demo") {
-      const ok = await confirmBox(`Открыть РЕАЛЬНЫЙ ордер ${side.toUpperCase()} ${S.pair} на Bybit ${u.mode.toUpperCase()} с маржой ${money(amount)}?`);
+    if (u.mode !== "demo" || u.settings?.confirm_orders !== false) {
+      const ok = await confirmBox(`Подтвердить ${side.toUpperCase()} ${S.pair}, ${u.mode.toUpperCase()}, маржа ${money(amount)}?`);
       if (!ok) return;
     }
+    if ($("#customProtection").checked && S.protectionSide !== side) return toast("TP/SL заданы для другого направления. Выберите BUY или SELL в настройках защиты", "err");
     haptic("light");
     const btns = [$("#buyBtn"), $("#sellBtn")];
     const btn = side === "buy" ? btns[0] : btns[1];
@@ -312,10 +332,15 @@
     btn.innerHTML = '<span class="spinner"></span>';
     btns.forEach((b) => (b.disabled = true));
     try {
-      const d = await api("/api/trade", { method: "POST", body: { pair: S.pair, side, amount: Math.round(amount * 100) / 100, expiration: $("#expiration").value } });
+      const d = await api("/api/trade", { method: "POST", body: { pair: S.pair, side, amount: Math.round(amount * 100) / 100, expiration: $("#expiration").value,
+        leverage: Number($("#leverage").value), order_type: $("#orderType").value,
+        trigger_price: $("#orderType").value !== "market" ? $("#triggerPrice").value || null : null,
+        tp: $("#customProtection").checked ? $("#takeProfit").value || null : null,
+        sl: $("#customProtection").checked ? $("#stopLoss").value || null : null } });
       S.user = d.user;
       renderHeader();
-      toast(`${side === "buy" ? "▲ BUY" : "▼ SELL"} ${S.pair} открыта @ ${fmtPrice(d.trade.entry)}`, "good");
+      toast(d.order ? `Заявка #${d.order.id} создана; ожидаем цену` : `${side === "buy" ? "▲ BUY" : "▼ SELL"} ${S.pair} открыта @ ${fmtPrice(d.trade.entry)}`, "good");
+      await loadOrders();
       await pollOpen();
     } catch (e) { toast(e.message, "err"); }
     finally { btn.innerHTML = label; btns.forEach((b) => (b.disabled = false)); }
@@ -324,10 +349,10 @@
   // ------------------------------------------------------------------ history
   function tradeCard(t, open) {
     const last = Number((S.tickers[t.pair] || {}).last || t.entry);
-    const pnl = open ? (last - t.entry) * t.qty * (t.side === "buy" ? 1 : -1) : Number(t.pnl || 0);
+    const pnl = open ? (last - t.entry) * t.qty * (t.side === "buy" ? 1 : -1) - (last + t.entry) * t.qty * .00055 : Number(t.pnl || 0);
     const pct = t.stake ? pnl / t.stake * 100 : 0;
     const dir = t.side === "buy" ? '<span class="dir up">↗ ВВЕРХ</span>' : '<span class="dir down">↘ ВНИЗ</span>';
-    const src = { manual: "ручная", auto: "автобот", copy: "копия" }[t.source] || t.source;
+    const src = { manual: "ручная", auto: "автобот", copy: "копия", synthetic: "синтетика", training: "учебное демо" }[t.source] || t.source;
     const reason = { tp: "TP", sl: "SL", expiry: "экспирация", manual: "вручную", stop: "стоп", exchange: "биржа", error: "ошибка" }[t.close_reason] || "";
     let extra = "";
     if (open) {
@@ -337,26 +362,40 @@
     }
     return `<div class="card trade-card">
       <div class="tc-top">${coinHtml(t.pair)}<b>${esc(t.pair)}</b><span class="src">${src} · ${t.mode.toUpperCase()}</span>${dir}</div>
-      <div class="tc-mid"><div><small>Маржа</small><b>${money(t.stake)}</b></div>
-        <div><small>${open ? "PnL сейчас" : "Прибыль"}</small><b class="${pnl >= 0 ? "up" : "down"}">${money(pnl, true)}</b>${t.risk_usd ? `<small>${(pnl / t.risk_usd).toFixed(2)}R${t.be_moved ? " · BE" : ""}${t.parent_id ? " · пирамида" : ""}</small>` : ""}<span class="pct ${pnl >= 0 ? "up" : "down"}">${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%</span></div>
-        ${open ? `<button class="btn red close-btn" data-close="${t.id}">Закрыть</button>` : ""}</div>
+      <div class="tc-mid"><div><small>Маржа · ${t.leverage}x</small><b>${money(t.stake)}</b></div>
+        <div><small>${open ? "Net PnL ≈" : "Net PnL"}</small><b class="${pnl >= 0 ? "up" : "down"}">${money(pnl, true)}</b>${t.risk_usd ? `<small>${(pnl / t.risk_usd).toFixed(2)}R${t.be_moved ? " · BE" : ""}${t.parent_id ? " · пирамида" : ""}</small>` : ""}<span class="pct ${pnl >= 0 ? "up" : "down"}">${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%</span></div>
+        ${open ? `<div class="position-actions"><button class="btn ghost" data-protect="${t.id}">TP / SL</button><button class="btn red close-btn" data-close="${t.id}">Закрыть</button></div>` : ""}</div>
       <div class="tc-bot"><div>Вход<b>${fmtPrice(t.entry)}</b></div><div>${open ? "TP / SL" : "Выход"}<b>${open ? fmtPrice(t.tp) + " / " + fmtPrice(t.sl) : fmtPrice(t.exit_price)}</b></div>
         <div>${open ? "Открыта" : "Закрыта"}<b>${open ? fmtTime(t.opened_at) : fmtDate(t.closed_at) + " " + fmtTime(t.closed_at)}${!open && reason ? " · " + reason : ""}</b></div></div>${extra}
+      <details class="trade-details"><summary>Детали сделки #${t.id}</summary><div class="detail-grid">
+        <div>Объём<b>${Number(t.qty).toPrecision(6)} ${base(t.pair)}</b></div><div>Номинал<b>${money(t.entry * t.qty)}</b></div>
+        <div>Take Profit<b>${fmtPrice(t.tp)}</b></div><div>Stop Loss<b>${fmtPrice(t.sl)}</b></div>
+        <div>Открыта<b>${fmtDate(t.opened_at)} ${fmtTime(t.opened_at)}</b></div><div>${open ? "Экспирация" : "Закрыта"}<b>${fmtDate(open ? t.expires_at : t.closed_at)} ${fmtTime(open ? t.expires_at : t.closed_at)}</b></div>
+        <div>Комиссии (оценка)<b>${money(Number(t.fees_estimate || 0))}</b></div><div>Риск при входе<b>${money(t.risk_usd || 0)}</b></div>
+        ${t.leader_id ? `<div>Копия трейдера<b>#${t.leader_id}</b></div>` : ""}</div>
+        ${t.synthetic ? '<p class="muted">Синтетический учебный пример. Это не результат реальной торговли.</p>' : ""}
+        <button class="btn ghost" data-chart="${esc(t.pair)}">На график ${esc(t.pair)}</button></details>
     </div>`;
   }
 
   function renderOpenList() {
     const list = $("#historyList");
-    if (!S.open.length) {
+    const trades = S.open.filter((t) => (!$("#historyPair").value || t.pair === $("#historyPair").value) && (!$("#historySource").value || t.source === $("#historySource").value));
+    if (!trades.length) {
       list.innerHTML = `<div class="empty"><i class="mascot-mini point"></i>У вас нет открытых позиций<button class="btn accent" id="toChart">Открыть график</button></div>`;
       $("#toChart").onclick = () => showTab("trade");
       return;
     }
-    list.innerHTML = S.open.map((t) => tradeCard(t, true)).join("");
+        const pnl = trades.reduce((sum, t) => { const last = Number((S.tickers[t.pair] || {}).last || t.entry); return sum + (last - t.entry) * t.qty * (t.side === "buy" ? 1 : -1) - (last + t.entry) * t.qty * .00055; }, 0);
+    $("#historyStats").innerHTML = `<div><small>Позиций</small><b>${trades.length}</b></div><div><small>Маржа</small><b>${money(trades.reduce((sum, t) => sum + t.stake, 0))}</b></div><div><small>Плавающий net PnL ≈</small><b class="${pnl >= 0 ? "up" : "down"}">${money(pnl, true)}</b></div>`;
+    list.innerHTML = trades.map((t) => tradeCard(t, true)).join("");
   }
 
   async function loadHistory(reset) {
     $$("#historyTabs button").forEach((b) => b.classList.toggle("on", b.dataset.h === S.histTab));
+    $("#historyMode").disabled = S.histTab !== "closed";
+    if (S.histTab !== "closed") $("#historyMode").value = "";
+    if (S.histTab === "orders") { await loadOrders(); renderOrders(); return; }
     if (S.histTab === "open") {
       $("#moreHistory").hidden = true;
       $("#historyStats").innerHTML = "";
@@ -368,14 +407,15 @@
     const list = $("#historyList");
     if (reset) list.innerHTML = SKELETON;
     try {
-      const d = await api(`/api/trades/history?limit=20&offset=${S.historyOffset}`);
+      const d = await api(`/api/trades/history?limit=20&offset=${S.historyOffset}&${historyQuery()}`);
+      S.history = reset ? d.trades : S.history.concat(d.trades);
       const st = d.stats;
       $("#historyStats").innerHTML = `<div><small>Сделок</small><b>${st.trades}</b></div><div><small>Винрейт</small><b>${st.winrate}%</b></div><div><small>PnL</small><b class="${st.pnl >= 0 ? "up" : "down"}">${money(st.pnl, true)}</b></div>`;
       const html = d.trades.map((t) => tradeCard(t, false)).join("");
       if (reset) list.innerHTML = html || '<div class="empty">История сделок пуста</div>';
       else list.insertAdjacentHTML("beforeend", html);
       S.historyOffset += d.trades.length;
-      $("#moreHistory").hidden = d.trades.length < 20;
+      $("#moreHistory").hidden = !d.has_more;
     } catch (e) { list.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   }
 
@@ -405,7 +445,7 @@
     const av = r.avatar ? `style="background-image:url('/static/img/avatar-${String(r.avatar).padStart(2, "0")}.webp')"` : "";
     return `<div class="leader" data-id="${r.id}" role="button" tabindex="0">${rank}<div class="avatar ${r.avatar ? "img" : ""}" ${av}>${initials}</div>
       <div class="ld-main"><div class="nm"><span>${esc(r.name)}</span>${badge}</div>
-      <div class="meta">${r.trades ? `Сделок ${r.trades} · Винрейт ${r.winrate}% · Макс. вин ${money(r.best)}` : "Нет закрытых сделок за период"}</div></div>
+      <div class="meta">${r.trades ? `Сделок ${r.trades} · Винрейт ${r.winrate}% · Макс. вин ${money(r.best)}${r.synthetic ? " · синтетическая история" : ""}` : "Нет закрытых сделок за период"}</div></div>
       <div class="ld-pnl"><b class="${r.pnl > 0 ? "up" : r.pnl < 0 ? "down" : ""}">${r.trades ? money(r.pnl, true) : "—"}</b><small>${r.followers ? "копируют " + r.followers : "PnL"}</small></div>${btn}</div>`;
   }
   // Trader card: every number comes from the trader's closed trades (GET /api/copytrade/{id}).
@@ -431,9 +471,9 @@
     const locked = r.demo_only && S.user && S.user.mode !== "demo";
     const av = r.avatar ? `style="background-image:url('/static/img/avatar-${String(r.avatar).padStart(2, "0")}.webp')"` : "";
     const badge = { AI: '<span class="lb ai">AI</span>', Diamond: '<span class="lb diamond">Diamond</span>', Demo: '<span class="lb demo">Демо</span>' }[r.badge] || '<span class="lb">Pro</span>';
-    const note = r.demo_only
-      ? '<p class="tr-note">Демо-профиль. Сделки смоделированы на реальных котировках Bybit по простому правилу, поэтому плюсы и минусы такие, какие дал рынок. Копировать можно только на демо-счёте.</p>'
-      : r.badge === "AI" ? '<p class="tr-note">Системная стратегия BLACKBOX. Статистика — по её закрытым сделкам.</p>' : "";
+    const note = r.synthetic
+      ? '<p class="tr-note">Учебный демо-профиль. История синтетическая: сделки сгенерированы для обучения, в плюс и в минус, а не исполнены на рынке. Новые позиции открываются по текущей цене. Копировать можно только на демо-счёте.</p>'
+      : r.badge === "AI" ? '<p class="tr-note">Системная стратегия BLACKBOX на демо-счёте. Статистика по её закрытым сделкам.</p>' : "";
     const stat = (k, v, cls = "") => `<div class="tr-stat"><small>${k}</small><b class="${cls}">${v}</b></div>`;
     const rows = r.recent.map((t) => `<div class="tr-row"><span class="side ${t.side === "buy" ? "up" : "down"}">${t.side === "buy" ? "▲" : "▼"}</span>
       <span class="tr-pair">${esc(t.pair)}<small>${new Date(t.closed_at * 1000).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · ×${t.leverage}</small></span>
@@ -478,11 +518,13 @@
       const ok = await confirmBox("Новые сделки трейдера будут повторяться на вашем активном счёте с вашим уровнем риска. 1 Orbis за сделку. Каждая сделка попадёт в ваш журнал, прибыльная или нет. Продолжить?");
       if (!ok) return;
     }
+    btn.disabled = true; const label = btn.innerHTML; btn.innerHTML = '<span class="spinner"></span>';
     try {
-      await api(`/api/copytrade/${id}/follow`, { method: on ? "DELETE" : "POST" });
-      toast(on ? "Копирование остановлено" : "Копирование включено", "good");
-      loadCopy();
+      const d = await api(`/api/copytrade/${id}/follow`, { method: on ? "DELETE" : "POST" });
+      toast(on ? "Копирование остановлено" : d.warning ? `Подписка сохранена. Вход отложен: ${d.warning}` : d.trade ? `Копия открыта: ${d.trade.pair} ${d.trade.side.toUpperCase()}` : d.message, d.warning ? "err" : "good");
+      await Promise.all([loadCopy(), pollOpen(), refreshUser()]);
     } catch (e) { toast(e.message, "err"); }
+    finally { btn.disabled = false; btn.innerHTML = label; }
   }
 
   // ------------------------------------------------------------------ support
@@ -522,7 +564,7 @@
       return `<div class="pair-item ${p === S.pair ? "on" : ""}" data-pair="${p}">${coinHtml(p)}<div><b>${base(p)}</b><span class="muted">/USDT</span></div>
         <div class="pv"><b>${fmtPrice(t.last)}</b><small class="${chg >= 0 ? "up" : "down"}">${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%</small></div></div>`;
     }).join("");
-    openSheet("Активы", "15 ликвидных пар Bybit USDT-перпетуалов", `<div class="pair-list">${rows}</div>`, (b) => {
+    openSheet("Активы", `${S.cfg.pairs.length} доступных контрактов Bybit USDT`, `<div class="pair-list">${rows}</div>`, (b) => {
       b.onclick = (e) => {
         const it = e.target.closest("[data-pair]");
         if (!it) return;
@@ -554,53 +596,64 @@
     $("#indBtn").classList.toggle("active", on.length > 0);
   }
   function indSheet() {
-    const items = [["ma50", "MA50", "Скользящая средняя 50 периодов"], ["ma200", "MA200", "Скользящая средняя 200 периодов"], ["rsi", "RSI (14)", "Индекс относительной силы, зоны 30/70"]];
+    const items = [["ma50", "MA50", "Скользящая средняя 50 периодов"], ["ma200", "MA200", "Скользящая средняя 200 периодов"], ["rsi", "RSI (14)", "Индекс относительной силы, зоны 30/70"], ["ema20", "EMA 20", "Экспоненциальная средняя"], ["bb", "Bollinger Bands", "20 периодов, 2 стандартных отклонения"], ["volume", "Объём", "Объём торгов по свечам"], ["macd", "MACD 12/26/9", "Линии и гистограмма в отдельной панели"]];
     const html = items.map(([k, n, d]) => `<label class="switch-row row-item"><span><b>${n}</b><br><small class="muted">${d}</small></span><input type="checkbox" data-ind="${k}" ${S.chart.indicators[k] ? "checked" : ""}><i class="switch"></i></label>`).join("");
     openSheet("Индикаторы", "Наложение на график", html, (b) => {
       b.onchange = (e) => {
         const k = e.target.dataset.ind;
         if (!k) return;
         S.chart.toggleIndicator(k);
-        renderIndChips();
+        renderIndChips(); saveChart();
       };
     });
   }
   async function aiSheet() {
-    openSheet("AI Trading", "Автобот сканирует 15 пар по RSI · MACD · MA50 · MA200", '<div class="spinner"></div>');
+    const u = S.user, lv = currentLevel();
+    openSheet("AI Trading", `Сканирование ${S.cfg.pairs.length} доступных контрактов`, `
+      <div class="card"><b>${esc(lv.name)} · ${u.mode.toUpperCase()}</b>
+        <div class="kv"><span>Циклов</span><b>${lv.cycles} · по 1 Orbis</b></div>
+        <div class="kv"><span>Риск / плечо</span><b>${lv.risk_pct}% · до ${lv.leverage}x</b></div>
+        <div class="kv"><span>Длительность позиции</span><b>${u.mode === "demo" && u.demo_progress < 5 ? "8 с · учебное демо" : "от 4h · сигнал 1h"}</b></div>
+        <div class="kv"><span>Доступно Orbis</span><b>${u.mints}</b></div>
+        <div id="aiProgress" aria-live="polite">${u.running ? "Получаю прогресс…" : "Готово к запуску"}</div>
+        <button class="btn accent wide" id="startAuto" ${u.running ? "disabled" : ""}>Запустить ${u.mode.toUpperCase()}</button>
+        <button class="btn red wide" id="stopAuto" ${u.running ? "" : "hidden"}>Остановить сессию</button>
+        <button class="btn ghost wide" data-open="levels">Сменить стратегию</button></div>
+      <button class="btn ghost wide" id="aiQuality">Качество стратегии и причины остановки</button><div class="card" id="aiSignal"><span class="spinner"></span> Анализ доступного рынка…</div>`);
+    $("#startAuto").onclick = startAutotrade;
+    $("#aiQuality").onclick = performanceSheet;
+    $("#stopAuto").onclick = async () => { try { await api("/api/autotrade/stop", { method: "POST" }); toast("Запрошена остановка; позиция закрывается"); } catch (e) { toast(e.message, "err"); } };
+    pollSession();
     try {
-      const sig = await api(`/api/signal?pair=${encodeURIComponent(S.pair)}`);
-      const u = S.user;
-      const lv = currentLevel();
-      const dir = sig.direction === "buy" ? '<b class="up">BUY</b>' : '<b class="down">SELL</b>';
-      $("#sheetBody").innerHTML = `
-        <div class="card"><b>Сигнал по ${esc(sig.pair)}</b>
-          <div class="kv"><span>RSI</span><b>${sig.rsi} · ${esc(sig.rsi_state)}</b></div>
-          <div class="kv"><span>MACD</span><b>${esc(sig.macd_state)}</b></div>
-          <div class="kv"><span>MA50</span><b>${esc(sig.ma50_state)}</b></div>
-          <div class="kv"><span>MA200</span><b>${esc(sig.ma200_state)}</b></div>
-          <div class="kv"><span>Режим 4h</span><b>${esc(sig.regime)}</b></div>
-          <div class="kv"><span>ATR rank</span><b>${sig.atr_rank}%</b></div>
-          <div class="kv"><span>Направление</span>${dir}</div>
-          <div class="kv"><span>Сила сигнала</span><b>${sig.score}/100</b></div>
-          <p class="muted" style="font-size:13px">${esc(sig.reason)}</p></div>
-        <div class="card" style="margin-top:10px"><b>Автотрейд-сессия</b>
-          <div class="kv"><span>Стратегия</span><b>${lv.name}</b></div>
-          <div class="kv"><span>Риск / стоп / цель</span><b>${lv.risk_pct}% · 1,5 ATR · ≥2R</b></div>
-          <div class="kv"><span>Фильтры</span><b>${sig.qualified ? "сетап подтверждён" : sig.vol_blocked ? "экстремальная волатильность" : "сетапа нет"}</b></div>
-          <div class="kv"><span>Циклов</span><b>${lv.cycles} (1 Orbis за цикл)</b></div>
-          <div class="kv"><span>Orbis</span><b>${u.mints}</b></div>
-          <button class="btn accent wide" id="startAuto" ${u.running ? "disabled" : ""}>${ic('play')} ${u.running ? "Сессия идёт…" : "Запустить АВТОТРЕЙД " + u.mode.toUpperCase()}</button>
-          <button class="btn ghost wide" data-open="levels">${ic('trophy')} Сменить стратегию</button></div>`;
-      $("#startAuto").onclick = startAutotrade;
-    } catch (e) { $("#sheetBody").innerHTML = `<div class="warn">${esc(e.message)}</div>`; }
+      const pair = S.cfg.pairs.includes(S.pair) ? S.pair : S.cfg.pairs[0];
+      const sig = await api(`/api/signal?pair=${encodeURIComponent(pair)}`);
+      if (!$("#aiSignal")) return;
+      $("#aiSignal").innerHTML = `<b>${esc(sig.pair)} · ${sig.direction.toUpperCase()} · ${sig.score}/100</b>
+        <div class="kv"><span>RSI · режим</span><b>${sig.rsi} · ${esc(sig.regime)}</b></div>
+        <div class="kv"><span>MACD</span><b>${esc(sig.macd_state)}</b></div>
+        <p>${esc(sig.reason)}</p><small>${sig.source === "offline" ? "Синтетические котировки · только DEMO" : "Котировки Bybit"}</small>`;
+    } catch (e) { if ($("#aiSignal")) $("#aiSignal").innerHTML = `<p class="muted">Предпросмотр сигнала недоступен: ${esc(e.message)}. Сессия самостоятельно проверит доступные пары.</p>`; }
+  }
+  async function pollSession() {
+    if (!$("#aiProgress") || $("#sheet").hidden) return;
+    try {
+      const p = await api("/api/autotrade/progress");
+      if (!$("#aiProgress")) return;
+      if (p.running) {
+        const names = ["Рынок", "Сигнал и риск", "Открытие", "Контроль TP/SL", "Результат"];
+        $("#aiProgress").innerHTML = `<b>Цикл ${p.cycle}/${p.total}</b><div class="progress"><i style="width:${Math.round(((p.cycle - 1) + (p.step - 1) / 5) / p.total * 100)}%"></i></div>` + names.map((n, i) => `<div>${i + 1 < p.step ? "✅" : i + 1 === p.step ? "⏳" : "○"} ${n}</div>`).join("") + `<p>${esc(p.detail)}</p><small>Обновлено ${fmtTime(p.updated_at)}</small>`;
+      } else { $("#aiProgress").textContent = "Сессия не запущена. Результаты завершённых сделок доступны в истории."; }
+      $("#startAuto").disabled = !!p.running; $("#stopAuto").hidden = !p.running;
+    } catch (_) { if ($("#aiProgress")) $("#aiProgress").textContent = "Обновление задерживается; повторяю соединение…"; }
   }
   async function startAutotrade() {
+    const btn = $("#startAuto"); btn.disabled = true; btn.textContent = "Запускаю…";
     try {
       const d = await api("/api/autotrade/start", { method: "POST" });
       toast(d.message, "good");
-      closeSheet();
-      if (tg && tg.close && tg.initData) setTimeout(() => tg.close(), 1200);
-    } catch (e) { toast(e.message, "err"); }
+      setTimeout(pollSession, 700);
+    } catch (e) { toast(e.message, "err"); btn.disabled = false; }
+    finally { if ($("#startAuto")) $("#startAuto").textContent = "Запустить " + S.user.mode.toUpperCase(); }
   }
 
   // ------------------------------------------------------------------ wallet / API / deposit
@@ -798,14 +851,21 @@
         <div class="warn">${esc(d.note)} Комиссии 4 ног (~0,22% за цикл), риск ликвидации шорта при резком росте (держите плечо 1–2x) и смена знака фандинга снижают доходность. Исполнение этой связки — вручную на Bybit; автоматизация модуля — следующий этап.</div>`;
     } catch (e) { $("#sheetBody").innerHTML = `<div class="warn">${esc(e.message)}</div>`; }
   }
-  async function saveSettings(body) {
-    try {
-      S.user = await api("/api/user/settings", { method: "POST", body });
-      renderHeader();
-      if (S.chart) S.chart.applyTheme();
-      if (body.expiration) $("#expiration").value = body.expiration;
-    } catch (e) { toast(e.message, "err"); }
+  let settingsQueue = Promise.resolve(), settingsRevision = 0;
+  function saveSettings(body) {
+    const revision = ++settingsRevision;
+    settingsQueue = settingsQueue.then(async () => {
+      try {
+        S.user = await api("/api/user/settings", { method: "POST", body });
+        renderHeader();
+        if (S.chart && revision === settingsRevision) { S.chart.applyTheme(); applyChartPrefs(); }
+        if (body.expiration) $("#expiration").value = body.expiration;
+        return true;
+      } catch (e) { toast(e.message, "err"); return false; }
+    });
+    return settingsQueue;
   }
+
 
   // ------------------------------------------------------------------ notifications / profile / levels / withdraw
   async function notificationsSheet() {
@@ -840,9 +900,27 @@
       <div class="label">${ic('wheel')} Колесо Фортуны</div>
       <button class="btn accent wide" id="spin" ${wheelReady ? "" : "disabled"}>${wheelReady ? "Крутить колесо" : `Через ${h} ч ${m} мин`}</button>
       ${u.ref_link ? `<div class="label">${ic('gift')} Реферальная ссылка</div><div class="addr">${esc(u.ref_link)}</div><button class="btn ghost wide" id="copyRef">${ic('copy')} Скопировать</button>` : ""}
-      <button class="btn ghost wide" data-open="levels">${ic('trophy')} Уровни и стратегии</button>`;
+      <button class="btn ghost wide" data-open="levels">${ic('trophy')} Уровни и стратегии</button>
+      <div class="label">Настройки аккаунта и торговли</div>
+      <label class="switch-row row-item"><span>Скрывать баланс на главном экране</span><input type="checkbox" id="hideBalance" ${u.settings?.hide_balance ? "checked" : ""}><i class="switch"></i></label>
+      <label class="switch-row row-item"><span>Подтверждать демо-ордера</span><input type="checkbox" id="confirmOrders" ${u.settings?.confirm_orders !== false ? "checked" : ""}><i class="switch"></i></label>
+      <label class="row-item">Плечо по умолчанию<select class="input" id="defaultLeverage">${[1,2,3,4,5].map((v) => `<option ${v === (u.settings?.default_leverage || 2) ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+      <button class="btn ghost wide" id="profileChart">График, индикаторы и интерфейс</button>
+      <button class="btn ghost wide" data-open="settings">Язык, часовой пояс, уведомления и риск</button>
+      <button class="btn ghost wide" data-open="wallet">Безопасность и API Bybit</button>
+      <div class="kv"><span>Bybit Mainnet API</span><b>${esc(u.api.mainnet?.key || "не подключён")}</b></div>
+      <div class="kv"><span>Bybit Testnet API</span><b>${esc(u.api.testnet?.key || "не подключён")}</b></div>
+      <p class="muted">Вход через Telegram. Управление паролем и 2FA биржи доступно в аккаунте Bybit.</p>
+      <button class="btn ghost wide" id="profileActivity">Журнал действий аккаунта</button>
+      <button class="btn ghost wide" id="profilePerformance">Качество автоторговли</button>`;
     openSheet("Профиль", "Аккаунт, Orbis и бонусы", html, () => {
-      $("#saveNick").onclick = () => saveSettings({ nickname: $("#nick").value }).then(() => toast("Сохранено", "good"));
+      $("#saveNick").onclick = async () => { if (await saveSettings({ nickname: $("#nick").value })) toast("Сохранено", "good"); };
+      $("#hideBalance").onchange = (e) => saveSettings({ hide_balance: e.target.checked });
+      $("#confirmOrders").onchange = (e) => saveSettings({ confirm_orders: e.target.checked });
+      $("#defaultLeverage").onchange = (e) => saveSettings({ default_leverage: Number(e.target.value) });
+      $("#profileChart").onclick = chartSettingsSheet;
+      $("#profileActivity").onclick = activitySheet;
+      $("#profilePerformance").onclick = performanceSheet;
       $("#spin").onclick = wheelSheet;
       const cr = $("#copyRef");
       if (cr) cr.onclick = () => navigator.clipboard && navigator.clipboard.writeText(u.ref_link).then(() => toast("Ссылка скопирована", "good"));
@@ -909,7 +987,7 @@
     ["[data-tour=timeframe]", "Таймфрейм", "Интервал одной свечи: от 1 минуты до 1 часа. Важный параметр для анализа тренда."],
     ["[data-tour=indicators]", "Индикаторы", "MA50, MA200 и RSI прямо на графике — те же индикаторы, по которым работает автобот."],
     ["[data-tour=account]", "Переключатель счёта", "Demo ($10,000 виртуальных), Bybit Testnet или реальный Bybit Mainnet. Нажмите, чтобы сменить счёт."],
-    ["[data-tour=assets]", "Активы", "15 ликвидных пар Bybit: BTC, ETH, SOL, TON и другие. Котировки обновляются каждую секунду."],
+    ["[data-tour=assets]", "Активы", "15 ликвидных пар Bybit: BTC, ETH, SOL, GRAM и другие. Котировки обновляются каждую секунду."],
     ["[data-tour=wallet]", "Пополнение и API", "Подключите API-ключ Bybit без права вывода и получите личный адрес депозита USDT с QR-кодом."],
     ["[data-tour=amount]", "Сумма сделки", "Маржа позиции в $ или в % от свободного баланса. Ниже — потенциальный доход при достижении TP."],
     ["[data-tour=direction]", "Направление сделки", "BUY — ставка на рост, SELL — на падение. Позиция сразу получает TakeProfit и StopLoss вашего уровня."],
@@ -995,6 +1073,100 @@
   }
 
   // ------------------------------------------------------------------ events
+  function chartPrefs() { return S.user?.settings?.chart || { height: 360, grid: true, positions: true, order_lines: true, log_scale: false, type: "candles", indicators: [] }; }
+  function applyChartPrefs() { S.chart.configure?.(chartPrefs(), S.user.timezone); renderIndChips(); }
+  async function saveChart(patch = {}) {
+    const chart = { ...chartPrefs(), ...patch, type: S.chart.type, indicators: Object.entries(S.chart.indicators).filter(([, on]) => on).map(([k]) => k) };
+    await saveSettings({ chart });
+  }
+  function chartSettingsSheet() {
+    const p = chartPrefs();
+    openSheet("График и рабочее место", "Настройки сохраняются в вашем профиле", `
+      <div class="label">Вид графика</div><div class="opt-grid">${[["candles", "Свечи"], ["line", "Линия"], ["bars", "Бары OHLC"]].map(([k, n]) => `<button class="opt ${S.chart.type === k ? "on" : ""}" data-chart-type="${k}">${n}</button>`).join("")}</div>
+      <label class="row-item">Высота графика <b id="heightValue">${p.height || 360}px</b><input class="input" id="chartHeight" type="range" min="220" max="800" step="20" value="${p.height || 360}"></label>
+      <div class="label">Часовой пояс графика</div><select class="input" id="chartTimezone">${TZ.map((z) => `<option ${z === S.user.timezone ? "selected" : ""}>${z}</option>`).join("")}</select>
+      ${[["grid", "Сетка"], ["positions", "Вход, TP и SL позиций"], ["order_lines", "Линии ожидающих заявок"], ["log_scale", "Логарифмическая шкала"]].map(([k, n]) => `<label class="switch-row row-item"><span>${n}</span><input type="checkbox" data-chart-flag="${k}" ${p[k] ? "checked" : ""}><i class="switch"></i></label>`).join("")}
+      <button class="btn ghost wide" id="resetChart">Сбросить масштаб</button><button class="btn ghost wide" id="studies">Индикаторы</button>`, (b) => {
+      b.querySelectorAll("[data-chart-type]").forEach((el) => el.onclick = async () => { S.chart.setType(el.dataset.chartType); await saveChart(); chartSettingsSheet(); });
+      $("#chartHeight").oninput = (e) => { $("#heightValue").textContent = e.target.value + "px"; $("#chart").style.height = e.target.value + "px"; S.chart._resize(); };
+      $("#chartHeight").onchange = (e) => saveChart({ height: Number(e.target.value) });
+      $("#chartTimezone").onchange = (e) => saveSettings({ timezone: e.target.value });
+      b.querySelectorAll("[data-chart-flag]").forEach((el) => el.onchange = () => saveChart({ [el.dataset.chartFlag]: el.checked }));
+      $("#resetChart").onclick = () => { closeSheet(); S.chart.fit(); };
+      $("#studies").onclick = indSheet;
+    });
+  }
+  function seedProtection() {
+    const entry = Number($("#triggerPrice").value || S.tickers[S.pair]?.last);
+    if (!entry) return;
+    const lv = currentLevel(), sign = S.protectionSide === "buy" ? 1 : -1;
+    $("#takeProfit").value = (entry * (1 + sign * Math.max(lv.tp_pct, lv.sl_pct * 2) / 100)).toPrecision(8);
+    $("#stopLoss").value = (entry * (1 - sign * lv.sl_pct / 100)).toPrecision(8);
+  }
+  function historyQuery() {
+    return new URLSearchParams({ mode: $("#historyMode").value, pair: $("#historyPair").value, source: $("#historySource").value, days: $("#historyDays").value }).toString();
+  }
+  async function loadOrders() {
+    if (!S.user) return;
+    try {
+      const d = await api("/api/orders"); S.orders = d.orders;
+      S.chart.setTickets?.(S.orders.filter((o) => o.pair === S.pair));
+      if (S.histTab === "orders" && $("#view-history").classList.contains("active")) renderOrders();
+    } catch (_) { /* next poll retries without replacing visible data */ }
+  }
+  function renderOrders() {
+    $("#moreHistory").hidden = true; $("#historyStats").innerHTML = "";
+    const names = { waiting: "Ожидает цены", executing: "Исполняется", filled: "Исполнена", cancelled: "Отменена", failed: "Ошибка исполнения", expired: "Истекла", review: "Требуется сверка" };
+    $("#historyList").innerHTML = S.orders.map((o) => `<div class="card"><b>#${o.id} · ${esc(o.pair)} · ${o.side.toUpperCase()}</b>
+      <div class="kv"><span>${o.kind === "above" ? "Цена ≥" : "Цена ≤"}</span><b>${fmtPrice(Number(o.trigger_price))}</b></div>
+      <div class="kv"><span>Статус</span><b>${names[o.status] || esc(o.status)}</b></div>
+      <small>${fmtDate(o.created_at)} ${fmtTime(o.created_at)} · ${o.mode.toUpperCase()}</small>
+      ${o.error ? `<p class="warn">${esc(o.error)}</p>` : ""}${o.status === "waiting" ? `<button class="btn ghost wide" data-cancel-order="${o.id}">Отменить заявку</button>` : ""}</div>`).join("") || '<div class="empty">Заявок пока нет. Выберите условие входа на торговом экране.</div>';
+  }
+  async function cancelOrder(id) {
+    try { await api(`/api/orders/${id}`, { method: "DELETE" }); await loadOrders(); toast("Заявка отменена", "good"); } catch (e) { toast(e.message, "err"); }
+  }
+  function protectionSheet(id) {
+    const t = S.open.find((x) => x.id === id); if (!t) return;
+    openSheet(`TP / SL · ${t.pair}`, `Позиция #${id} · ${t.side.toUpperCase()} · ${t.mode.toUpperCase()}`, `
+      <label>Take Profit<input class="input" id="editTP" type="number" step="any" value="${t.tp}"></label><label>Stop Loss<input class="input" id="editSL" type="number" step="any" value="${t.sl}"></label>
+      <p class="muted">Защита проверяется сервером. Увеличение первоначального риска запрещено.</p><button class="btn accent wide" id="saveProtection">Сохранить TP / SL</button>`, () => {
+      $("#saveProtection").onclick = async (e) => { e.target.disabled = true; try {
+        await api(`/api/trade/${id}/protection`, { method: "POST", body: { tp: $("#editTP").value, sl: $("#editSL").value } });
+        closeSheet(); await pollOpen(); toast("Защита обновлена", "good");
+      } catch (err) { toast(err.message, "err"); e.target.disabled = false; } };
+    });
+  }
+  async function exportHistory() {
+    const btn = $("#exportHistory"); btn.disabled = true;
+    try {
+      let rows = [], more = true;
+      while (more && rows.length < 10000) {
+        const d = await api(`/api/trades/history?limit=200&offset=${rows.length}&${historyQuery()}`);
+        rows = rows.concat(d.trades); more = d.has_more;
+      }
+      const keys = ["id", "mode", "pair", "side", "source", "stake", "leverage", "qty", "entry", "tp", "sl", "exit_price", "pnl", "fees_estimate", "close_reason", "opened_at", "closed_at"];
+      const cell = (v) => '"' + String(v ?? "").replace(/"/g, '""') + '"';
+      const csv = "\ufeff" + [keys.join(","), ...rows.map((r) => keys.map((k) => cell(r[k])).join(","))].join("\r\n");
+      const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+      const a = document.createElement("a"); a.href = url; a.download = "blackbox-trades.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast(`Экспортировано ${rows.length} сделок`, "good");
+    } catch (e) { toast(e.message, "err"); } finally { btn.disabled = false; }
+  }
+  async function performanceSheet() {
+    openSheet("Качество автоторговли", "Фактические закрытые auto/copy на активном счёте", '<span class="spinner"></span>');
+    try {
+      const d = await api("/api/strategy/health");
+      $("#sheetBody").innerHTML = `<div class="card"><div class="kv"><span>Последние сделки</span><b>${d.trades}</b></div><div class="kv"><span>Винрейт</span><b>${d.winrate}%</b></div><div class="kv"><span>Net PnL</span><b>${money(Number(d.net_pnl), true)}</b></div><div class="kv"><span>Profit factor</span><b>${d.profit_factor || "—"}</b></div><div class="kv"><span>Убытков подряд</span><b>${d.losing_streak}</b></div><div class="kv"><span>Закрыты раньше 1h</span><b>${d.short_hold_count}</b></div></div>
+        ${d.blocked ? `<p class="warn">${esc(d.reason)}. Пауза до ${fmtDate(d.cooldown_until)} ${fmtTime(d.cooldown_until)}.</p>` : ""}<p>${esc(d.note)}</p><p class="muted">Синтетические примеры и быстрые учебные сделки исключены. Результаты здесь не являются обещанием доходности.</p>`;
+    } catch (e) { $("#sheetBody").textContent = e.message; }
+  }
+  async function activitySheet() {
+    openSheet("Действия аккаунта", "Последние операции вашего UID", '<span class="spinner"></span>');
+    try { const d = await api("/api/user/activity"); $("#sheetBody").innerHTML = d.items.map((r) => `<div class="row-item"><b>${esc(r.action)}</b><br><small>${fmtDate(r.created_at)} ${fmtTime(r.created_at)}</small></div>`).join("") || '<div class="empty">Записей пока нет</div>'; }
+    catch (e) { $("#sheetBody").textContent = e.message; }
+  }
+
   function bind() {
     $("#onbPrev").onclick = () => { if (onbStep > 0) { onbStep--; selHaptic(); renderOnb(); } };
     $("#onbNext").onclick = () => { selHaptic(); if (onbStep >= ONB.length - 1) endOnboarding(true); else { onbStep++; renderOnb(); } };
@@ -1011,8 +1183,19 @@
     $("#pairSelect").onclick = pairSheet;
     $("#pairGridBtn").onclick = pairSheet;
     $("#tfBtn").onclick = tfSheet;
-    $("#typeBtn").onclick = () => { const t = S.chart.type === "candles" ? "line" : "candles"; S.chart.setType(t); $("#typeBtn").classList.toggle("active", t === "line"); toast(t === "line" ? "Линейный график" : "Свечной график"); };
+    $("#typeBtn").onclick = chartSettingsSheet;
     $("#indBtn").onclick = indSheet;
+    $("#chartSettingsBtn").onclick = chartSettingsSheet;
+    $("#fitChartBtn").onclick = () => S.chart.fit();
+    $("#expandChartBtn").onclick = () => { document.body.classList.toggle("chart-expanded"); S.chart._resize(); };
+    $("#orderType").onchange = () => { $("#triggerEntry").hidden = $("#orderType").value === "market"; };
+    $("#leverage").onchange = updatePotential;
+    ["#takeProfit", "#stopLoss"].forEach((id) => $(id).oninput = updatePotential);
+    $("#amountShortcuts").onclick = (e) => { const b = e.target.closest("[data-size]"); if (b) { $("#amount").value = S.amountPct ? Number(b.dataset.size) : Math.floor(S.user.available * Number(b.dataset.size)) / 100; updatePotential(); } };
+    $("#customProtection").onchange = () => { ["#takeProfit", "#stopLoss"].forEach((id) => $(id).disabled = !$("#customProtection").checked); seedProtection(); };
+    $("#protectionSide").onclick = (e) => { const b = e.target.closest("[data-side]"); if (!b) return; S.protectionSide = b.dataset.side; $$("#protectionSide button").forEach((el) => el.classList.toggle("on", el === b)); seedProtection(); };
+    $("#historyFilters").onchange = () => loadHistory(true);
+    $("#exportHistory").onclick = exportHistory;
     $("#buyBtn").onclick = () => placeTrade("buy");
     $("#sellBtn").onclick = () => placeTrade("sell");
     $("#amount").oninput = updatePotential;
@@ -1025,7 +1208,12 @@
       updatePotential();
     };
     $("#historyTabs").onclick = (e) => { const b = e.target.closest("[data-h]"); if (b) { S.histTab = b.dataset.h; loadHistory(true); } };
-    $("#historyList").onclick = (e) => { const b = e.target.closest("[data-close]"); if (b) closeTrade(Number(b.dataset.close)); };
+    $("#historyList").onclick = (e) => {
+      const b = e.target.closest("[data-close]"); if (b) return closeTrade(Number(b.dataset.close));
+      const protect = e.target.closest("[data-protect]"); if (protect) return protectionSheet(Number(protect.dataset.protect));
+      const cancel = e.target.closest("[data-cancel-order]"); if (cancel) return cancelOrder(Number(cancel.dataset.cancelOrder));
+      const chart = e.target.closest("[data-chart]"); if (chart) { if (!S.cfg.pairs.includes(chart.dataset.chart)) return toast("Контракт больше не доступен"); S.pair = chart.dataset.chart; showTab("trade"); renderPairHeader(); loadCandles(); }
+    };
     $("#moreHistory").onclick = () => loadHistory(false);
     $("#copyTabs").onclick = (e) => { const b = e.target.closest("[data-c]"); if (b) { S.copyTab = b.dataset.c; loadCopy(); } };
     $("#copyList").onclick = (e) => {
@@ -1058,7 +1246,11 @@
         toast("Сообщение отправлено", "good");
       } catch (err) { toast(err.message, "err"); }
     };
-    document.body.addEventListener("click", (e) => { const b = e.target.closest("[data-open]"); if (b) openByName(b.dataset.open); });
+    document.body.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-open]"); if (b) openByName(b.dataset.open);
+      const chart = e.target.closest("#sheetBody [data-chart]");
+      if (chart && S.cfg.pairs.includes(chart.dataset.chart)) { S.pair = chart.dataset.chart; closeSheet(); showTab("trade"); renderPairHeader(); loadCandles(); }
+    });
     $("#productHead").onclick = () => ($("#productList").hidden = !$("#productList").hidden);
     $("#productList").onclick = (e) => {
       const b = e.target.closest("[data-product]");
@@ -1070,7 +1262,7 @@
       if (b.dataset.product === "neutral") fundingSheet();
       if (b.dataset.product === "spot") toast("Spot & Margin: сделки исполняются как USDT-перпетуалы с плечом 1–7x вашего уровня");
     };
-    $("#feedBadge").onclick = () => toast("Офлайн-котировки: Bybit сейчас недоступен, график и цены демо-счёта синтетические. Реальные сделки в это время не открываются.", "err");
+    $("#feedBadge").onclick = () => toast("SIM: Bybit сейчас недоступен, котировки синтетические. Реальные сделки в это время не открываются.", "err");
     document.body.addEventListener("click", (e) => { const b = e.target.closest("[data-retry]"); if (b && b.dataset.retry === "copy") loadCopy(); });
     $(".menu-list").onclick = (e) => {
       const li = e.target.closest("[data-go]");
@@ -1115,17 +1307,20 @@
       return;
     }
     const saved = localStorageGet("pair");
+    $("#historyPair").insertAdjacentHTML("beforeend", S.cfg.pairs.map((p) => `<option>${esc(p)}</option>`).join(""));
     if (saved && S.cfg.pairs.includes(saved)) S.pair = saved;
     $("#expiration").innerHTML = S.cfg.expirations.map((x) => `<option value="${x}">${x}</option>`).join("");
     $("#expiration").value = S.user.expiration;
     renderHeader();
-    if (S.chart) S.chart.applyTheme();
+    if (S.chart) { S.chart.applyTheme(); applyChartPrefs(); }
     await pollTickers();
     await loadCandles();
     await pollOpen();
     setInterval(pollTickers, 1000);
     setInterval(pollOpen, 2500);
     setInterval(refreshUser, 15000);
+    setInterval(pollSession, 2000);
+    setInterval(loadOrders, 5000);
     setInterval(() => loadCandles(false), 30000);
     const tab = params.get("tab") || (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param);
     if (["history", "copy", "support", "trade"].includes(tab)) showTab(tab);
@@ -1134,3 +1329,4 @@
   }
   boot();
 })();
+

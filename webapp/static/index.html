@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark light">
   <title>BLACKBOX</title>
-  <link rel="stylesheet" href="/static/styles.css?v=12">
+  <link rel="stylesheet" href="/static/styles.css?v=13">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <!-- TradingView Lightweight Charts v4.2.3 (Apache-2.0), vendored so the app works without a CDN -->
   <script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
@@ -48,7 +48,7 @@
       <button class="pair-select" id="pairSelect">
         <span class="coin" id="pairCoin">₿</span>
         <span class="pair-info">
-          <span class="pair-name"><b id="pairName">BTC</b><button class="feed" id="feedBadge" type="button" aria-label="Офлайн-котировки: биржа недоступна" hidden></button><span class="tag">USDT</span><span class="chg" id="pairChg">0.00%</span>
+          <span class="pair-name"><b id="pairName">BTC</b><span class="feed" id="feedBadge" title="Синтетические котировки: биржа недоступна" hidden>SIM</span><span class="tag">USDT</span><span class="chg" id="pairChg">0.00%</span>
             <svg class="caret" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg></span>
           <span class="pair-sub"><span id="pairPrice">—</span> · <span id="clock">--:--:--</span></span>
         </span>
@@ -62,15 +62,21 @@
       <button class="tool" id="indBtn" data-tour="indicators" aria-label="Индикаторы">
         <svg viewBox="0 0 24 24"><path d="M3 17l5-6 4 3 7-8"/><path d="M15 6h4v4"/></svg>
       </button>
+      <button class="tool" id="chartSettingsBtn" aria-label="Настройки графика">⚙</button><button class="tool" id="fitChartBtn" aria-label="Сброс масштаба">⊞</button><button class="tool" id="expandChartBtn" aria-label="Развернуть график">⛶</button>
       <div class="ind-chips" id="indChips"></div>
     </div>
     <div class="chart-wrap">
       <div class="chart-bg" id="chartBg"></div>
-      <div id="chart"></div>
-      <div id="rsiChart" hidden></div>
+      <div class="chart-ohlc" id="chartOHLC"></div><div id="chart"></div>
+      <div id="rsiChart" hidden></div><div id="macdChart" hidden></div>
       <div class="chart-overlay" id="positionBadge" hidden></div>
     </div>
     <section class="order-panel">
+      <div class="ticket-controls">
+        <label>Исполнение<select id="orderType" class="input"><option value="market">Рыночный ордер</option><option value="below">Вход при цене ≤</option><option value="above">Вход при цене ≥</option></select></label>
+        <label>Плечо<select id="leverage" class="input"></select></label>
+      </div>
+      <div class="trigger-entry" id="triggerEntry" hidden><label>Цена срабатывания<input class="input" id="triggerPrice" type="number" min="0" step="any" inputmode="decimal"></label><small>Локальная условная заявка на 24 ч. При срабатывании отправляется рыночный ордер. Маржа и риск проверяются перед входом.</small></div>
       <div class="order-grid">
         <label class="field" data-tour="amount">
           <span class="field-label"><span data-i18n="amount">Сумма сделки</span> <i class="hint">?</i>
@@ -83,10 +89,18 @@
             <select id="expiration"></select></span>
         </label>
       </div>
+      <div class="amount-shortcuts" id="amountShortcuts"><button data-size="1">1%</button><button data-size="2">2%</button><button data-size="5">5% баланса</button></div>
+      <details class="order-protection"><summary>TP / SL и направление</summary>
+        <div class="seg-tabs" id="protectionSide"><button class="on" data-side="buy">BUY / Long</button><button data-side="sell">SELL / Short</button></div>
+        <label class="switch-row row-item"><span>Свои цены TP / SL</span><input type="checkbox" id="customProtection"><i class="switch"></i></label>
+        <div class="ticket-controls"><label>Take Profit<input class="input" id="takeProfit" type="number" min="0" step="any" inputmode="decimal" disabled></label><label>Stop Loss<input class="input" id="stopLoss" type="number" min="0" step="any" inputmode="decimal" disabled></label></div>
+        <small class="muted">Без своих цен — автоматическая защита по ATR. Риск и плечо ограничены стратегией; TP от 2R.</small>
+      </details>
       <div class="order-meta">
         <span><span data-i18n="profit">Доход при TP</span>: <b class="up" id="potential">+$0.00</b></span>
         <span id="levelInfo" hidden></span>
       </div>
+      <div class="order-risk-note" id="orderRiskNote"></div>
       <div class="order-buttons" data-tour="direction">
         <button class="buy" id="buyBtn"><svg viewBox="0 0 12 12"><path d="M6 1.5l5 8H1z"/></svg> BUY</button>
         <button class="sell" id="sellBtn"><svg viewBox="0 0 12 12"><path d="M6 10.5l5-8H1z"/></svg> SELL</button>
@@ -102,7 +116,14 @@
     </div>
     <div class="seg-tabs" id="historyTabs">
       <button class="on" data-h="open" data-i18n="openTrades">Открытые сделки</button>
-      <button data-h="closed" data-i18n="closedTrades">История сделок</button>
+      <button data-h="closed" data-i18n="closedTrades">История сделок</button><button data-h="orders">Заявки</button>
+    </div>
+    <div class="history-filters" id="historyFilters">
+      <select class="input" id="historyMode"><option value="">Активный счёт</option><option value="demo">DEMO</option><option value="testnet">TESTNET</option><option value="mainnet">MAINNET</option></select>
+      <select class="input" id="historyPair"><option value="">Все пары</option></select>
+      <select class="input" id="historySource"><option value="">Все источники</option><option value="manual">Ручные</option><option value="auto">Автобот</option><option value="training">Учебное демо</option><option value="copy">Копитрейдинг</option></select>
+      <select class="input" id="historyDays"><option value="0">Всё время</option><option value="1">24 часа</option><option value="7">7 дней</option><option value="30">30 дней</option></select>
+      <button class="btn ghost" id="exportHistory">Экспорт CSV</button>
     </div>
     <div class="stats-strip" id="historyStats"></div>
     <div id="historyList" class="list"></div>
@@ -113,12 +134,13 @@
   <main id="view-copy" class="view">
     <div class="panel-head">
       <div class="ph-icon"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M3 19c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 13.5c3 0 5.5 2 5.5 5"/></svg></div>
-      <div><h2 data-i18n="copy">Копитрейдинг</h2><p data-i18n="copySub">Статистика по закрытым сделкам, плюсы и минусы.</p></div>
+      <div><h2 data-i18n="copy">Копитрейдинг</h2><p data-i18n="copySub">Учебные профили и публичные трейдеры.</p></div>
     </div>
     <div class="seg-tabs" id="copyTabs">
       <button class="on" data-c="top"><svg viewBox="0 0 24 24"><path d="M7 4h10v4a5 5 0 0 1-10 0z"/><path d="M7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3"/><path d="M12 13v4M9 20h6M10 17h4"/></svg> <span data-i18n="top20">Топ 20</span></button>
       <button data-c="mine"><span data-i18n="myTraders">Мои трейдеры</span> <i class="pill" id="myCount">0</i></button>
     </div>
+    <p class="copy-data-note">Демо-профили содержат синтетическую историю. Копии открываются по текущей цене только на DEMO.</p>
     <div class="copy-filters">
       <label class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>
         <input id="copySearch" placeholder="Поиск трейдеров…"></label>
@@ -127,7 +149,7 @@
     <div id="copyList" class="list"></div>
     <div class="card note">
       <b>Публичный профиль</b>
-      <p>Включите, чтобы другие могли копировать ваши сделки. Статистика считается только по реальным закрытым сделкам.</p>
+      <p>Включите, чтобы другие могли копировать ваши сделки. Демо-профили содержат синтетическую учебную историю и доступны только на DEMO. Результат копирования считается по вашим фактическим демосделкам с текущими ценами.</p>
       <label class="switch-row"><span>Показывать меня в рейтинге</span><input type="checkbox" id="publicToggle"><i class="switch"></i></label>
     </div>
   </main>
@@ -177,7 +199,7 @@
       <button class="product-head" id="productHead"><i class="logo-mark"></i><span><small>Bybit</small><b id="productName">FUTURES</b></span>
         <svg class="caret" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg></button>
       <div class="product-list" id="productList" hidden>
-        <button data-product="futures" class="on"><i class="logo-mark"></i><span><small>Bybit USDT-M</small><b>FUTURES (до 50x)</b></span><i class="radio"></i></button>
+        <button data-product="futures" class="on"><i class="logo-mark"></i><span><small>Bybit USDT-M</small><b>FUTURES (до 5x)</b></span><i class="radio"></i></button>
         <button data-product="spot"><i class="logo-mark"></i><span><small>Bybit</small><b>SPOT &amp; MARGIN</b></span><i class="radio"></i></button>
         <button data-product="ai"><i class="logo-mark"></i><span><small>BLACKBOX</small><b>AI TRADING</b></span><i class="radio"></i></button>
         <button data-product="neutral"><i class="logo-mark"></i><span><small>Funding</small><b>MARKET-NEUTRAL</b></span><i class="radio"></i></button>
@@ -231,7 +253,8 @@
   <div class="toast" id="toast" hidden></div>
 </div>
 
-<script src="/static/chart.js?v=6"></script>
-<script src="/static/app.js?v=8"></script>
+<script src="/static/chart.js?v=8"></script>
+<script src="/static/app.js?v=9"></script>
 </body>
 </html>
+

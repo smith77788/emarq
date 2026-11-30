@@ -861,6 +861,8 @@ class TelegramSessionUI:
         self.scan_msg: Message | None = None
         self.stop_msg: Message | None = None
         self.cycle = 1
+        self.progress_msg: Message | None = None
+        self.progress_at = 0.0
 
     async def _send(self, text: str, **kw) -> Message | None:
         try:
@@ -869,11 +871,35 @@ class TelegramSessionUI:
             log.info("session send failed: %s", exc)
             return None
 
+    async def progress(self, state: dict) -> None:
+        # Telegram edit limits: at most one heartbeat per two seconds, plus stage transitions.
+        now = time.monotonic()
+        if state["step"] == 4 and now - self.progress_at < 2:
+            return
+        self.progress_at = now
+        step = state["step"]
+        names = ["Рынок", "Сигнал и риск", "Открытие", "Контроль TP/SL", "Результат"]
+        rows = "\n".join(f"{'✅' if i < step else '⏳' if i == step else '○'} {i}. {n}"
+                         for i, n in enumerate(names, 1))
+        text = (f"<b>Уровень {self.user['level']}/5 · цикл {state['cycle']}/{state['total']}</b>\n"
+                f"{rows}\n\n<b>{e(state['detail'])}</b>\n"
+                f"Обновлено {datetime.now(timezone.utc):%H:%M:%S} UTC")
+        if self.user["mode"] == config.MODE_DEMO and self.user["demo_progress"] < 5:
+            text += f"\n<i>Быстрое DEMO · до {at.DEMO_CYCLE_SECONDS} с на позицию</i>"
+        try:
+            if self.progress_msg:
+                await self.progress_msg.edit_text(text, reply_markup=kb.stop_kb())
+            else:
+                self.progress_msg = await self._send(text, reply_markup=kb.stop_kb())
+        except (TelegramBadRequest, TelegramForbiddenError):
+            pass
+
     async def scanning(self, scanned: int, total: int) -> None:
         bar_n = round(10 * scanned / max(1, total))
         text = (f"<b>Сканирую рынок</b> · {scanned}/{total}\n"
-                f"<code>{'■' * bar_n}{'□' * (10 - bar_n)}</code>\n"
-                "<blockquote>RSI · MACD · MA50 · MA200 · таймфрейм 1h</blockquote>")
+                f"{'■' * bar_n}{'□' * (10 - bar_n)}\n"
+                "<blockquote>RSI · MACD · MA50 · MA200 · таймфрейм 1h</blockquote>"
+                f"Обновлено {datetime.now(timezone.utc):%H:%M:%S} UTC")
         if self.scan_msg is None:
             self.scan_msg = await self._send(text)
             return
@@ -887,8 +913,9 @@ class TelegramSessionUI:
         self.scan_msg = None
         arrow = "BUY ▲" if signal.direction == "buy" else "SELL ▼"
         offline = "\n<i>Офлайн-котировки: Bybit недоступен</i>" if signal.source == "offline" else ""
-        card = (f"<b>Сигнал найден</b> · {signal.pair}{' · цикл ' + str(cycle) if cycle > 1 else ''}\n\n"
-                f"<pre>{e(signal.code())}</pre>\n"
+        title = "Учебный пример" if self.user["mode"] == config.MODE_DEMO and self.user["demo_progress"] < 5 else "Сигнал найден"
+        card = (f"<b>{title}</b> · {signal.pair}{' · цикл ' + str(cycle) if cycle > 1 else ''}\n\n"
+                f"<blockquote>{e(signal.code())}</blockquote>\n"
                 f"{e(signal.reason)}\n\nНаправление <b>{arrow}</b> · сила {signal.score:.0f}/100{offline}")
         lv = config.get_level(self.user["level"])
         plan_info = {"level": lv.name, "risk_pct": lv.risk_pct, "atr": signal.atr, "price": signal.price}
@@ -897,7 +924,7 @@ class TelegramSessionUI:
                 card += "\n\n" + extra(signal, plan_info)
             except Exception:  # noqa: BLE001 - add-ons must never break the session
                 log.exception("signal card extra failed")
-        if cycle == 1:
+        if cycle == 1 and self.user["mode"] != config.MODE_DEMO:
             try:
                 p = signal.price
                 plan = at.make_plan(signal.pair, signal.direction, p, 10_000, lv, atr=signal.atr)
@@ -907,12 +934,12 @@ class TelegramSessionUI:
                 fits = len(card) <= 1000
                 await self.bot.send_photo(self.chat_id, BufferedInputFile(png, "signal.png"),
                                           caption=card if fits else None,
-                                          reply_markup=kb.signal_kb(signal.code()) if fits else None)
+                                          reply_markup=None)
                 if fits:
                     return
             except Exception:  # noqa: BLE001 - chart is decorative, fall back to text
                 log.exception("signal chart failed")
-        await self._send(card, reply_markup=kb.signal_kb(signal.code()))
+        await self._send(card)
 
     async def no_setup(self, best: Signal, cycle: int) -> None:
         self.scan_msg = None
@@ -922,6 +949,8 @@ class TelegramSessionUI:
                          "Orbis возвращён. Без подтверждённого сетапа бот в рынок не входит.")
 
     async def session_started(self, signal: Signal, info: dict) -> None:
+        if self.user["mode"] == config.MODE_DEMO:
+            return  # progress message already includes controls; avoid blocking training on image uploads
         lv: config.Level = info["level"]
         try:
             png = await asyncio.to_thread(charts.session_banner, signal.pair, info["stake"], info["expiration"], lv)
@@ -955,6 +984,11 @@ class TelegramSessionUI:
                              disable_notification=silent)
 
     async def finished(self, s: dict) -> None:
+        if self.progress_msg:
+            try:
+                await self.progress_msg.edit_text("✅ Сессия завершена · результат сохранён в истории")
+            except TelegramBadRequest:
+                pass
         if self.stop_msg:
             try:
                 await self.stop_msg.edit_reply_markup(reply_markup=None)
@@ -973,11 +1007,11 @@ class TelegramSessionUI:
         n = s["wins"] + s["losses"]
         head = (f"<b>Уровень {lv.id} из {len(config.LEVELS)} пройден</b> · {lv.name}" if s["level_passed"] else
                 f"<b>Сессия {lv.name} завершена</b>" + (" (остановлена)" if s["status"] == "stopped" else ""))
-        table = (f"<pre>Экспирация   {s['expiration']}\n"
+        table = (f"<blockquote>Экспирация   {s['expiration']}\n"
                  f"Циклы        {len(s['cycles'])}\n"
                  f"Точность     {s['accuracy']}% ({s['wins']}/{n})\n"
                  f"Баланс       {money(s['start_balance'])} → {money(s['end_balance'])}\n"
-                 f"Orbis        {s['mints_left']}</pre>")
+                 f"Orbis        {s['mints_left']}</blockquote>")
         profit = f"Профит: <b>{money(s['pnl'], True)}</b> {'🟢' if s['pnl'] >= 0 else '🔴'}"
         extra = ""
         if s["pnl"] < 0:
@@ -990,8 +1024,8 @@ class TelegramSessionUI:
             extra += f"\nОткрыт уровень {nxt.id}: <b>{nxt.name}</b>"
             await db.update_user(self.user["id"], level=nxt.id)
         elif s["level_passed"]:
-            extra += ("\n<b>Все 5 уровней пройдены.</b> Ты видел, как бот работает на реальных котировках: "
-                      "и прибыльные циклы, и стопы. Дальше можно продолжать на демо или подключить свой счёт Bybit.")
+            extra += ("\n<b>Все 5 уровней пройдены.</b> Ты видел, как работает учебная демосессия: "
+                      "и прибыльные циклы, и стопы. Учебные 8-секундные сделки не оценивают доходность стратегии. Дальше можно продолжать на демо.")
         caption = f"{head}\n\n{table}\n{profit}{extra}"
         markup = kb.after_session(s["mode"], s["level_passed"] and lv.id < len(config.LEVELS))
         # Тихий режим (#11): итог сессии — важное событие (в calm приходит без звука, в digest — в сводку).
@@ -1008,6 +1042,11 @@ class TelegramSessionUI:
         await self._send(caption, reply_markup=markup, disable_notification=silent)
 
     async def failed(self, message: str) -> None:
+        if self.progress_msg:
+            try:
+                await self.progress_msg.edit_text(f"⚠️ Сессия остановлена: {e(message)}", reply_markup=kb.back_main())
+            except TelegramBadRequest:
+                pass
         if self.stop_msg:
             try:
                 await self.stop_msg.edit_reply_markup(reply_markup=None)
@@ -1034,14 +1073,15 @@ async def _launch_autotrade(bot: Bot, chat_id: int, user_id: int) -> None:
                f"Плечо до {level.leverage}x\n"
                f"Экспирация {user['expiration']}\n"
                f"Циклов {level.cycles} · 1 Orbis за цикл</blockquote>\n"
-               + ("<i>Демо-счёт: реальные котировки Bybit, виртуальные деньги.</i>"
+               + ("<i>Демо-счёт: виртуальные деньги. Источник котировок показан в сигнале.</i>"
                   if user["mode"] == config.MODE_DEMO else
                   f"<i>Реальные ордера на Bybit {mode_label(user)} с биржевыми TP/SL.</i>"))
     # The banner is decoration: a render or upload failure must never block the session itself.
     try:
-        banner = await asyncio.to_thread(charts.level_banner, level, stake_hint, user["expiration"],
-                                         mode_label(user))
-        await bot.send_photo(chat_id, BufferedInputFile(banner, f"level{level.id}.png"), caption=caption)
+        if user["mode"] == config.MODE_DEMO:
+            await bot.send_message(chat_id, caption + f"\n<b>Быстрое демо: {at.DEMO_CYCLE_SECONDS} с на позицию.</b>")
+        else:
+            await _send_level_banner(bot, chat_id, user, level, stake_hint, caption)
     except Exception:  # noqa: BLE001
         log.exception("level banner failed for user %s", user_id)
         await bot.send_message(chat_id, caption)
@@ -1051,6 +1091,11 @@ async def _launch_autotrade(bot: Bot, chat_id: int, user_id: int) -> None:
     except at.TradeError as exc:
         await bot.send_message(chat_id, f"⚠️ {e(str(exc))}", reply_markup=kb.back_main())
     await schedule_pin_update(user_id)
+
+
+async def _send_level_banner(bot, chat_id, user, level, stake_hint, caption):
+    banner = await asyncio.to_thread(charts.level_banner, level, stake_hint, user["expiration"], mode_label(user))
+    await bot.send_photo(chat_id, BufferedInputFile(banner, f"level{level.id}.png"), caption=caption)
 
 
 async def launch_autotrade(bot: Bot, chat_id: int, user_id: int) -> None:
@@ -1256,3 +1301,4 @@ async def fallback(message: Message) -> None:
     await message.answer("🤔 Не понял сообщение. Все действия — на кнопках внизу экрана, а ниже — главное меню.",
                          reply_markup=kb.reply_menu(user["mode"]))
     await send_main_menu(message, user)
+

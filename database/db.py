@@ -318,6 +318,15 @@ MIGRATIONS: list[tuple[int, str, list[str]]] = [
         "CREATE INDEX IF NOT EXISTS ix_demo_ledger_user ON demo_ledger(user_id, id)",
         "CREATE UNIQUE INDEX IF NOT EXISTS ux_demo_ledger_ref ON demo_ledger(ref) WHERE ref IS NOT NULL",
     ]),
+    (4, "persistent trigger tickets and copy execution receipts", [
+        "CREATE TABLE IF NOT EXISTS order_tickets (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, "
+        "mode TEXT NOT NULL, pair TEXT NOT NULL, side TEXT NOT NULL, kind TEXT NOT NULL, trigger_price TEXT NOT NULL, "
+        "payload TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', trade_id INTEGER, error TEXT, "
+        "created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS ix_tickets_user ON order_tickets(user_id, status)",
+        "CREATE TABLE IF NOT EXISTS copy_receipts (follower_id INTEGER NOT NULL, leader_trade_id INTEGER NOT NULL, "
+        "trade_id INTEGER NOT NULL, PRIMARY KEY (follower_id, leader_trade_id))",
+    ]),
     # NB: a UNIQUE index on open real trades per pair was considered and rejected: it would make
     # the INSERT fail AFTER the exchange already filled the order, turning a duplicate into an
     # untracked position. The per-(user, mode) lock in services/autotrader.open_trade prevents it.
@@ -814,11 +823,19 @@ async def pending_trades(older_than: float = 0.0) -> list[dict]:
 
 
 async def update_trade(trade_id: int, **fields: Any) -> None:
-    allowed = {"sl", "be_moved", "pyramided", "risk_usd"}
+    allowed = {"sl", "tp", "expires_at", "be_moved", "pyramided", "risk_usd"}
     if set(fields) - allowed:
         raise ValueError("bad trade fields")
     cols = ", ".join(f"{k} = ?" for k in fields)
     await execute(f"UPDATE trades SET {cols} WHERE id = ?", (*fields.values(), trade_id))  # guard: allow (whitelisted identifiers)
+
+
+async def transition_ticket(order_id: int, user_id: int, expected: str, new_status: str) -> bool:
+    async with _lock:
+        cur = await conn().execute("UPDATE order_tickets SET status = ? WHERE id = ? AND user_id = ? AND status = ?",
+                                   (new_status, order_id, user_id, expected))
+        await conn().commit()
+        return cur.rowcount == 1
 
 
 async def child_trades(parent_id: int) -> list[dict]:
@@ -1081,3 +1098,4 @@ async def find_key_owner(mode: str, uid: str) -> int | None:
     row = await fetchone("SELECT user_id FROM api_keys WHERE mode = ? AND CAST(json_extract(info, '$.uid') AS TEXT) = ? LIMIT 1",
                          (mode, str(uid)))
     return int(row["user_id"]) if row else None
+

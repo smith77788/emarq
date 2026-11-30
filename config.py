@@ -127,11 +127,11 @@ DEMO_START_BALANCE = 10_000.0
 
 # ----------------------------------------------------------------- trading pairs
 PAIRS = [
-    "BTC/USDT", "ETH/USDT", "SOL/USDT", "TON/USDT", "XRP/USDT",
+    "BTC/USDT", "ETH/USDT", "SOL/USDT", "GRAM/USDT", "XRP/USDT",
     "DOGE/USDT", "AVAX/USDT", "LINK/USDT", "ADA/USDT", "NEAR/USDT",
     "SUI/USDT", "APT/USDT", "ARB/USDT", "OP/USDT", "DOT/USDT",
 ]
-TIMEFRAMES = ["1m", "5m", "15m", "1h", "4h"]
+TIMEFRAMES = ["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "1d"]
 SCAN_TIMEFRAME = "1h"
 
 
@@ -250,3 +250,4 @@ COPY_EXPIRATION = "1h"
 # Demo traders on the copytrading board (badge «Демо», history simulated on real quotes,
 # copying allowed on DEMO only) — see services/sample_traders.py
 DEMO_TRADERS = _env_bool("DEMO_TRADERS", True)
+

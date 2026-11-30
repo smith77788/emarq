@@ -164,7 +164,8 @@ def back_main() -> InlineKeyboardMarkup:
 
 # -------------------------------------------------------------- session flow
 def signal_kb(code: str) -> InlineKeyboardMarkup:
-    return _rows([btn("Копировать код", "copy", copy_text=CopyTextButton(text=code[:256]))])
+    """Legacy callers receive navigation, never a code-copy control."""
+    return back_main()
 
 
 def stop_kb() -> InlineKeyboardMarkup:
@@ -335,3 +336,4 @@ def faq_back() -> InlineKeyboardMarkup:
 
 def trade_closed_kb() -> InlineKeyboardMarkup:
     return _rows([_webapp_btn("Открыть историю", "history", icon="history", style=PRIMARY)])
+

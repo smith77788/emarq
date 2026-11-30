@@ -513,9 +513,8 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .tool:active, .square-btn:active, .tabbar button:active, .seg-tabs button:active, .opt:active, .copy-btn:active,
 .pair-item:active, .row-item:active, .quick-cats button:active, .x:active, .leader[data-id]:active { transform: scale(.98); transition: transform 80ms ease-out; }
 .leader[data-id]:active { background: color-mix(in srgb, var(--bg), var(--text) 4%); }
-/* offline feed: the 6px dot is a button with a hint (spec 7, brand: offline is always labelled) */
-button.feed { padding: 0; border: 0; cursor: pointer; overflow: visible; position: relative; background: var(--red); box-shadow: 0 0 0 3px var(--red-dim); }
-button.feed::after { content: ""; position: absolute; inset: -12px; }
+/* offline feed: the SIM label (railway) also explains itself on tap */
+#feedBadge { cursor: pointer; }
 
 /* mascot «Штурман» (spec 12.7): rendered PNG with alpha, no CSS shadow */
 .mascot-face.img { background: url("/static/img/mascot-point.png") center / 112% no-repeat var(--surface-raised); }
@@ -527,3 +526,44 @@ button.feed::after { content: ""; position: absolute; inset: -12px; }
 .chart-bg { position: absolute; inset: 0; z-index: 0; pointer-events: none; background: center / cover no-repeat; opacity: 0; transition: opacity 300ms var(--ease); }
 .chart-bg.on { opacity: 1; }
 .chart-wrap > #chart { position: relative; z-index: 1; }
+
+/* Trading workspace: all controls remain reachable on a narrow Telegram viewport. */
+.tools-row { flex-wrap: wrap; }
+.chart-ohlc { position: absolute; z-index: 3; top: 8px; left: 12px; max-width: calc(100% - 85px); font-size: 10px; color: var(--text-2); pointer-events: none; background: var(--bg); padding: 3px; }
+#macdChart { height: 100px; border-top: 1px solid var(--border); }
+#rsiChart { height: 100px; }
+.ticket-controls, .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ticket-controls { margin: 10px 0; }
+.ticket-controls label, .trigger-entry label { display: block; min-width: 0; color: var(--text-2); font-size: 12px; }
+.ticket-controls .input, .trigger-entry .input { width: 100%; margin-top: 6px; min-width: 0; }
+.trigger-entry small { display: block; color: var(--text-2); padding: 8px 0; line-height: 1.5; }
+.amount-shortcuts { display: flex; gap: 8px; margin: 10px 0; }
+.amount-shortcuts button { flex: 1; padding: 8px; border: 1px solid var(--border); border-radius: 8px; color: var(--text); background: var(--bg); }
+.order-protection { margin: 12px 0; border: 1px solid var(--border); padding: 12px; border-radius: 10px; }
+.order-protection summary, .trade-details summary { cursor: pointer; color: var(--text-2); font-size: 13px; }
+.order-protection small { display: block; line-height: 1.5; }
+.trade-details { padding: 12px; border-top: 1px solid var(--border); }
+.detail-grid { margin: 12px 0; color: var(--text-2); font-size: 12px; }
+.detail-grid b { display: block; color: var(--text); font-variant-numeric: tabular-nums; margin-top: 4px; overflow-wrap: anywhere; }
+.trade-card .tc-bot b { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; font-size: 12px; }
+.trade-card .tc-top { flex-wrap: wrap; gap: 6px; }
+.position-actions { display: grid; gap: 6px; }
+.position-actions .btn { font-size: 12px; padding: 7px 10px; min-height: 34px; }
+.history-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+.history-filters .input { min-width: 0; width: 100%; font-size: 12px; }
+.history-filters .btn { grid-column: 1 / -1; }
+.seg-tabs button { min-width: 0; }
+.ld-main[role=button] { cursor: pointer; }
+#aiProgress { line-height: 1.8; padding: 12px 0; font-size: 13px; }
+#aiProgress .progress { margin: 10px 0; }
+#aiSignal { margin-top: 12px; }
+.chart-expanded .chart-wrap { position: fixed; top: 170px; left: 0; right: 0; bottom: calc(var(--nav-h) + 8px); z-index: 35; margin: 0; overflow-y: auto; }
+.chart-expanded #chart { height: calc(100dvh - 260px) !important; }
+@media (max-width: 380px) { .tools-row { gap: 4px; } .tool { min-width: 32px; padding: 6px; } .trade-card .tc-mid { gap: 8px; } .tc-top .src { font-size: 10px; } }
+.order-risk-note { color: var(--text-2); font-size: 11px; line-height: 1.5; margin: 10px 0; }
+.feed { width: auto; height: auto; border-radius: 4px; padding: 1px 4px; font-size: 9px; color: var(--bg); }
+#historyTabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#historyTabs button { font-size: 11px; padding: 0 4px; }
+.copy-data-note { color: var(--text-2); font-size: 12px; line-height: 1.5; margin: 0 0 14px; }
+.toast { animation-name: toast-enter; overflow-wrap: anywhere; white-space: normal; }
+@keyframes toast-enter { from { opacity: 0; transform: translate(-50%, 4px); } to { opacity: 1; transform: translate(-50%, 0); } }
