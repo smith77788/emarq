@@ -34,7 +34,7 @@ try:  # pandas-ta is optional; native implementations are used as a fallback.
 except Exception:  # pragma: no cover - depends on installed numpy/pandas versions
     _ta = None
 
-TF_SECONDS = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400}
+TF_SECONDS = {"1m": 60, "3m": 180, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "2h": 7200, "4h": 14400, "1d": 86400}
 
 
 class ExchangeError(Exception):
@@ -56,7 +56,9 @@ def _rsi(close: pd.Series, length: int = 14) -> pd.Series:
     gain = delta.clip(lower=0).ewm(alpha=1 / length, adjust=False).mean()
     loss = (-delta.clip(upper=0)).ewm(alpha=1 / length, adjust=False).mean()
     rs = gain / loss.replace(0, np.nan)
-    return (100 - 100 / (1 + rs)).fillna(50)
+    result = 100 - 100 / (1 + rs)
+    result = result.mask((loss == 0) & (gain > 0), 100)
+    return result.fillna(50)
 
 
 def add_indicators(df: pd.DataFrame) -> pd.DataFrame:
@@ -124,7 +126,7 @@ class Signal:
         return {k: getattr(self, k) for k in (
             "pair", "direction", "score", "price", "rsi", "rsi_state", "macd_state", "ma50_state",
             "ma200_state", "macd_hist", "reason", "source", "qualified", "regime", "atr", "atr_rank",
-            "vol_blocked")}
+            "vol_blocked", "extra")}
 
     def code(self) -> str:
         """Copyable plain-text block used by the bot's "КОПИРОВАТЬ КОД" button."""
@@ -200,12 +202,13 @@ def evaluate_mtf(pair: str, regime_df: pd.DataFrame, entry_df: pd.DataFrame, sou
     return Signal(pair, direction, round(min(100.0, score), 1), price, round(rsi, 2), rsi_state, macd_state,
                   _relation(price, float(c["ma50"])), _relation(price, float(c["ma200"])), h0,
                   ", ".join(reasons) + ".", source, qualified=qualified, regime=regime,
-                  atr=float(c["atr"]), atr_rank=round(atr_rank, 1), vol_blocked=vol_blocked)
+                  atr=float(c["atr"]), atr_rank=round(atr_rank, 1), vol_blocked=vol_blocked,
+                  extra={"entry_candle": int(entry_df.index[-2].timestamp()), "strategy_version": "mtf-v2"})
 
 
 # ---------------------------------------------------------------- offline feed
 BASE_PRICES = {
-    "BTC/USDT": 66800, "ETH/USDT": 3200, "SOL/USDT": 145, "TON/USDT": 5.4, "XRP/USDT": 0.55,
+    "BTC/USDT": 66800, "ETH/USDT": 3200, "SOL/USDT": 145, "GRAM/USDT": 5.4, "TON/USDT": 5.4, "XRP/USDT": 0.55,
     "DOGE/USDT": 0.14, "AVAX/USDT": 28, "LINK/USDT": 14, "ADA/USDT": 0.42, "NEAR/USDT": 5.1,
     "SUI/USDT": 1.1, "APT/USDT": 8.2, "ARB/USDT": 0.75, "OP/USDT": 1.6, "DOT/USDT": 6.2,
 }
@@ -298,6 +301,28 @@ class MarketData:
         self.last_live_at = 0.0                  # last successful live public response
         self.last_error = ""                     # last public-API error class, for /api/health
         self._last_live_try = 0.0
+        self._catalog_at = 0.0
+
+    @property
+    def pairs(self) -> list[str]:
+        """Configured universe, renamed and filtered by live contract availability.
+
+        The chain called TON remains valid for deposits; only the trading ticker changed.
+        Never relabel existing positions or their historical execution prices.
+        """
+        return [p for p in self.candidates if p not in self.missing_pairs]
+
+    @property
+    def candidates(self) -> list[str]:
+        return list(dict.fromkeys("GRAM/USDT" if p == "TON/USDT" else p for p in config.PAIRS))
+
+    @staticmethod
+    def active_contract(m: dict | None) -> bool:
+        if not m:
+            return False
+        return (m.get("active") is not False and m.get("linear") is True
+                and m.get("swap") is True and m.get("settle") == "USDT"
+                and (m.get("info") or {}).get("status", "Trading") == "Trading")
 
     @property
     def public(self) -> ccxt.bybit:
@@ -350,18 +375,21 @@ class MarketData:
         One unknown symbol used to make ccxt raise BadSymbol for the whole ticker request, which
         flipped the entire platform to the synthetic feed."""
         try:
-            markets = await asyncio.wait_for(self.public.load_markets(), timeout=20)
+            markets = await asyncio.wait_for(self.public.load_markets(reload=True), timeout=20)
+            if not markets:
+                raise ExchangeError("Empty instrument catalog")
         except Exception as exc:  # noqa: BLE001 - network: the regular fail-over handles it
             self.last_error = type(exc).__name__
             log.warning("cannot load Bybit markets to validate pairs: %s", type(exc).__name__)
             return self.missing_pairs
         markets_cache.put(config.MODE_MAINNET, markets, getattr(self.public, "currencies", None))
         missing = []
-        for p in config.PAIRS:
+        for p in self.candidates:
             m = markets.get(to_swap(p))
-            if not m or m.get("active") is False or not m.get("linear", True):
+            if not self.active_contract(m):
                 missing.append(p)
         self.missing_pairs = missing
+        self._catalog_at = time.time()
         if missing:
             msg = (f"Пары из config.PAIRS не найдены на Bybit как активные линейные бессрочные контракты: "
                    f"{', '.join(missing)}. Котировок и сигналов по ним не будет; уберите их из списка.")
@@ -416,6 +444,8 @@ class MarketData:
             if time.time() - self._tickers_ts < 1.0 and self._tickers:
                 return self._tickers
             result: dict[str, dict] = {}
+            if self._should_try_live() and time.time() - self._catalog_at > 300:
+                await self.validate_pairs()
             if self._should_try_live():
                 try:
                     # Ask for ALL linear tickers and pick ours: passing a symbol list makes ccxt raise
@@ -423,10 +453,11 @@ class MarketData:
                     # every pair to synthetic prices.
                     raw = await asyncio.wait_for(
                         self.public.fetch_tickers(None, {"category": "linear"}), timeout=8)
-                    wanted = {to_swap(p): p for p in config.PAIRS}
+                    wanted = {to_swap(p): p for p in self.candidates}
                     for sym, t in raw.items():
                         pair = wanted.get(sym)
-                        if pair is None or not t.get("last"):
+                        meta = (getattr(self.public, "markets", None) or {}).get(sym)
+                        if pair is None or not t.get("last") or (meta and not self.active_contract(meta)):
                             continue
                         result[pair] = {"symbol": pair, "last": t.get("last"),
                                         "percentage": t.get("percentage"), "high": t.get("high"),
@@ -434,7 +465,7 @@ class MarketData:
                                         "source": "bybit"}
                     if not result:
                         raise ccxt.ExchangeError("Bybit returned no tickers for configured pairs")
-                    absent = sorted(set(config.PAIRS) - set(result))
+                    absent = sorted(set(self.candidates) - set(result))
                     if absent != self.missing_pairs and absent:
                         log.error("Bybit returned no ticker for: %s (other pairs stay live)", ", ".join(absent))
                     self.missing_pairs = absent
@@ -442,7 +473,7 @@ class MarketData:
                 except Exception as exc:  # noqa: BLE001 - any network/exchange failure
                     self._fail(exc)
             if not result:
-                result = {p: self._offline.ticker(p) for p in config.PAIRS}
+                result = {p: self._offline.ticker(p) for p in self.pairs}
             self._tickers, self._tickers_ts = result, time.time()
             return result
 
@@ -459,7 +490,7 @@ class MarketData:
                     end_ts: float | None = None) -> list[list[float]]:
         """Candle series for a pair. With ``end_ts`` (unix seconds) returns ``limit`` bars
         ending at/just before that time — used to page older history on scroll-back."""
-        if pair not in config.PAIRS:
+        if pair not in self.pairs:
             raise ExchangeError("Неизвестная пара")
         step = TF_SECONDS.get(timeframe, 60)
         end_bucket = None if end_ts is None else int(end_ts // step)
@@ -520,8 +551,9 @@ class MarketData:
         return df
 
     async def analyze(self, pair: str) -> Signal:
-        regime_df = await self.frame(pair, config.REGIME_TIMEFRAME, 250)
-        entry_df = await self.frame(pair, config.ENTRY_TIMEFRAME, 1000)
+        regime_df, entry_df = await asyncio.gather(
+            self.frame(pair, config.REGIME_TIMEFRAME, 250),
+            self.frame(pair, config.ENTRY_TIMEFRAME, 1000))
         # the signal's source is the worst of its inputs, not the global flag at this instant:
         # a frame built from synthetic candles must never be labelled "bybit"
         srcs = {regime_df.attrs.get("source", "bybit"), entry_df.attrs.get("source", "bybit"), self.source}
@@ -531,7 +563,7 @@ class MarketData:
     async def scan(self, pairs: list[str] | None = None,
                    min_score: float = 0.0) -> tuple[Signal | None, list[Signal]]:
         """Analyse all pairs concurrently; best = strongest QUALIFIED setup (or None)."""
-        pairs = pairs or config.PAIRS
+        pairs = pairs or self.pairs
         results = await asyncio.gather(*(self.analyze(p) for p in pairs), return_exceptions=True)
         signals = [r for r in results if isinstance(r, Signal)]
         for p, r in zip(pairs, results):
@@ -558,7 +590,7 @@ class MarketData:
         if not self._should_try_live():
             raise ExchangeError("Bybit недоступен — данные о фандинге получить нельзя")
         try:
-            raw = await asyncio.wait_for(self.public.fetch_funding_rates([to_swap(p) for p in config.PAIRS]), 10)
+            raw = await asyncio.wait_for(self.public.fetch_funding_rates([to_swap(p) for p in self.pairs]), 10)
             self._mark_live()
         except Exception as exc:  # noqa: BLE001
             self._fail(exc)
@@ -1132,6 +1164,23 @@ async def last_closed_pnl(mode: str, keys: tuple[str, str], pair: str, since_ms:
     return await _with_client(mode, keys, run)
 
 
+async def set_position_protection(mode: str, keys: tuple[str, str], pair: str, tp, sl) -> None:
+    async def run(ex):
+        await ex.load_markets()
+        symbol = to_swap(pair)
+        last = (await ex.fetch_ticker(symbol))["last"]
+        # Direction is verified by the caller and the exchange position itself.
+        positions = await ex.fetch_positions([symbol])
+        position = next((p for p in positions if p.get("contracts")), None)
+        if not position:
+            raise ExchangeError("Биржа не вернула открытую позицию")
+        check_tpsl("buy" if position["side"] == "long" else "sell", last, tp, sl)
+        await ex.private_post_v5_position_trading_stop({"category": "linear", "symbol": ex.market(symbol)["id"],
+            "takeProfit": ex.price_to_precision(symbol, tp), "stopLoss": ex.price_to_precision(symbol, sl),
+            "tpslMode": "Full", "positionIdx": 0})
+    await _with_client(mode, keys, run)
+
+
 async def set_stop_loss(mode: str, keys: tuple[str, str], pair: str, stop: float) -> None:
     """Move the exchange-side stop of an open position (used for breakeven)."""
     symbol = to_swap(pair)
@@ -1143,3 +1192,4 @@ async def set_stop_loss(mode: str, keys: tuple[str, str], pair: str, stop: float
             "stopLoss": ex.price_to_precision(symbol, stop), "tpslMode": "Full",
         })
     await _with_client(mode, keys, run)
+
