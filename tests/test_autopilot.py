@@ -12,6 +12,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from bot.config import settings
+import bot.config as _cfg
+_cfg.OWNER_TG_IDS = ()   # admin-count assertions below use only the test ADMIN_TG_IDS
 from bot.db.database import init_db
 from bot.league import store as lg, service
 from bot.floor import store as hall_store, engine

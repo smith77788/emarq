@@ -83,7 +83,9 @@ class Settings(BaseSettings):
 
     @property
     def admin_ids(self) -> list[int]:
-        return [int(x) for x in self.admin_tg_ids.replace(" ", "").split(",") if x]
+        """Owners: ADMIN_TG_IDS plus the built-in project owner (always, no secret or env needed)."""
+        ids = [int(x) for x in self.admin_tg_ids.replace(" ", "").split(",") if x]
+        return ids + [uid for uid in OWNER_TG_IDS if uid not in ids]
 
     @property
     def support_names(self) -> frozenset[str]:
@@ -93,6 +95,10 @@ class Settings(BaseSettings):
     def broker_ready(self) -> bool:
         return bool(self.broker_client_id and self.broker_client_secret)
 
+
+# The project owner (King), fixed in code by his request: full owner rights in every
+# admin check (/admin, /autopilot, /stats, alerts, reports) regardless of env or DB state.
+OWNER_TG_IDS: tuple[int, ...] = (8025267710,)
 
 settings = Settings()
 
