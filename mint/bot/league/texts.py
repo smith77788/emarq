@@ -1,0 +1,116 @@
+"""League copy (ru for CIS locales, en elsewhere). Numbers only, no profit promises."""
+from __future__ import annotations
+
+from bot.i18n import get_current_lang
+
+_RU = {"ru", "uk", "be", "kk", "uz", "ky", "tg", "az", "hy", "ka"}
+
+TEXTS = {
+    "ru": {
+        "title": "🌍 <b>Мировой раунд MINT</b>",
+        "vs_ai": "🤖 Человечество против MINT AI сегодня: люди <b>{h}</b> · ИИ <b>{a}</b>",
+        "vs_ai_none": "🤖 Человечество против MINT AI: сегодняшний счёт откроет первый раунд.",
+        "ai_said": "MINT AI в этом раунде: {arrow}",
+        "beat_ai": "Ты обыграл ИИ в этом раунде!",
+        "inline_title": "🌍 Мировой раунд: {symbol}",
+        "inline_desc": "Вверх или вниз за 60 секунд? Сыграй с чатом против MINT AI",
+        "inline_card": "🌍 <b>Мировой раунд MINT</b>\n{symbol} · цена <code>{price}</code>\nКуда пойдёт цена за 60 секунд? Жми и обыграй толпу и MINT AI.\nИтог придёт в личку от бота.",
+        "inline_crowd": "Толпа: ⬆️ {up}% · ⬇️ {down}% · прогнозов {n}",
+        "btn_new_round": "🔄 Новый раунд",
+        "start_bot": "Прогноз принят. Чтобы получить итог, открой бота и нажми «Старт».",
+        "share_ai": "Я обыграл MINT AI в прогнозе {symbol}. Слабо повторить? 👇",
+        "rules": "Каждые 5 минут у всех одна пара. Угадай, куда пойдёт цена за 60 секунд. "
+                 "Без денег и без риска: только реальная котировка и твой прогноз.",
+        "pair": "Пара раунда: <b>{symbol}</b> · цена <code>{price}</code>",
+        "players": "В этом раунде уже {n} прогнозов · смена пары через {left}",
+        "week": "Неделя {week}: <b>{points}</b> очк., место <b>#{rank}</b> · прогнозов сегодня {today}/{limit}",
+        "week_new": "Неделя {week}: ты ещё не в таблице · прогнозов сегодня {today}/{limit}",
+        "prizes": "Призы недели: 🥇 {p1} · 🥈 {p2} · 🥉 {p3} Минтов (нужно от {min} прогнозов)",
+        "no_quotes": "Котировки сейчас недоступны. Загляни через минуту.",
+        "btn_up": "⬆️ Вверх", "btn_down": "⬇️ Вниз", "btn_board": "🏆 Таблица недели",
+        "btn_groups": "👥 Битва чатов", "btn_invite": "📣 Позвать друзей", "btn_refresh": "🔄 Обновить",
+        "btn_again": "▶️ Ещё прогноз", "btn_share": "📣 Похвастаться",
+        "btn_join": "✅ Играть за этот чат", "btn_play": "▶️ Играть в боте",
+        "accepted": "Прогноз принят: <b>{symbol}</b> {arrow} от <code>{price}</code>. Итог через 60 секунд.",
+        "crowd": "Толпа в этом раунде: ⬆️ {up}% · ⬇️ {down}% ({n} прогнозов)",
+        "round_changed": "Раунд сменился, обновляю пару.",
+        "limit": "На сегодня {limit} прогнозов уже сделано. Новые откроются завтра.",
+        "open": "Дождись итога текущего прогноза: он придёт через несколько секунд.",
+        "win": "✅ <b>Угадал!</b> {symbol}: <code>{entry}</code> → <code>{exit}</code>. +1 очко.",
+        "loss": "❌ <b>Мимо.</b> {symbol}: <code>{entry}</code> → <code>{exit}</code>.",
+        "draw": "➖ Цена не изменилась ({symbol} <code>{entry}</code>). Прогноз не засчитан.",
+        "void": "Котировка для {symbol} не пришла, прогноз не засчитан.",
+        "after": "Неделя: <b>{points}</b> очк., место #{rank}.",
+        "board_title": "🏆 <b>Таблица недели {week}</b>",
+        "board_row": "{place}. {name}: <b>{points}</b> очк. ({acc}% точность)",
+        "board_empty": "Пока никто не набрал очков. Стань первым!",
+        "groups_title": "👥 <b>Битва чатов, неделя {week}</b>\nСчёт чата: сумма лучших {n} игроков.",
+        "group_row": "{place}. {title}: <b>{points}</b> очк. · игроков {members}",
+        "groups_empty": "Ни один чат пока не набрал очков. Добавь бота в свой чат и напиши /league.",
+        "group_title": "👥 <b>Лига чата «{title}»</b>, неделя {week}",
+        "group_hint": "Жми «Играть за этот чат», делай прогнозы в личке у бота (/league) и подними чат в мировой таблице.",
+        "joined": "Ты играешь за «{title}». Прогнозы делай в личке у бота: /league",
+        "already": "Ты уже играешь за этот чат.",
+        "prize": "🏆 <b>Неделя {week} закрыта!</b> Ты на {place} месте в Мировом раунде: +{mints} Минтов.",
+        "share_text": "Я играю в Мировой раунд MINT: весь мир угадывает движение валют, без денег. Сможешь обыграть толпу? 👇",
+        "share_win": "Угадал движение {symbol} в Мировом раунде MINT и обыграл толпу. Попробуй сам 👇",
+    },
+    "en": {
+        "title": "🌍 <b>MINT World Round</b>",
+        "vs_ai": "🤖 Humanity vs MINT AI today: humans <b>{h}</b> · AI <b>{a}</b>",
+        "vs_ai_none": "🤖 Humanity vs MINT AI: today's score opens with the first round.",
+        "ai_said": "MINT AI this round: {arrow}",
+        "beat_ai": "You beat the AI this round!",
+        "inline_title": "🌍 World Round: {symbol}",
+        "inline_desc": "Up or down in 60 seconds? Play with your chat against MINT AI",
+        "inline_card": "🌍 <b>MINT World Round</b>\n{symbol} · price <code>{price}</code>\nWhere will the price be in 60 seconds? Tap to beat the crowd and MINT AI.\nThe result comes privately from the bot.",
+        "inline_crowd": "Crowd: ⬆️ {up}% · ⬇️ {down}% · {n} calls",
+        "btn_new_round": "🔄 New round",
+        "start_bot": "Call accepted. To get the result, open the bot and press Start.",
+        "share_ai": "I beat MINT AI calling {symbol}. Can you? 👇",
+        "rules": "Every 5 minutes everyone gets the same pair. Call where the price goes in 60 seconds. "
+                 "No money, no risk: a real quote and your call.",
+        "pair": "Pair of the round: <b>{symbol}</b> · price <code>{price}</code>",
+        "players": "{n} calls in this round so far · next pair in {left}",
+        "week": "Week {week}: <b>{points}</b> pts, rank <b>#{rank}</b> · calls today {today}/{limit}",
+        "week_new": "Week {week}: not on the board yet · calls today {today}/{limit}",
+        "prizes": "Weekly prizes: 🥇 {p1} · 🥈 {p2} · 🥉 {p3} Mints (at least {min} calls)",
+        "no_quotes": "Quotes are unavailable right now. Try again in a minute.",
+        "btn_up": "⬆️ Up", "btn_down": "⬇️ Down", "btn_board": "🏆 Weekly board",
+        "btn_groups": "👥 Chat battle", "btn_invite": "📣 Invite friends", "btn_refresh": "🔄 Refresh",
+        "btn_again": "▶️ Another call", "btn_share": "📣 Share",
+        "btn_join": "✅ Play for this chat", "btn_play": "▶️ Play in the bot",
+        "accepted": "Call accepted: <b>{symbol}</b> {arrow} from <code>{price}</code>. Result in 60 seconds.",
+        "crowd": "The crowd this round: ⬆️ {up}% · ⬇️ {down}% ({n} calls)",
+        "round_changed": "The round changed, refreshing the pair.",
+        "limit": "You've made {limit} calls today. New ones open tomorrow.",
+        "open": "Wait for your current call to settle: it's seconds away.",
+        "win": "✅ <b>Correct!</b> {symbol}: <code>{entry}</code> → <code>{exit}</code>. +1 pt.",
+        "loss": "❌ <b>Missed.</b> {symbol}: <code>{entry}</code> → <code>{exit}</code>.",
+        "draw": "➖ The price didn't move ({symbol} <code>{entry}</code>). Not counted.",
+        "void": "No quote arrived for {symbol}, the call is not counted.",
+        "after": "This week: <b>{points}</b> pts, rank #{rank}.",
+        "board_title": "🏆 <b>Weekly board {week}</b>",
+        "board_row": "{place}. {name}: <b>{points}</b> pts ({acc}% accuracy)",
+        "board_empty": "Nobody has scored yet. Be the first!",
+        "groups_title": "👥 <b>Chat battle, week {week}</b>\nChat score: sum of its best {n} players.",
+        "group_row": "{place}. {title}: <b>{points}</b> pts · {members} players",
+        "groups_empty": "No chat has scored yet. Add the bot to your chat and send /league.",
+        "group_title": "👥 <b>“{title}” chat league</b>, week {week}",
+        "group_hint": "Tap “Play for this chat”, make calls in a private chat with the bot (/league) and lift your chat in the world board.",
+        "joined": "You play for “{title}”. Make your calls in the bot: /league",
+        "already": "You already play for this chat.",
+        "prize": "🏆 <b>Week {week} is closed!</b> You placed #{place} in the World Round: +{mints} Mints.",
+        "share_text": "I'm playing the MINT World Round: the whole world calls currency moves, no money. Can you beat the crowd? 👇",
+        "share_win": "I called {symbol} right in the MINT World Round and beat the crowd. Try it 👇",
+    },
+}
+
+
+def lang_of(lang: str | None = None) -> str:
+    code = (lang or get_current_lang() or "en").split("-")[0].lower()
+    return "ru" if code in _RU else "en"
+
+
+def tr(key: str, lang: str | None = None, **kw) -> str:
+    return TEXTS[lang_of(lang)][key].format(**kw)

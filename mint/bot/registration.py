@@ -165,8 +165,14 @@ def home_kb(mode_demo: bool = True) -> InlineKeyboardMarkup:
          InlineKeyboardButton(text=t("btn_levels"), callback_data="demo:levels", icon_custom_emoji_id=TROPHY)],
         [InlineKeyboardButton(text=t("btn_faq"), callback_data="demo:faq", style=faq_style, icon_custom_emoji_id=QUESTION)],
         [InlineKeyboardButton(text=t("btn_invite"), callback_data="demo:invite", icon_custom_emoji_id=GIFT)],
+        [InlineKeyboardButton(text=_league_btn(), callback_data="lg:home")],
     ]
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def _league_btn() -> str:
+    from bot.league.texts import lang_of
+    return "🌍 Мировой раунд" if lang_of() == "ru" else "🌍 World Round"
 
 
 # ─── Постоянная reply-клава снизу (как в phantom) — быстрый доступ к главному ───

@@ -42,7 +42,7 @@ class RegGate(BaseMiddleware):
             from bot.admin_access import allowed
             if await allowed(event.from_user.id):
                 return await handler(event, data)
-        if cb.startswith(("wu:", "sup:", "ibx:")) or cb in _ALWAYS:   # ibx: — кнопки инбокс-группы
+        if cb.startswith(("wu:", "sup:", "ibx:", "lg:")) or cb in _ALWAYS:   # lg: — Мировой раунд открыт всем   # ibx: — кнопки инбокс-группы
             return await handler(event, data)
         from bot import warmup
         tg_id = event.from_user.id

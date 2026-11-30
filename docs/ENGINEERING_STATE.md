@@ -28,6 +28,9 @@ replace stale lines instead of appending history).
 - Audit verdict (`docs/AUDIT.md`): not ready for real user money. Open P0: P0-5, P0-10, P0-12.
 - Production: Railway, single replica, SQLite on volume. Owner authorized this source replacement and railway push.
 
+- World Round (`docs/WORLD_ROUND.md`): 5-min global UP/DOWN rounds on real quotes, humans vs MINT AI, inline
+  chat cards, chat battle, weekly Mint prizes paid once. Inline mode must be enabled in BotFather; live quotes unverified.
+
 ## Enforced vs unenforced rules
 
 | Rule | Enforced by | Status |
