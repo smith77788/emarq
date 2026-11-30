@@ -17,8 +17,8 @@ Onboarding renders are post-processed (text zone and close-button corner dissolv
 
 | File | Scene | Size |
 |---|---|---|
-| assets/cards/level-N.jpg | `hero3d.py levelN` | 2560×1280 |
-| assets/cards/in-market.jpg | `hero3d.py in_market` | 2560×1280 |
+| assets/cards/level-1…4.jpg | `hero3d.py levelN` | 2560×1280 |
+| assets/cards/level-5.jpg, in-market.jpg | `assets/blender/` pipeline, see `assets/cards/SOURCES.md` | 2560×1280 |
 | assets/cards/profit-hero.jpg / loss-hero.jpg | `hero3d.py profit` / `loss` | 1408×1040 |
 | assets/cards/bot-avatar.png | `hero3d.py splash` | 512×512 |
 | webapp/static/img/support-hero.webp | `hero3d.py support` | 1152×708 |

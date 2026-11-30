@@ -390,6 +390,151 @@ async def record_closed_trade(trade: dict) -> None:
         log.exception("record_closed_trade failed")
 
 
+# ---------------------------------------------------------------- #4 battle leagues
+# В зачёт лиг идут только реальные (mainnet) сделки — демо и testnet не соревнуются
+# за живой рейтинг. Лига пользователя = его риск-профиль (#6); нет опроса → conservative.
+LEAGUE_MODES = ("mainnet",)
+
+
+def _parse_chain_id(chain_id: str) -> tuple[int, str] | None:
+    """user:{id}:{mode} -> (id, mode); иначе None."""
+    parts = chain_id.split(":")
+    if len(parts) == 3 and parts[0] == "user":
+        try:
+            return int(parts[1]), parts[2]
+        except ValueError:
+            return None
+    return None
+
+
+def _cap_base(sizes: list[float], net: float, pnls: list[float]) -> float:
+    """Капитал под риском: наибольшая одиночная позиция; запасной вариант — масштаб PnL."""
+    cap = max((s for s in sizes if s > 0), default=0.0)
+    if cap > 0:
+        return cap
+    return max([abs(net)] + [abs(p) for p in pnls] + [1.0])
+
+
+def _equity_drawdown(cap_base: float, pnls: list[float]) -> float:
+    """Макс. просадка эквити, доля: (пик до впадины − впадина) / пик до впадины (>= 0)."""
+    cum = 0.0
+    peak = cap_base
+    max_dd = 0.0
+    for p in pnls:
+        cum += p
+        eq = cap_base + cum
+        peak = max(peak, eq)
+        if peak > 0:
+            max_dd = max(max_dd, (peak - eq) / peak)
+    return max_dd
+
+
+def _estimate_league_p_ruin(pnls: list[float], cap_base: float) -> float:
+    """P(разорения) движком #2 по реальным сделкам. Fail-safe → 0.0 (без штрафа).
+
+    1R = типичный (медианный) проигрыш — де-факто риск сделки, когда явный стоп в
+    цепочке не сохранён. Без проигрышей или без матожидания R:R честной оценки нет.
+    """
+    try:
+        from statistics import median
+
+        from features.risk_of_ruin.engine import RiskParams, estimate_stats, simulate
+
+        losses = [abs(p) for p in pnls if p <= 0]
+        if not losses or cap_base <= 0:
+            return 0.0
+        risk_unit = median(losses)
+        if risk_unit <= 0:
+            return 0.0
+        stats = estimate_stats([p / risk_unit for p in pnls])
+        rr = stats.reward_risk
+        if rr is None or rr <= 0:
+            return 0.0
+        params = RiskParams(
+            risk_per_trade=min(0.99, max(1e-4, risk_unit / cap_base)),
+            reward_risk=rr,
+            win_rate=stats.win_rate_conservative,
+            horizon=200,
+        )
+        return round(simulate(params, paths=2000).p_ruin, 4)
+    except Exception:  # noqa: BLE001 — оценка риска не роняет пересчёт лиг
+        return 0.0
+
+
+def league_result_from_trades(strategy_id: int, league: str, sizes: list[float],
+                              pnls: list[float]):
+    """Строит StrategyResult (#4) из размеров и PnL реальных закрытых сделок. Пусто → None.
+
+    Доход и просадка считаются на честной кривой эквити с капиталом под риском
+    (cap_base = наибольшая позиция), p_ruin — Монте-Карло движком #2. Это адаптер:
+    переводит данные трек-рекорда #8 в чистый вход рейтинга, сам рейтинг — в ranking.py.
+    """
+    from features.battle_leagues.ranking import League, StrategyResult
+
+    n = len(pnls)
+    if n == 0:
+        return None
+    net = sum(pnls)
+    cap_base = _cap_base(sizes, net, pnls)
+    return StrategyResult(
+        strategy_id=strategy_id,
+        league=League(league),
+        trades=n,
+        return_pct=round(net / cap_base, 6) if cap_base > 0 else 0.0,
+        max_dd=round(_equity_drawdown(cap_base, pnls), 6),
+        p_ruin=_estimate_league_p_ruin(pnls, cap_base),
+    )
+
+
+def league_result_from_chain(strategy_id: int, league: str, chain):
+    """league_result_from_trades поверх цепочки трек-рекорда #8 (list[LedgerEntry])."""
+    trades = [e.trade for e in chain]
+    if not trades:
+        return None
+    return league_result_from_trades(strategy_id, league, [t.size_usd for t in trades],
+                                     [t.pnl_usd for t in trades])
+
+
+def recompute_leagues(conn: sqlite3.Connection | None = None,
+                      now: datetime | None = None) -> dict:
+    """Пересчитывает таблицы лиг (#4) из проверяемого трек-рекорда #8.
+
+    Для каждой mainnet-цепочки строит StrategyResult (доход/просадка/p_ruin) и
+    ранжирует по риск-скорректированному счёту. Активный сезон создаётся автоматически.
+    Fail-safe: ошибка пересчёта не роняет вызывающий планировщик/листенер.
+    """
+    from features.battle_leagues import service as bl
+    from features.risk_profile import service as rp
+    from features.track_record import store as track_store
+
+    own = conn is None
+    conn = conn or _feature_conn()
+    try:
+        season = bl.ensure_current_season(conn, now)
+        results = []
+        for chain_id in track_store.chain_ids(conn):
+            parsed = _parse_chain_id(chain_id)
+            if parsed is None:
+                continue
+            user_id, mode = parsed
+            if mode not in LEAGUE_MODES:
+                continue
+            league = rp.current_profile(conn, user_id).profile.value
+            res = league_result_from_chain(user_id, league, track_store.load_chain(conn, chain_id))
+            if res is not None:
+                results.append(res)
+        rows = bl.recompute_league(conn, season["id"], results, now)
+        log.info("battle_leagues: season=%s strategies=%s ranked=%s",
+                 season["id"], len(results), sum(1 for r in rows if r.get("rank")))
+        return {"season_id": season["id"], "strategies": len(results), "entries": len(rows)}
+    except Exception:  # noqa: BLE001
+        log.exception("recompute_leagues failed")
+        return {"season_id": None, "strategies": 0, "entries": 0}
+    finally:
+        if own:
+            conn.close()
+
+
 # ---------------------------------------------------------------- #9 demo shadow
 def record_shadow_from_trade(user_id: int, trade: dict, *, user_action: str = "taken",
                              signal_id: int | None = None) -> int | None:

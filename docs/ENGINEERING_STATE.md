@@ -26,11 +26,15 @@ replace stale lines instead of appending history).
 | Real fills match exchange (P1-9) | — | **unenforced** |
 | Stored ledger consistency | `tools/ledger_audit.py` | manual (run on a backup) |
 | Ledger reconciles with exchange closed-PnL | — | **unenforced** |
-| Demo balance conservation | `demo_ledger`, `services/invariants.py`, regression suite | enforced for journalled settlements |
+| Demo balance conservation | `demo_ledger`, `services/invariants.py`, `tests/test_money_invariants.py` (all exit paths, randomized) | enforced (CI) |
+| Exactly-once crediting (close, tier/referral bonus) | `tests/test_money_invariants.py` (concurrent `gather`) | enforced (CI) |
+| Coverage of money-critical modules never drops | `tools/coverage_floor.py` ratchet | enforced (CI, release gate) |
 | Branch protection on `railway` | GitHub settings | **unenforced** (owner action) |
 
 ## Decisions log (latest first)
 
+- 2026-11-29 (QA): stateful money invariants `tests/test_money_invariants.py`, API money paths
+  `tests/test_money_paths_api.py`, coverage ratchet `tools/coverage_floor.py` in the release gate and CI.
 - 2026-11-29: trading core money (PR #39, `docs/TRADING_CORE.md`): settlement PnL in Decimal, quantized once to
   `config.MONEY_QUANT` (1e-8) and applied identically to trade and balance; append-only `demo_ledger` (exact TEXT,
   migration v3); pre-order invariant barrier `_gate_plan`; live audit `python -m services.invariants`

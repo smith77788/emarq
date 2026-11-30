@@ -46,7 +46,7 @@ def test_pe_falls_back_to_regular_emoji():
 def test_pe_premium_keeps_fallback_inside(premium):
     assert ui.pe("rocket") == '<tg-emoji emoji-id="111">🚀</tg-emoji>'
     assert_tg_html(ui.pe("rocket"))
-    assert ui.pe("wallet") == "💼"  # not configured -> regular
+    assert ui.pe("wallet") == "👛"  # not configured -> regular fallback glyph
 
 
 def test_bar():

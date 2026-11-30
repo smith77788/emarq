@@ -53,20 +53,20 @@ def render(step: str, user: dict, facts: funnel.Facts) -> tuple[str, InlineKeybo
                 "Один тап — и бот сам просканирует 15 пар Bybit, найдёт сетап и откроет сделку "
                 "с тейк-профитом и стоп-лоссом. Деньги виртуальные, котировки — настоящие.\n\n"
                 f"<blockquote>{config.UNIT_EMOJI} На счету: <b>{U(user['mints'])}</b> — 1 Orbis = 1 цикл\n"
-                f"🏆 Уровни: {bar} 0/{total}</blockquote>\n\n"
-                "Жми 👇", _kb([_start_btn()]))
+                f"{pe('trophy')} Уровни: {bar} 0/{total}</blockquote>\n\n"
+                "Жми", _kb([_start_btn()]))
     if step == "start_demo_24h":
         return (f"{pe('clock')} <b>Твои Orbis всё ещё не потрачены</b>\n\n"
                 f"У тебя <b>{U(user['mints'])}</b> и $10 000 на демо. Пройди первый уровень — "
                 "это 3 цикла и пара минут, а каждая сделка запишется в журнал: видно всё, "
                 "и прибыльные, и убыточные.\n\n"
-                "🎰 Кстати, Колесо Фортуны раз в сутки даёт бонусные Orbis.",
+                "{pe('wheel')} Кстати, Колесо Фортуны раз в сутки даёт бонусные Orbis.",
                 _kb([_start_btn("Пройти уровень 1")], [btn("Колесо Фортуны", "wheel", callback_data="wheel")]))
     if step == "next_level":
         nxt = config.get_level(facts.demo_progress + 1)
         return (f"{pe('target')} <b>Уровень {nxt.id} из {total}: {nxt.title}</b>\n\n"
                 f"{nxt.tagline}\n\n"
-                f"<blockquote>🏆 Прогресс: {bar} {facts.demo_progress}/{total}\n"
+                f"<blockquote>{pe('trophy')} Прогресс: {bar} {facts.demo_progress}/{total}\n"
                 f"{config.UNIT_EMOJI} На счету: <b>{U(user['mints'])}</b></blockquote>\n\n"
                 "Продолжим с того места, где остановился?",
                 _kb([_start_btn(f"Пройти уровень {nxt.id}")]))
@@ -74,9 +74,9 @@ def render(step: str, user: dict, facts: funnel.Facts) -> tuple[str, InlineKeybo
         return (f"{pe('trophy')} <b>Пройдено уровней: {facts.demo_progress} из {total}</b>\n{bar}\n\n"
                 "Ты уже видел, как бот работает на демо. Когда будешь готов — подключи свой счёт Bybit: "
                 "бот торгует по API-ключу <b>без права вывода</b>, деньги остаются у тебя.\n\n"
-                f"<blockquote>🎁 <b>+{gift}</b> к первому депозиту от {first_tier}\n"
-                f"🔐 Вывод и контроль — только у тебя\n"
-                f"🛡 Риск 0,5–1% на сделку, биржевые стопы</blockquote>\n\n"
+                f"<blockquote>{pe('gift')} <b>+{gift}</b> к первому депозиту от {first_tier}\n"
+                f"{pe('lock')} Вывод и контроль — только у тебя\n"
+                f"{pe('shield')} Риск 0,5–1% на сделку, биржевые стопы</blockquote>\n\n"
                 "⚠️ <i>Торговля с плечом рискованна, прибыль не гарантируется.</i>",
                 _kb([_deposit_btn("Подключить Bybit и пополнить")], [_start_btn("Ещё уровень на демо")]))
     if step == "demo_complete":
@@ -84,10 +84,10 @@ def render(step: str, user: dict, facts: funnel.Facts) -> tuple[str, InlineKeybo
         diff = demo - config.DEMO_START_BALANCE
         sign = "+" if diff >= 0 else "−"
         return (f"{pe('party')} <b>ПОЗДРАВЛЯЮ!</b>\n\n"
-                f"Ты прошёл <b>все {total} уровней</b> демо — весь плейбук BLACKBOX 👑\n\n"
-                f"<blockquote>💰 Демо-баланс: $10,000 → <b>${demo:,.2f}</b> ({sign}${abs(diff):,.2f})\n"
+                f"Ты прошёл <b>все {total} уровней</b> демо — весь плейбук BLACKBOX\n\n"
+                f"<blockquote>{pe('balance')} Демо-баланс: $10,000 → <b>${demo:,.2f}</b> ({sign}${abs(diff):,.2f})\n"
                 f"{config.UNIT_EMOJI} На счету: <b>{U(user['mints'])}</b>\n"
-                f"🎁 <b>+{gift}</b> ждут твой первый депозит</blockquote>\n\n"
+                f"{pe('gift')} <b>+{gift}</b> ждут твой первый депозит</blockquote>\n\n"
                 "Без хайпа — ты сам видел каждую сделку. Следующий шаг — твой счёт Bybit.\n\n"
                 "<b>Забрать бонус — 3 шага:</b>\n"
                 "1️⃣ Подключи API-ключ Bybit (без права вывода)\n"
@@ -98,8 +98,8 @@ def render(step: str, user: dict, facts: funnel.Facts) -> tuple[str, InlineKeybo
         return (f"{pe('clock')} <b>Остался один шаг — пополнение</b>\n\n"
                 f"API-ключ подключён ✅. Пополни счёт Bybit от {first_tier} — бот откроет уровень "
                 f"BEGINNER, а ты получишь <b>+{gift}</b> к первому депозиту.\n\n"
-                "<blockquote>💳 Выбери сеть (TRC20, BEP20, TON, Arbitrum) — бот покажет личный адрес и QR.\n"
-                "💸 После зачисления нажми «Зачислить на торговый счёт».</blockquote>",
+                "<blockquote>{pe('card')} Выбери сеть (TRC20, BEP20, TON, Arbitrum) — бот покажет личный адрес и QR.\n"
+                "{pe('withdraw')} После зачисления нажми «Зачислить на торговый счёт».</blockquote>",
                 _kb([btn("Получить адрес депозита", "bank", SUCCESS, callback_data="deposit:addr")],
                     [kb._webapp_btn("Открыть платформу", "wallet", "deposit", icon="platform", style=PRIMARY)]))
     if step == "first_real_trade":
@@ -114,9 +114,9 @@ def render(step: str, user: dict, facts: funnel.Facts) -> tuple[str, InlineKeybo
 
 def first_deposit_text(balance: float) -> tuple[str, InlineKeyboardMarkup]:
     return (f"{pe('gift')} <b>Первый депозит получен!</b>\n\n"
-            f"<blockquote>💰 На MAINNET: <b>${balance:,.2f}</b>\n"
+            f"<blockquote>{pe('balance')} На MAINNET: <b>${balance:,.2f}</b>\n"
             f"{config.UNIT_EMOJI} Бонус: <b>+{U(config.FIRST_DEPOSIT_BONUS)}</b> уже на счету</blockquote>\n\n"
-            "Переключи счёт на MAINNET и запусти первую сессию 👇",
+            "Переключи счёт на MAINNET и запусти первую сессию",
             InlineKeyboardMarkup(inline_keyboard=[
                 [btn("Переключить на MAINNET", "live", SUCCESS, callback_data="mode:mainnet")],
                 [kb._back()]]))

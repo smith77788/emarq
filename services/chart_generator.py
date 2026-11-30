@@ -130,8 +130,13 @@ def rrect(img: Image.Image, box: tuple[float, float, float, float], r: float, fi
 
 
 def art(name: str, size: tuple[int, int]) -> Image.Image | None:
-    p = ART / name
-    if not p.exists():
+    """Load a card background from assets/cards/ by the DESIGN-SPEC §5.1.1 stem
+    (level-1…5, in-market, profit-hero, loss-hero). Per the fixed naming convention,
+    prefer <stem>.png (Blender ships lossless PNG) and fall back to <stem>.jpg while
+    the render is not in yet (B1). The caller may pass any extension; the stem decides."""
+    stem = Path(name).stem
+    p = next((q for ext in (".png", ".jpg", ".jpeg") if (q := ART / f"{stem}{ext}").exists()), None)
+    if p is None:
         return None
     im = Image.open(p).convert("RGBA")
     w, h = size
@@ -234,7 +239,7 @@ def level_banner(level: config.Level, stake: float, expiration: str, mode_label:
     total = len(config.LEVELS)
     demo = "demo" in mode_label.lower() or "демо" in mode_label.lower()
     return _banner(
-        f"level-{min(level.id, 5)}.jpg",
+        f"level-{min(level.id, 5)}.png",
         f"{'WARM-UP' if demo else 'SESSION'} · {level.id} / {total}",
         [f"LEVEL {level.id}"],
         f"{level.name} · ${stake:,.0f} · {expiration}",
@@ -243,7 +248,7 @@ def level_banner(level: config.Level, stake: float, expiration: str, mode_label:
 
 
 def session_banner(pair: str, stake: float, expiration: str, level: config.Level) -> bytes:
-    return _banner("in-market.jpg", "LIVE SESSION", ["IN THE", "MARKET"],
+    return _banner("in-market.png", "LIVE SESSION", ["IN THE", "MARKET"],
                    f"{pair} · ${stake:,.0f} · {expiration} · {level.name}", "■ STOP")
 
 
@@ -261,7 +266,7 @@ def profit_card(*, pnl: float, pair: str, direction: str, cycles: list[dict], le
     img = _canvas(W, H)
 
     # hero art: right 55% of the top 520px, dissolving left and down into the field
-    a = art("profit-hero.jpg" if pos else "loss-hero.jpg", (int(W * 0.55) * S, 520 * S))
+    a = art("profit-hero.png" if pos else "loss-hero.png", (int(W * 0.55) * S, 520 * S))
     if a:
         hero = Image.new("RGBA", (W * S, 520 * S), rgba(BG, 1))
         hero.paste(a, (W * S - a.width, 0))

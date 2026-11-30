@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import sqlite3
 import sys
+from decimal import Decimal
 
 TAKER_FEE = 0.00055     # keep in sync with services.autotrader.TAKER_FEE (asserted in tests)
 MONEY_TOL = 0.01        # USD
+LEDGER_TOL = Decimal("0.000001")  # same as services.invariants.TOL
 
 
 def audit(path: str) -> tuple[list[str], list[str]]:
@@ -52,8 +54,19 @@ def audit(path: str) -> tuple[list[str], list[str]]:
         if abs(r["pnl"] - r["tp"]) > MONEY_TOL:
             warns.append(f"session {r['id']}: session pnl {r['pnl']:.2f} != sum of its trades {r['tp']:.2f}")
 
-    warns.append("demo balance conservation is NOT verifiable: refills/resets/MAX(0) clamp leave no ledger entry "
-                 "(BACKLOG: balance ledger)")
+    # DEMO balance conservation via the append-only journal (full check: services/invariants.py).
+    if not q("SELECT name FROM sqlite_master WHERE type='table' AND name='demo_ledger'"):
+        warns.append("demo_ledger table missing: database predates migration v3, conservation not verifiable")
+    else:
+        prev: dict[int, Decimal] = {}
+        for r in q("SELECT id, user_id, applied, balance_after FROM demo_ledger ORDER BY user_id, id"):
+            after, uid = Decimal(r["balance_after"]), r["user_id"]
+            if uid in prev and abs(prev[uid] + Decimal(r["applied"]) - after) > LEDGER_TOL:
+                errors.append(f"demo_ledger #{r['id']} (user {uid}): {prev[uid]} + {r['applied']} != {after}")
+            prev[uid] = after
+        for r in q("SELECT id, demo_balance FROM users"):
+            if r["id"] in prev and abs(Decimal(str(r["demo_balance"])) - prev[r["id"]]) > LEDGER_TOL:
+                errors.append(f"user {r['id']}: demo_balance {r['demo_balance']} != journal {prev[r['id']]}")
     return errors, warns
 
 
