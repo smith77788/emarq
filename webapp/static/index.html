@@ -5,9 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark light">
   <title>BLACKBOX</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=11">
+  <link rel="stylesheet" href="/static/styles.css?v=12">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <!-- TradingView Lightweight Charts v4.2.3 (Apache-2.0), vendored so the app works without a CDN -->
   <script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
@@ -50,7 +48,7 @@
       <button class="pair-select" id="pairSelect">
         <span class="coin" id="pairCoin">₿</span>
         <span class="pair-info">
-          <span class="pair-name"><b id="pairName">BTC</b><span class="feed" id="feedBadge" title="Демо-котировки: биржа недоступна" hidden></span><span class="tag">USDT</span><span class="chg" id="pairChg">0.00%</span>
+          <span class="pair-name"><b id="pairName">BTC</b><button class="feed" id="feedBadge" type="button" aria-label="Офлайн-котировки: биржа недоступна" hidden></button><span class="tag">USDT</span><span class="chg" id="pairChg">0.00%</span>
             <svg class="caret" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg></span>
           <span class="pair-sub"><span id="pairPrice">—</span> · <span id="clock">--:--:--</span></span>
         </span>
@@ -115,7 +113,7 @@
   <main id="view-copy" class="view">
     <div class="panel-head">
       <div class="ph-icon"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M3 19c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 13.5c3 0 5.5 2 5.5 5"/></svg></div>
-      <div><h2 data-i18n="copy">Копитрейдинг</h2><p data-i18n="copySub">Следуй за лучшими. Умножай результат.</p></div>
+      <div><h2 data-i18n="copy">Копитрейдинг</h2><p data-i18n="copySub">Статистика по закрытым сделкам, плюсы и минусы.</p></div>
     </div>
     <div class="seg-tabs" id="copyTabs">
       <button class="on" data-c="top"><svg viewBox="0 0 24 24"><path d="M7 4h10v4a5 5 0 0 1-10 0z"/><path d="M7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3"/><path d="M12 13v4M9 20h6M10 17h4"/></svg> <span data-i18n="top20">Топ 20</span></button>
@@ -166,7 +164,7 @@
     <button data-tab="trade" class="on"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="3"/><path d="M4 10h16M9 14h6"/></svg><span data-i18n="trade">Торговля</span></button>
     <button data-tab="history"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8v4l2.5 1.5"/></svg><span data-i18n="history">История</span></button>
     <button data-tab="menu" class="center" data-tour="modes"><i class="logo-mark"></i><span data-i18n="modes">Режимы</span></button>
-    <button data-tab="copy"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M3 19c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/></svg><span data-i18n="copy">Копитрейдинг</span></button>
+    <button data-tab="copy"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M3 19c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/></svg><span data-i18n="copyTab">Трейдеры</span></button>
     <button data-tab="support"><svg viewBox="0 0 24 24"><path d="M5 5h14v10H9l-4 4z"/><path d="M9 10h.01M12 10h.01M15 10h.01"/></svg><span data-i18n="support">Поддержка</span></button>
   </nav>
 
@@ -234,6 +232,6 @@
 </div>
 
 <script src="/static/chart.js?v=6"></script>
-<script src="/static/app.js?v=7"></script>
+<script src="/static/app.js?v=8"></script>
 </body>
 </html>
