@@ -247,6 +247,8 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     dp.include_router(challenge_router)  # /challenge — личная цель недели
     from bot.autopilot.chats import router as chats_router
     dp.include_router(chats_router)  # /mint_quiet, /mint_loud — админ чата про итоги недели
+    from bot.autopilot.sources import router as sources_router
+    dp.include_router(sources_router)  # /sources — откуда пришли игроки (владельцы)
     from bot.floor.handlers import router as hall_router
     dp.include_router(hall_router)  # Живой зал: живое inline-сообщение, чат торгует командой
     from bot.league.handlers import router as league_router
@@ -254,6 +256,8 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     dp.include_router(warmup.router)  # разминка до регистрации (wu:*) — ДО registration
     dp.include_router(registration.router)
     dp.include_router(channel_join.router)  # канал: автоприём заявок + привет лиду
+    from bot.autopilot.community import router as community_router
+    dp.include_router(community_router)  # привет в новых группах + ответы в комментариях канала (после команд)
     dp.include_router(router)
     dp.include_router(warmup.fallback_router)  # ПОСЛЕДНИМ: свободный текст лида в разминке
     await init_db()
@@ -274,6 +278,8 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     from bot.autopilot import challenge as autopilot_challenge, chats as autopilot_chats
     await autopilot_challenge.init()
     await autopilot_chats.init()
+    from bot.autopilot import community as autopilot_community
+    await autopilot_community.init()
     from bot import admin_access
     await admin_access.init()
     from bot.admin_console import commands as admin_commands

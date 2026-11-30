@@ -51,3 +51,16 @@ Monday 11:00–14:00 Kyiv, each chat league with players last week gets its week
 buttons to play and to start a Live Hall in that chat. Once a week per chat (`chat_autopost`), never an empty post.
 A group admin turns it off with `/mint_quiet` and back with `/mint_loud`; a chat that removed the bot is switched off.
 Tests: `tests/test_challenge_chats.py`.
+
+## Stage 6: groups, channel comments, traffic sources
+
+- **Group welcome** (`community.py`, switch `welcome`): when the bot is added to a group it introduces itself once
+  (again only after 30 days): chat league «join» button, `@bot зал`, `@bot ии eur`, `/mint_quiet`. The chat is
+  remembered for chat leagues.
+- **Channel comments** (`community.py`, switch `comments`): in the channel's discussion group, a comment under a
+  channel post asking a common question (start, demo, deposit, withdrawal, is it safe, Mints) gets a short factual
+  answer with a bot link. One answer per person per hour, 5 per post per hour; commands are never taken. The bot
+  must be an admin of the discussion group to see comments.
+- **Traffic sources** (`sources.py`): new people by first touch (referral / start tag / direct) with how many
+  registered and deposited (people, not amounts). In the morning report and `/sources [days]` (owners).
+Tests: `tests/test_community_sources.py`.

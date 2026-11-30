@@ -15,7 +15,8 @@ router = Router(name="mint_autopilot")
 
 LABELS = {"hall": "🏟 Живой зал", "ai_cards": "🤖 Прогнозы ИИ", "round": "🌍 Мировой раунд", "charts": "📈 Графики",
           "retention": "🔔 Удержание игроков", "channel": "📣 Канал на автопилоте",
-          "challenge": "🎯 Цели недели", "chats": "💬 Итоги в чатах"}
+          "challenge": "🎯 Цели недели", "chats": "💬 Итоги в чатах",
+          "welcome": "👋 Приветствие в группах", "comments": "💭 Ответы в комментариях"}
 CAP_STEP = 50
 
 
