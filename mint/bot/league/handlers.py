@@ -224,7 +224,11 @@ async def _card(now: float, lang: str | None = None):
         [InlineKeyboardButton(text=tr("btn_new_round", lang), callback_data="lg:card"),
          InlineKeyboardButton(text=tr("btn_play", lang), url=_bot_url() or "https://t.me")],
     ])
+    _crowd[slot] = (pu, n)
     return symbol, text, kb
+
+
+_crowd: dict[int, tuple[int, int]] = {}   # slot → (up %, calls), for the inline list title
 
 
 async def _refresh_card(bot, inline_message_id: str, now: float) -> None:
@@ -247,9 +251,15 @@ async def round_article(lang: str | None = None) -> InlineQueryResultArticle | N
     symbol, text, kb = card
     return InlineQueryResultArticle(
         id=f"round-{int(now // service.ROUND_S)}",
-        title=tr("inline_title", lang, symbol=symbol), description=tr("inline_desc", lang),
+        title=tr("inline_title", lang, symbol=symbol) + _timer(now), description=tr("inline_desc", lang),
         input_message_content=InputTextMessageContent(message_text=text, parse_mode="HTML"),
         reply_markup=kb)
+
+
+def _timer(now: float) -> str:
+    """15. Countdown and crowd in the list title: «· ⏱ 3:12 · ⬆️ 62% (8)»."""
+    pu, n = _crowd.get(int(now // service.ROUND_S), (50, 0))
+    return f" · ⏱ {_left(now)}" + (f" · ⬆️ {pu}% ({n})" if n else "")
 
 
 @router.callback_query(F.data == "lg:card")

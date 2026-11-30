@@ -2055,7 +2055,9 @@ def build_app() -> web.Application:
     if _PAY_ASSETS.is_dir():
         app.router.add_static("/pay-assets/", _PAY_ASSETS, show_index=False)
     from bot.floor.handlers import register_routes as register_hall_routes
-    register_hall_routes(app)        # картинка живого зала (график раунда с линией входа)
+    register_hall_routes(app)
+    from bot.inline_menu.menu import register_routes as register_pair_charts
+    register_pair_charts(app)        # картинки-графики пар для inline-карточек        # картинка живого зала (график раунда с линией входа)
     if _INLINE_CARDS.is_dir():   # картинки карточек inline-меню (@бот в любом чате)
         app.router.add_static("/inline-cards/", _INLINE_CARDS, show_index=False, follow_symlinks=False)
     app.router.add_post("/api/dep-auth", dep_auth)

@@ -17,3 +17,25 @@ In any chat a user types `@<bot>` and picks a ready card from a readable list (a
 Not ported (no MINT equivalent): profile catalogue, gifts, admin saved posts, Mini App `/send` catalogue.
 Copy rules: real broker payouts and real league standings only, no profit claims, risk line on every pitch.
 Unverified until deployed: live Telegram rendering of previews and the `/inline-cards/` host.
+
+## Upgrades (25)
+
+| # | Upgrade | Where |
+|---|---------|-------|
+| 1–3 | Live candlestick picture per pair, list thumbnail, timeframe in the query (`eur 5м`, `1ч`) | `menu.chart_jpeg`, `/inline-chart/<id>.jpg` |
+| 4 | Price and change in the card title and text (fresh quote when ≤ 8 pairs found) | `menu.pair_text` |
+| 5 | `🔄 Обновить` re-draws the card in the chat | `ip:r:*` |
+| 6–9 | Live MINT AI call (`ии eur`): one per pair per minute, chat votes 👍/👎, settles itself on the real quote, honest daily accuracy | `live_ai.py` |
+| 10–11 | ⭐ favourites (`избранное`), recent pairs (`недавние`), both lead the home list | `store.py` |
+| 12 | Plain-word search: евро, доллар, фунт, иена, биткоин, эфир, золото, серебро… | `_ALIASES` |
+| 13 | Movers `растут` / `падают` over the last hour | `extras.mover_cards` |
+| 14 | Trading sessions (Sydney, Tokyo, London, New York) in Kyiv time | `extras.sessions_card` |
+| 15 | World Round in the list with countdown and crowd split | `league.handlers._timer` |
+| 16–18 | Top-10 of the week, humans vs MINT AI today, chat leagues | `extras` |
+| 19–20 | My stats card, my invitation card with real referral counts | `extras` |
+| 21 | Payout calculator `100 92` in Decimal, with the break-even hit rate | `extras.calc` |
+| 22–23 | Market digest, help card with query examples | `extras` |
+| 24 | Share counters (`chosen_inline_result`) and `/inlinestats` for admins | needs `/setinlinefeedback` in BotFather |
+| 25 | Posts and sections ordered by real 7-day sends (`популярное`) | `extras.by_popularity` |
+
+Quotes are cached per pair, interval and minute (`quotes.py`), so a keystroke never multiplies broker calls.

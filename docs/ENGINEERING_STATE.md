@@ -30,7 +30,8 @@ replace stale lines instead of appending history).
 
 - World Round (`docs/WORLD_ROUND.md`): 5-min global UP/DOWN rounds on real quotes, humans vs MINT AI, inline
   chat cards, chat battle, weekly Mint prizes paid once. Inline mode must be enabled in BotFather; live quotes unverified.
-- Inline menu (`docs/INLINE_MENU.md`), ported from Trump Curves: `@bot` in any chat → console button, `?start=cats`
+- Inline menu (`docs/INLINE_MENU.md`), ported from Trump Curves + 25 upgrades (live charts, live AI cards, favourites,
+  calculator, movers, …): `@bot` in any chat → console button, `?start=cats`
   picker, round/pairs/posts/sections, search words, quick filters, referral on every card. Owns all inline queries.
 - Live Hall (`docs/LIVE_HALL.md`): `@bot зал` → a living inline message; the chat votes as a team on a global
   90 s round vs MINT AI and other chats, world table `/halls`. Single engine loop; needs one replica.
