@@ -35,7 +35,8 @@ Kyiv schedule, each post at most once (`channel_post` claim) and only within 3 h
 12:00 digest (payouts, movers, MINT AI's real accuracy), 19:00 Live Hall invite (week's world table, «launch the hall
 in your chat» button), Monday 10:30 last week's results (World Round top 3 with prizes, hall top 3; skipped when
 nobody played). A failed post releases its claim, retries in 10 min and alerts the admins. Panel button
-«📣 Проверить канал» posts a digest now. Tests: `tests/test_retention_channel.py`.
+«📣 Проверить канал» posts a digest now. Channel posts carry only url buttons (Telegram rejects inline-mode
+buttons in channels): `?start=channel`, `?start=cats`, `?startgroup=league` for the hall. Tests: `tests/test_retention_channel.py`.
 
 ## Stage 4: personal goal of the week (`challenge.py`, switch `challenge`)
 

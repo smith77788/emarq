@@ -134,7 +134,7 @@ class Stage23(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await channel.tick(self.bot, t), [("evening", "posted")])
         call = sent_to(self.bot, CH)[0]
         self.assertIn("Живого зала", call.args[1]); self.assertIn("риском", call.args[1])
-        self.assertEqual(call.kwargs["reply_markup"].inline_keyboard[0][0].switch_inline_query, "зал")
+        self.assertIn("?startgroup=league", call.kwargs["reply_markup"].inline_keyboard[0][0].url)
         self.assertEqual(await channel.tick(self.bot, t + 60), [("evening", "duplicate")])
         self.assertEqual(len(sent_to(self.bot, CH)), 1)
         self.assertEqual((await channel.posted())[0]["message_id"], 5)
@@ -167,6 +167,29 @@ class Stage23(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await channel.publish("weekly", self.bot, mon, "b"), "posted")
         text = sent_to(self.bot, CH)[0].args[1]
         self.assertIn(week, text); self.assertIn("Neo", text); self.assertIn("приз 100", text)
+
+    async def test_channel_posts_carry_only_url_buttons(self):
+        # Telegram rejects switch_inline_query buttons in channel posts (seen live on 2026-12-01).
+        week = lg.week_key(kyiv(2026, 11, 30, 10, 35) - 3 * 86400)
+        async with core.connection() as db:
+            await db.execute("INSERT INTO league_pred(tg_id,week,day,pair_id,symbol,direction,entry,created_at,"
+                             "resolve_at,status) VALUES(9,?,?,?,?,?,?,?,?,'win')",
+                             (week, "2026-11-27", "7", "EUR/USD", "up", "1.1", 1, 2))
+            await db.commit()
+        for kind, t in (("digest", NOON), ("evening", kyiv(2026, 11, 25, 19, 5)), ("weekly", kyiv(2026, 11, 30, 10, 35))):
+            text, kb, _ = await channel.build(kind, self.bot, t)
+            buttons = [b for row in kb.inline_keyboard for b in row]
+            self.assertTrue(buttons)
+            for b in buttons:
+                self.assertTrue(b.url and b.url.startswith("https://t.me/mint_test_bot?"), (kind, b))
+                self.assertIsNone(b.switch_inline_query); self.assertIsNone(b.callback_data)
+
+    async def test_alert_hint_matches_the_error(self):
+        from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
+        self.assertIn("в самом посте", channel._hint(TelegramBadRequest(method=None, message="can't use switch_inline_query button")))
+        self.assertIn("админ канала", channel._hint(TelegramForbiddenError(method=None, message="bot is not a member")))
+        self.assertIn("админ канала", channel._hint(TelegramBadRequest(method=None, message="Bad Request: chat not found")))
+        self.assertIn("временный", channel._hint(OSError("timeout")))
 
     async def test_digest_and_switch_off(self):
         self.assertEqual(await channel.publish("digest", self.bot, NOON), "posted")
