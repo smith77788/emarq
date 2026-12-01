@@ -113,7 +113,10 @@ async def build(kind: str, bot, now: float) -> tuple[str, InlineKeyboardMarkup, 
     from bot.floor import store as hall
     from bot.league import store as lg
     url = await _bot_url(bot)
+    # Channel posts may carry only url buttons: Telegram rejects switch_inline_query there.
     open_btn = InlineKeyboardButton(text="🚀 Открыть MINT", url=f"{url}?start=channel")
+    cats_btn = InlineKeyboardButton(text="🤖 Прогноз MINT AI и пары", url=f"{url}?start=cats")
+    hall_btn = InlineKeyboardButton(text="🏟 Запустить зал в своём чате", url=f"{url}?startgroup=league")
     no_preview = LinkPreviewOptions(is_disabled=True)
 
     if kind == "digest":
@@ -126,8 +129,7 @@ async def build(kind: str, bot, now: float) -> tuple[str, InlineKeyboardMarkup, 
         card = await extras.digest_card(x, pairs, now)
         msg = card.input_message_content
         kb = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="🤖 Прогноз MINT AI", switch_inline_query="ии"),
-             InlineKeyboardButton(text="📈 Пары", switch_inline_query="пары")], [open_btn]])
+            [cats_btn], [open_btn]])
         return msg.message_text, kb, msg.link_preview_options or no_preview
 
     if kind == "evening":
@@ -146,7 +148,7 @@ async def build(kind: str, bot, now: float) -> tuple[str, InlineKeyboardMarkup, 
         lines += ["", "Как начать: в любом чате напиши <code>@" + html.escape((await bot.me()).username or "") +
                   " зал</code> и отправь карточку.", "", RISK]
         kb = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="🏟 Запустить зал в своём чате", switch_inline_query="зал")], [open_btn]])
+            [hall_btn], [open_btn]])
         return "\n".join(lines), kb, no_preview
 
     if kind == "weekly":
@@ -169,8 +171,7 @@ async def build(kind: str, bot, now: float) -> tuple[str, InlineKeyboardMarkup, 
             lines.append("")
         lines += ["Новая неделя уже идёт, таблицы с нуля.", "", RISK]
         kb = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="🌍 Сыграть раунд", switch_inline_query="раунд"),
-             InlineKeyboardButton(text="🏟 Зал", switch_inline_query="зал")], [open_btn]])
+            [InlineKeyboardButton(text="🌍 Сыграть раунд", url=f"{url}?start=channel")], [hall_btn]])
         return "\n".join(lines), kb, no_preview
     raise KeyError(kind)
 
@@ -197,11 +198,23 @@ async def publish(kind: str, bot, now: float, key: str | None = None) -> str:
         logger.warning("channel post %s failed: %s", kind, exc)
         await core.event("error", "channel", f"{kind}: {type(exc).__name__}: {exc}"[:300], now)
         await core.alert("channel", f"Канал {chat}: пост «{kind}» не ушёл ({type(exc).__name__}: {exc}). "
-                         "Проверь, что бот — админ канала с правом публикации. Повторю через 10 минут.", now)
+                         + _hint(exc) + " Повторю через 10 минут.", now)
         return "failed"
     await _settle(kind, key, int(getattr(msg, "message_id", 0) or 0))
     await core.event("info", "channel", f"{kind} {key}: опубликован", now)
     return "posted"
+
+
+def _hint(exc: Exception) -> str:
+    """What the owner can do about it: only access errors are about the bot's rights."""
+    from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
+    text = str(exc).lower()
+    if isinstance(exc, TelegramForbiddenError) or "not enough rights" in text or "chat not found" in text \
+            or "need administrator" in text:
+        return "Проверь, что бот — админ канала с правом публикации."
+    if isinstance(exc, TelegramBadRequest):
+        return "Это ошибка в самом посте (кнопки или текст), а не в правах бота: её нужно исправить в коде."
+    return "Похоже на временный сбой связи с Telegram."
 
 
 async def tick(bot, now: float | None = None) -> list[tuple[str, str]]:
