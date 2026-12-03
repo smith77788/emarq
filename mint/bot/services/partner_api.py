@@ -29,6 +29,18 @@ class PartnerApiError(RuntimeError):
     """Raised on a non-retryable Partner API failure."""
 
 
+class PartnerApiAuthError(PartnerApiError):
+    """Key missing or rejected (HTTP 401/403): retrying will not help."""
+
+
+def normalize_key(raw: str | None) -> str:
+    """Clean a key pasted into Railway: whitespace, quotes, an extra «Bearer » prefix."""
+    key = (raw or "").strip().strip('"').strip("'").strip()
+    if key.lower().startswith("bearer "):
+        key = key[7:].strip()
+    return key
+
+
 @dataclass(slots=True)
 class OverallStats:
     clicks: int
@@ -55,7 +67,7 @@ class PartnerApi:
 
     def __init__(self, base_url: str, api_key: str) -> None:
         self._base = base_url.rstrip("/")
-        self._key = api_key
+        self._key = normalize_key(api_key)
         self._client: httpx.AsyncClient | None = None
 
     async def __aenter__(self) -> "PartnerApi":
@@ -76,6 +88,8 @@ class PartnerApi:
     async def _get(self, path: str) -> dict[str, Any]:
         if self._client is None:
             raise PartnerApiError("PartnerApi used outside async context")
+        if not self._key:
+            raise PartnerApiAuthError(f"{path}: PARTNER_API_KEY is not set")
         url = f"{self._base}{path}"
         last_exc: Exception | None = None
         for attempt in range(1, _MAX_RETRIES + 1):
@@ -86,12 +100,20 @@ class PartnerApi:
                     logger.warning("Partner API 429 on %s, retry in %.1fs", path, wait)
                     await asyncio.sleep(wait)
                     continue
-                payload = resp.json()
-                if resp.status_code != 200 or payload.get("code") != 200:
-                    msg = payload.get("message", f"HTTP {resp.status_code}")
+                try:
+                    payload = resp.json()
+                except ValueError:
+                    payload = None
+                if not isinstance(payload, dict):
+                    payload = {}
+                msg = payload.get("message") or f"HTTP {resp.status_code}"
+                if resp.status_code in (401, 403):
+                    raise PartnerApiAuthError(
+                        f"{path}: key rejected (HTTP {resp.status_code}: {msg})")
+                if resp.status_code != 200 or payload.get("code", 200) != 200:
                     raise PartnerApiError(f"{path}: {msg}")
-                data: dict[str, Any] = payload.get("data", {})
-                return data
+                data = payload.get("data")
+                return data if isinstance(data, dict) else {}
             except (httpx.TimeoutException, httpx.TransportError) as exc:
                 last_exc = exc
                 wait = _BACKOFF_BASE_S * attempt
