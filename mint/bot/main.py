@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
 from aiogram.filters import Command, CommandObject
-from aiogram.types import MenuButtonDefault, Message
+from aiogram.types import MenuButtonDefault, MenuButtonWebApp, Message, WebAppInfo
 
 from bot import channel_join, registration, warmup
 from bot.config import settings
@@ -289,10 +289,16 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
             await admin_commands(bot, admin_uid)
         except Exception:
             logger.warning("Could not update scoped admin commands")
-    # Глобальная кнопка меню — стандартная (ШЕФ 22.11): «Платформа» в обход нашей реги не светится
-    # до регистрации. Зарегистрированным её ставит registration.set_platform_menu (на их языке).
+    # Глобальная кнопка меню — «Войти в приложение» = наша мини-апп регистрации/входа, а не список
+    # команд. «Платформа» в обход нашей реги по-прежнему не светится (ШЕФ 22.11): её ставит
+    # registration.set_platform_menu только зарегистрированным. На /start кнопка входа
+    # переставляется на языке лида (registration.set_login_menu).
+    from bot.i18n import t
+    from bot.registration import login_app_url
     try:
-        await bot.set_chat_menu_button(menu_button=MenuButtonDefault())
+        await bot.set_chat_menu_button(menu_button=MenuButtonWebApp(
+            text=t("menu_login", lang="ru"), web_app=WebAppInfo(url=login_app_url("ru")))
+            if settings.webapp_base else MenuButtonDefault())
     except Exception as exc:  # noqa: BLE001
         logger.warning("default menu button set failed: %s", exc)
     background_before = set(asyncio.all_tasks())

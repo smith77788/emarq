@@ -228,6 +228,25 @@ async def set_platform_menu(bot, chat_id: int, lang: str | None = None) -> None:
         logger.debug("platform menu set failed chat=%s: %s", chat_id, exc)
 
 
+def login_app_url(lang: str | None = None) -> str:
+    """Мини-апп входа/регистрации (наша форма → наша партнёрка, реальный IP для гео)."""
+    return f"{settings.webapp_base}/reg-app?lang={lang or get_current_lang()}&m=1"
+
+
+async def set_login_menu(bot, chat_id: int, lang: str | None = None) -> None:
+    """Кнопка меню «Войти в приложение» для НЕзарегистрированного лида — открывает нашу
+    мини-апп регистрации/входа (не платформу в обход реги). После регистрации её
+    заменяет set_platform_menu."""
+    if not settings.webapp_base:
+        return
+    try:
+        await bot.set_chat_menu_button(chat_id=chat_id, menu_button=MenuButtonWebApp(
+            text=t("menu_login", lang=lang) if lang else t("menu_login"),
+            web_app=WebAppInfo(url=login_app_url(lang))))
+    except Exception as exc:  # noqa: BLE001 — меню — украшение, поток не ломаем
+        logger.debug("login menu set failed chat=%s: %s", chat_id, exc)
+
+
 async def _attach_reply_kb(bot, chat_id: int, tg_id: int) -> None:
     """(Пере)прикрепить постоянную reply-клаву. Reply-клава в TG обновляется только
     новым сообщением с reply_markup, поэтому старый hint-пост удаляем, а новый ставим
@@ -409,6 +428,9 @@ async def cmd_start(message: Message, state: FSMContext, command: CommandObject)
         set_current_lang(_want)
     if payload or geo_cc:
         logger.info("start tg=%s payload=%r geo=%s", message.from_user.id, payload, geo_cc)
+    if not (_now or {}).get("access_token_enc"):
+        # Незарегистрированному — «Войти в приложение» вместо списка команд, на его языке.
+        await set_login_menu(message.bot, message.chat.id, (_now or {}).get("lang"))
     # новый = строка лида создана этим же /start (ensure_lead выше) и метки ещё не было
     _is_new = (not (_prior or {}).get("src")
                and time.time() - int((_prior or {}).get("created_at") or 0) < 300)
