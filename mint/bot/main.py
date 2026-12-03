@@ -6,6 +6,7 @@ Trading (Broker API / OAuth) is wired separately once creds land.
 from __future__ import annotations
 
 import asyncio
+import html
 import logging
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -164,7 +165,7 @@ async def cmd_stats(message: Message) -> None:
         await message.answer(await _render_stats())
     except PartnerApiError as exc:
         logger.error("stats failed: %s", exc)
-        await message.answer("⚠️ Не удалось получить статистику, попробуй ещё раз.")
+        await message.answer(f"⚠️ Не удалось получить статистику: {html.escape(str(exc))}")
 
 
 KYIV = ZoneInfo("Europe/Kyiv")

@@ -37,7 +37,7 @@ from bot.i18n import SUPPORTED_LANGS, set_current_lang, t
 from bot.services.auth import ensure_fresh_token
 from bot.services.broker_api import BrokerApi, BrokerError, build_authorize_url
 from bot.services.crypto import crypto
-from bot.services.partner_api import PartnerApi, PartnerApiError
+from bot.services.partner_api import PartnerApi, PartnerApiAuthError, PartnerApiError
 from bot.services.levels import (
     FTD_GIFT_MINTS, LIVE_UNLOCK_DETECT_USD, MINTS_PER_USD, REFERRAL_DEPOSIT_RATE,
     REFERRAL_FLAT_MINTS,
@@ -514,11 +514,18 @@ async def _is_our_trader(uid: int | str | None) -> bool | None:
             async with PartnerApi(settings.partner_api_url, settings.partner_api_key) as api:
                 await api.stats_trader(uid)
             return True
+        except PartnerApiAuthError as exc:
+            # Ключ партнёрки пуст/отозван → ретраи бесполезны, а без проверки
+            # не пускаем никого: громко в лог, чтобы было видно в Railway.
+            logger.error("partner check uid=%s: PARTNER_API_KEY problem: %s", uid, exc)
+            return None
         except PartnerApiError as exc:
             if "not found" in str(exc).lower():
                 return False
             logger.warning("partner check uid=%s attempt %s failed: %s", uid, attempt + 1, exc)
-            await asyncio.sleep(1.5 * (attempt + 1))
+        except Exception as exc:  # noqa: BLE001 — сбой сети/ответа не должен ронять колбэк в 500
+            logger.warning("partner check uid=%s attempt %s error: %r", uid, attempt + 1, exc)
+        await asyncio.sleep(1.5 * (attempt + 1))
     return None
 
 
