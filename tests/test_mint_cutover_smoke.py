@@ -21,6 +21,7 @@ async def test_new_entrypoint_handles_start_premium_ui_and_web(tmp_path, databas
     root = Path(__file__).resolve().parents[1]
     sent = []
     queued = []
+    menus = []
     bot_user = {"id": 123456789, "is_bot": True, "first_name": "BLACKBOX Test", "username": "blackbox_test_bot"}
     bot_info = {**bot_user, **dict.fromkeys((
         "can_join_groups", "can_read_all_group_messages", "supports_guest_queries", "supports_inline_queries",
@@ -41,6 +42,9 @@ async def test_new_entrypoint_handles_start_premium_ui_and_web(tmp_path, databas
             await asyncio.sleep(0.05)
             result = list(queued)
             queued.clear()
+        elif method == "setchatmenubutton":
+            menus.append(data)
+            result = True
         elif method == "sendrichmessage":
             return web.json_response({"ok": False, "error_code": 404, "description": "method not available"})
         elif method in {"sendmessage", "sendphoto", "editmessagetext", "editmessagereplymarkup"}:
@@ -179,6 +183,9 @@ async def test_new_entrypoint_handles_start_premium_ui_and_web(tmp_path, databas
             now = int(time.time())
             valid = signed_data(now)
             accepted = await client.post("/api/dep-auth", json={"tgdata": valid})
+            # No BROKER_CLIENT_ID/SECRET → never hand the lead a dead Binodex authorize link.
+            oauth = await client.post("/api/oauth-start", json={"tgdata": valid})
+            assert oauth.status_code == 503 and "url" not in oauth.json() and oauth.json().get("msg")
             assert accepted.status_code == 200 and accepted.json().get("need") == "login"
             for rejected in (signed_data(now + 3600), signed_data(now - 90000), valid + f"&auth_date={now}"):
                 assert (await client.post("/api/dep-auth", json={"tgdata": rejected})).status_code == 403
@@ -197,3 +204,11 @@ async def test_new_entrypoint_handles_start_premium_ui_and_web(tmp_path, databas
             if var.is_symlink() and var.resolve() == (tmp_path / "mint-data").resolve():
                 var.unlink()
     assert process.returncode == 0, err.decode(errors="replace")[-4000:]
+    # Menu button = «Войти в приложение» (registration mini-app), not the command list:
+    # globally and, after /start, per chat in the lead's language.
+    menu_dump = [json.loads(m["menu_button"]) if isinstance(m.get("menu_button"), str)
+                 else m.get("menu_button") for m in menus]
+    assert menu_dump and all(b["type"] == "web_app" and "/reg-app" in b["web_app"]["url"]
+                             for b in menu_dump), (menus, err.decode(errors="replace")[-3000:])
+    assert any(str(m.get("chat_id")) == str(user["id"]) and
+               "Войти в приложение" in json.loads(m["menu_button"])["text"] for m in menus), (menus, err.decode(errors="replace")[-3000:])

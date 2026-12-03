@@ -463,7 +463,10 @@ _OAUTH_APP = """<!doctype html><html><head><meta charset="utf-8">
   fetch("/api/oauth-start",{method:"POST",headers:{"Content-Type":"application/json"},
                             body:JSON.stringify({tgdata:d})})
   .then(function(r){ return r.json().catch(function(){ return {}; }); })
-  .then(function(j){ if(j.url){ location.replace(j.url); } else { back(); } })
+  .then(function(j){ if(j.url){ location.replace(j.url); }
+                     else if(j.msg){ document.getElementById("m").style.cssText+="padding:24px;text-align:center;font-size:17px;line-height:1.5";
+                                     document.getElementById("m").textContent=j.msg; }
+                     else { back(); } })
   .catch(back);
 })();
 </script></body></html>"""
@@ -478,6 +481,13 @@ async def oauth_start(request: web.Request) -> web.Response:
     tg_id = _init_data_user_id(pairs) if pairs else None
     if tg_id is None:
         return web.json_response({"error": "auth"}, status=403)
+    if not settings.broker_ready:
+        # Без BROKER_CLIENT_ID/SECRET Binodex отвечает «Ссылка недействительна или устарела» —
+        # не шлём лида на заведомо битую ссылку, а говорим честно и громко пишем в лог.
+        logger.error("oauth start tg=%s refused: BROKER_CLIENT_ID/BROKER_CLIENT_SECRET not set", tg_id)
+        lang = await _lead_lang(tg_id)
+        return web.json_response({"error": "not_configured", "msg": t("oauth_unavailable_x", lang=lang)},
+                                  status=503)
     state = await create_oauth_state(tg_id, "oauth")
     asyncio.create_task(_capture_geo(tg_id, _client_ip(request)))
     logger.info("oauth start tg=%s", tg_id)
@@ -496,6 +506,9 @@ async def reg_page(request: web.Request) -> web.Response:
         # на каждом открытии → кнопка в старых сообщениях не протухает (ШЕФ 23.11)
         return web.Response(text=_OAUTH_APP, content_type="text/html",
                             headers={"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"})
+    if not settings.broker_ready:
+        logger.error("reg page refused: BROKER_CLIENT_ID/BROKER_CLIENT_SECRET not set")
+        return _page("⚠️", "oauth_binodex_t", "oauth_unavailable_x", _lang_from_request(request))
     url = build_authorize_url(state)
     page = _REG_WRAP.format(url=html.escape(url, quote=True))
     return web.Response(text=page, content_type="text/html",
