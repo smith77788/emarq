@@ -26,7 +26,7 @@ PAGE = 30
 LEAD_FIELDS = ("tg_id", "first_name", "email", "lang", "country", "src", "status", "mode", "tokens",
                "binodex_user_id", "live_unlocked", "funnel_step", "step_since", "demo_sessions",
                "ref_by", "created_at", "updated_at")
-_DEP_IN = ",".join(f"'{e}'" for e in DEPOSIT_EVENTS)
+_DEP_IN = ",".join("?" for _ in DEPOSIT_EVENTS)  # плейсхолдеры; значения идут параметрами
 
 
 def _cents(value) -> int:
@@ -37,10 +37,6 @@ def _cents(value) -> int:
 async def _scalar(db, sql: str, args=()) -> int:
     row = await (await db.execute(sql, args)).fetchone()
     return int(row[0] or 0) if row else 0
-
-
-async def _columns(db, table: str) -> set[str]:
-    return {r[1] for r in await (await db.execute(f"PRAGMA table_info({table})")).fetchall()}
 
 
 def _day_start(days_ago: int) -> int:
@@ -60,7 +56,7 @@ async def overview() -> dict:
         for label, since in (("24h", now - 86400), ("7d", now - 7 * 86400), ("30d", now - 30 * 86400)):
             row = await (await db.execute(
                 f"SELECT COUNT(*), COUNT(DISTINCT tg_id), CAST(ROUND(COALESCE(SUM(usd),0)*100) AS INTEGER) "
-                f"FROM postbacks WHERE event IN ({_DEP_IN}) AND created_at>=?", (since,))).fetchone()
+                f"FROM postbacks WHERE event IN ({_DEP_IN}) AND created_at>=?", (*DEPOSIT_EVENTS, since))).fetchone()
             dep[label] = {"count": int(row[0]), "leads": int(row[1]), "cents": _cents(row[2])}
         hot = await _scalar(db, "SELECT COUNT(*) FROM leads WHERE funnel_step='C2' AND COALESCE(live_unlocked,0)=0 "
                                 "AND step_since>=?", (now - 3600,))
@@ -69,7 +65,7 @@ async def overview() -> dict:
             a, b = _day_start(d), _day_start(d - 1)
             leads_n = await _scalar(db, "SELECT COUNT(*) FROM leads WHERE created_at>=? AND created_at<?", (a, b))
             dep_n = await _scalar(db, f"SELECT COUNT(DISTINCT tg_id) FROM postbacks WHERE event IN ({_DEP_IN}) "
-                                      "AND created_at>=? AND created_at<?", (a, b))
+                                      "AND created_at>=? AND created_at<?", (*DEPOSIT_EVENTS, a, b))
             series.append({"day": datetime.fromtimestamp(a, KYIV).strftime("%d.%m"), "leads": leads_n, "deposits": dep_n})
     return {"macro": macro, "new_24h": new_24h, "new_7d": new_7d, "deposits": dep, "hot": hot,
             "series": series, "funnel": await funnel(),
