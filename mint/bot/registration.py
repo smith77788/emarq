@@ -109,8 +109,9 @@ class Reg(StatesGroup):
 # ───────────────────────────── keyboards ─────────────────────────────
 
 def _support_row() -> list[InlineKeyboardButton]:
-    if settings.support_url:
-        return [InlineKeyboardButton(text=t("btn_support"), url=tracked("mgr"))]
+    from bot.services.bot_links import manager_url
+    if manager_url():
+        return [InlineKeyboardButton(text=t("btn_support"), url=manager_url())]
     return []
 
 

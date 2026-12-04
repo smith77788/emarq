@@ -127,7 +127,7 @@ async def go_redirect(request: web.Request) -> web.Response:
     raise web.HTTPFound(location)
 
 
-from bot.services.track_url import tracked as _tracked  # noqa: E402
+from bot.services.bot_links import is_telegram_link as _is_tg_link, manager_url as _manager_url  # noqa: E402
 
 
 _PAY_EVT = {"sdk_ok", "sdk_fail", "mount_ok", "frame_ok", "frame_timeout", "credited", "jserr", "fail", "pm", "close_app"}
@@ -270,7 +270,7 @@ _PAY_PAGE = """<!doctype html><html lang="{lang}"><head><meta charset="utf-8">
   <a href="{bot_url}" id="exitbtn" role="button" style="display:inline-block;padding:13px 26px;border-radius:14px;
     background:#3DF5A6;color:#07130d;font-weight:800;font-size:15px;text-decoration:none">{back}</a>
 </div>
-<div class="help"><a id="help" href="{mgr_url}" role="button">
+<div class="help" style="{help_display}"><a id="help" href="{mgr_url}" role="button" data-tg="{mgr_tg}">
   <span class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#07130d" stroke-width="2.4"
     stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
   <span class="tx" dir="auto">{help}</span><span class="ar">›</span>
@@ -337,7 +337,10 @@ _PAY_PAGE = """<!doctype html><html lang="{lang}"><head><meta charset="utf-8">
           ev.preventDefault(); }} catch (e) {{}}
   }});
   document.getElementById("help").addEventListener("click", (ev) => {{
-    try {{ Telegram.WebApp.openTelegramLink("{mgr_url}"); ev.preventDefault(); }} catch (e) {{}}
+    // t.me → нативный чат менеджера; любая другая ссылка (wa.me, сайт) → openLink
+    try {{ const h = ev.currentTarget.getAttribute("href"); if (!h) return;
+          if (ev.currentTarget.dataset.tg) Telegram.WebApp.openTelegramLink(h); else Telegram.WebApp.openLink(h);
+          ev.preventDefault(); }} catch (e) {{}}
   }});
 
   async function endpointFor() {{
@@ -757,6 +760,7 @@ async def pay_page(request: web.Request) -> web.Response:
     elem_js = _pay_asset_url("pay-elements.js") if elem_on else ""
     elem_css = (f'<link rel="stylesheet" href="{_pay_asset_url("pay-elements.css")}">'
                 if elem_js else "")
+    _mgr_url = _manager_url()  # из админки; пусто → блок «Проблемы с оплатой?» скрыт (не ведёт в бот)
     html = _PAY_PAGE.format(sdk=PAY_SDK_URL, elem_js=elem_js, elem_css=elem_css, state=state, mode=mode, lang=lang, sdk_lang=_widget_lang(lang), mascot=mascot,
                             title=t("pay_title", lang=lang), loader=t("pay_loader", lang=lang),
                             fail=t("pay_fail", lang=lang), done=t("pay_done", lang=lang),
@@ -768,7 +772,9 @@ async def pay_page(request: web.Request) -> web.Response:
                             # ШЕФ 23.11: менеджер при оплате — всегда на виду под формой
                             help=_html_escape(t("wd_help_web" if mode == "withdraw" else "pay_help_web",
                                                    lang=lang)),
-                            mgr_url=_html_escape(_tracked("mgr", tg_id)))
+                            mgr_url=_html_escape(_mgr_url),
+                            help_display="" if _mgr_url else "display:none",
+                            mgr_tg="1" if _is_tg_link(_mgr_url) else "")
     return web.Response(text=html, content_type="text/html",
                         headers={"Referrer-Policy": "no-referrer"})
 
@@ -1000,9 +1006,8 @@ async def _notify_claim(tg_id: int, nudge_key: str) -> None:
         from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
         rows = [[InlineKeyboardButton(text=t("btn_claim_bonus"),
                                       callback_data="gift:claim")]]
-        if settings.support_url:
-            rows.append([InlineKeyboardButton(text=t("btn_support"),
-                                              url=_tracked("mgr", tg_id))])
+        if _manager_url():
+            rows.append([InlineKeyboardButton(text=t("btn_support"), url=_manager_url())])
         bot = Bot(settings.telegram_bot_token,
                   default=DefaultBotProperties(parse_mode="HTML"))
         try:
@@ -2095,6 +2100,9 @@ def build_app() -> web.Application:
     from web.wheel_app import register_wheel_routes
     register_wheel_routes(app, verify=verify_webapp_init_data, user_id=_init_data_user_id,
                           lead_lang=_lead_lang)
+    # Визуальная админка (мини-апп): страница + API, роль проверяется на каждый запрос.
+    from web.admin_app import register_admin_routes
+    register_admin_routes(app, verify=verify_webapp_init_data, user_id=_init_data_user_id)
     app.on_startup.append(_on_startup)
     return app
 

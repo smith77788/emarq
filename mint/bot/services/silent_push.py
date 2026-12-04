@@ -163,9 +163,10 @@ async def _tick(bot: Bot) -> int:
 
 
 async def scheduler_loop(bot: Bot) -> None:
+    from bot.services import runtime_flags
     while True:
         try:
-            n = await _tick(bot)
+            n = await runtime_flags.guarded(_tick, bot)  # стоп-кран из админки
         except Exception as exc:  # noqa: BLE001
             logger.error("silent push tick failed: %s", exc)
             n = 0
