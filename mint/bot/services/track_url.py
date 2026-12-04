@@ -22,7 +22,11 @@ def set_current_tg(tg_id: int | None) -> None:
 
 def target(kind: str) -> str:
     if kind == "mgr":
-        return settings.support_url or (f"https://t.me/{settings.manager_username.lstrip('@')}" if settings.manager_username else settings.bot_public_url)
+        # Менеджер задаётся в «Администрирование → Ссылки» (bot_links). Пусто/ссылка на самого
+        # бота → прежний запасной вариант (бот), чтобы url-кнопка не ломала клавиатуру; экран
+        # оплаты в этом случае кнопку «Помощь с оплатой» вообще не показывает.
+        from bot.services.bot_links import manager_url
+        return manager_url() or settings.bot_public_url
     if kind == "plat":
         return settings.partner_ref_url or settings.broker_platform_url
     return ""

@@ -283,6 +283,8 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     await autopilot_community.init()
     from bot import admin_access
     await admin_access.init()
+    from bot.services import bot_links
+    await bot_links.init()  # ссылки из «Администрирование → Ссылки» перекрывают .env
     from bot.admin_console import commands as admin_commands
     for admin_uid in settings.admin_ids:
         try:

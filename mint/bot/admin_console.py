@@ -18,6 +18,7 @@ from bot.config import settings
 from bot import admin_access as access
 from bot.editor import store, service
 from bot.editor.content import ARTICLES, render
+from bot.services import bot_links as links
 
 router = Router(name='blackbox_administration')
 router.message.filter(F.chat.type == 'private')
@@ -28,6 +29,7 @@ TITLE = 'Администрирование'
 class Input(StatesGroup):
     draft = State()
     search = State()
+    link = State()
 
 
 def keyboard():
@@ -55,9 +57,11 @@ async def home(message, uid):
         review = (await (await db.execute("SELECT COUNT(*) FROM editor_post WHERE status IN ('failed','uncertain')")).fetchone())[0]
     role = await access.role(uid)
     channel = html.escape(cfg['title']) if cfg else 'не подключён'
+    from bot.services.bot_links import manager_url
+    warn = '' if manager_url() else '\n⚠️ Менеджер не задан: «Помощь с оплатой» скрыта. Задай в «Ссылки и менеджер».'
     await message.answer(f'<b>BLACKBOX · Администрирование</b>\nРоль: {role}\n'
                          f'Канал: {channel}\nПубликации: {"работают" if cfg and cfg["enabled"] else "пауза"}\n'
-                         f'В очереди: {queued} · требуют внимания: {review}\nПользователей: {count}', reply_markup=keyboard())
+                         f'В очереди: {queued} · требуют внимания: {review}\nПользователей: {count}{warn}', reply_markup=keyboard())
     rows = [[('Канал', 'ad:channel'), ('Публикации', 'ad:queue:0')],
             [('Написать пост', 'ad:write'), ('База материалов', 'ad:templates:0')],
             [('Расписание', 'ad:schedule'), ('Аналитика', 'ad:analytics')],
@@ -65,7 +69,7 @@ async def home(message, uid):
     if role == 'owner':
         rows += [[('Пользователи', 'ad:users:0'), ('Найти пользователя', 'ad:search')],
                  [('Доступы', 'ad:roles'), ('Состояние системы', 'ad:system')],
-                 [('Журнал действий', 'ad:audit:0')]]
+                 [('Ссылки и менеджер', 'ad:links'), ('Журнал действий', 'ad:audit:0')]]
     await message.answer('Выбери раздел:', reply_markup=kb(rows, False))
 
 
@@ -137,7 +141,7 @@ async def action(cb: CallbackQuery, state: FSMContext):
     parts = cb.data.split(':')
     name = parts[1]
     arg = parts[2] if len(parts)>2 else ''
-    if name in {'users','user','search','roles','grant','revoke','roleok','system','audit'} and not await access.allowed(uid,'owner'):
+    if name in {'users','user','search','roles','grant','revoke','roleok','system','audit','links','link','linkreset'} and not await access.allowed(uid,'owner'):
         await cb.message.answer('Этот раздел доступен владельцу.')
         return
     if name == 'home':
@@ -309,10 +313,61 @@ async def action(cb: CallbackQuery, state: FSMContext):
                                 f'Partner API: {"настроен" if settings.partner_api_key else "не настроен"}\n'
                                 f'Реальная торговля: {"включена" if settings.live_trading_enabled else "выключена"}\n'
                                 'Секреты и ключи в панели не отображаются.', reply_markup=kb([]))
+    elif name == 'links':
+        await links_screen(cb.message)
+    elif name == 'link' and arg in links.BY_KEY:
+        item = links.BY_KEY[arg]
+        await state.set_state(Input.link)
+        await state.update_data(link=arg)
+        await cb.message.answer(f'<b>{item.title}</b>\nСейчас: {html.escape(links.current(arg) or "не задана")}\n'
+                                f'Где используется: {html.escape(item.hint)}.\n\n'
+                                'Отправь новую ссылку одним сообщением. Выход без изменений: /admin')
+    elif name == 'linkreset' and arg in links.BY_KEY:
+        await links.reset_link(arg)
+        await access.audit(uid, 'link_reset:' + arg)
+        await cb.message.answer(f'{links.BY_KEY[arg].title}: вернул значение из переменных сервера.')
+        await links_screen(cb.message)
     elif name == 'audit':
         async with store.connection() as db:
             rows = await (await db.execute('SELECT actor,action,target,created_at FROM admin_audit ORDER BY id DESC LIMIT 15')).fetchall()
         await cb.message.answer('<b>Журнал управления</b>\n'+('\n'.join(html.escape(f'{r["actor"]}: {r["action"]} → {r["target"] or "—"}') for r in rows) or 'Действий пока нет.'), reply_markup=kb([]))
+
+
+async def links_screen(message):
+    lines, rows = [], []
+    for item in links.LINKS:
+        value = links.current(item.key)
+        lines.append(f'<b>{item.title}</b> ({links.source(item.key)})\n{html.escape(value) if value else "— не задана"}')
+        row = [(f'Изменить: {item.title}', f'ad:link:{item.key}')]
+        if links.source(item.key) == 'админка':
+            row.append(('Сбросить', f'ad:linkreset:{item.key}'))
+        rows.append(row)
+    await message.answer('<b>Ссылки и менеджер</b>\nМеняются сразу, без деплоя. '
+                         '«Сбросить» возвращает значение из переменных Railway.\n\n' + '\n\n'.join(lines),
+                         reply_markup=kb(rows), disable_web_page_preview=True)
+
+
+@router.message(Input.link, access.Staff('owner'))
+async def link_input(message: Message, state: FSMContext):
+    key = (await state.get_data()).get('link')
+    if key not in links.BY_KEY:
+        await state.clear()
+        return
+    try:
+        value = links.normalize(key, message.text or '')
+    except ValueError as exc:
+        await message.answer(f'{html.escape(str(exc))}. Попробуй ещё раз или /admin для выхода.')
+        return
+    if key == 'manager':
+        me = await message.bot.me()
+        if me.username and links.tg_nick(value) == me.username.lower():
+            await message.answer('Это ссылка на самого бота, а нужна ссылка на менеджера. Попробуй ещё раз или /admin.')
+            return
+    await state.clear()
+    await links.set_link(key, value, message.from_user.id)
+    await access.audit(message.from_user.id, 'link_changed:' + key)
+    await message.answer(f'Сохранено. {links.BY_KEY[key].title}: {html.escape(value)}', disable_web_page_preview=True)
+    await links_screen(message)
 
 
 async def user_card(message, uid):
