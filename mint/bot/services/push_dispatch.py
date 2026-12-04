@@ -173,7 +173,7 @@ async def _send_channel(bot: Bot, c: dict, idx: int) -> bool:
         return False
     rows = []
     for label, url_key, style, icon in p["btns"]:
-        url = ch.CHANNEL_URL if url_key == "channel" else _mgr_url()
+        url = ch.channel_url() if url_key == "channel" else _mgr_url()
         rows.append([InlineKeyboardButton(text=label, url=url, style=style, icon_custom_emoji_id=icon)])
     kb = InlineKeyboardMarkup(inline_keyboard=rows)
     photo = _channel_fid.get(idx) or FSInputFile(str(p["photo"]))

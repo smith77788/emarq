@@ -21,7 +21,13 @@ from bot.premium_emoji import CHECK_CHANNEL, MEGAPHONE, MINT, PERSON, SMIRK, emo
 
 from bot.config import settings
 
-CHANNEL_URL = settings.community_url
+
+
+def channel_url() -> str:
+    """Ссылка на канал — читается при каждом пуше (меняется из админки, bot_links)."""
+    return settings.community_url
+
+
 SUBSCRIBE_BONUS_MINTS = 25
 
 _ROOT = Path(__file__).resolve().parent.parent.parent
@@ -62,7 +68,7 @@ BTN: dict[str, tuple[str, str, str, str]] = {
 
 def _fields() -> dict[str, str | int]:
     return {"check": emoji(CHECK_CHANNEL, "✅"), "smirk": emoji(SMIRK, "😏"),
-            "mint": emoji(MINT, "🪙"), "url": CHANNEL_URL, "bonus": SUBSCRIBE_BONUS_MINTS}
+            "mint": emoji(MINT, "🪙"), "url": channel_url(), "bonus": SUBSCRIBE_BONUS_MINTS}
 
 
 def push(idx: int, *, lang: str = "ru") -> dict[str, object] | None:

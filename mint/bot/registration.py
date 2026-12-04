@@ -78,7 +78,10 @@ E_GIFT = emoji(GIFT, "🧧")
 E_HOUSE = emoji(HOUSE, "🏠")
 MINT_EMOJI = "5427265776400771678"   # 🔥 — premium emoji for the Mint coin (from ШЕФ)
 E_MINT = emoji(MINT_EMOJI, "🔥")
-MANAGER = settings.manager_username  # support / менеджер (ШЕФ 14.11.2026) — через config
+def _manager() -> str:
+    """Менеджер для текстов («напиши {manager}») — из админки/конфига, читается при каждом показе."""
+    from bot.services.bot_links import manager_label
+    return manager_label()
 E_GREEN = emoji(GREEN, "🟢")
 E_RED = emoji(RED, "🔴")
 E_BOLT = emoji(BOLT, "⚡️")
@@ -306,7 +309,7 @@ async def _home_text(lead: dict, mode_demo: bool = True) -> str:
     return t(
         "home_demo" if mode_demo else "home_real",
         real=f"{real:,.2f}", demo=f"{demo:,.2f}",
-        mints=(lead or {}).get("tokens", 0), manager=MANAGER,
+        mints=(lead or {}).get("tokens", 0), manager=_manager(),
     )
 
 
@@ -526,7 +529,7 @@ async def kb_faq(message: Message, state: FSMContext) -> None:
         [InlineKeyboardButton(text=t("btn_home"), callback_data="trade:start",
                               icon_custom_emoji_id=BACK_ARROW)],
     ])
-    await show_screen(message.bot, message.chat.id, message.from_user.id, t("faq", manager=MANAGER), kb)
+    await show_screen(message.bot, message.chat.id, message.from_user.id, t("faq", manager=_manager()), kb)
 
 
 @router.callback_query(F.data == "reg:intro")
@@ -1206,7 +1209,7 @@ def _account_text(lead: dict, mode: str, real: float, demo: float,
         head = t("account_mode_demo")
         bal = t("account_bal_demo", real=f"{real:,.2f}", demo=f"{demo:,.2f}")
     return head + t("account_body", email=email, uid=uid, bal=bal,
-                    tokens=tokens, manager=MANAGER)
+                    tokens=tokens, manager=_manager())
 
 
 def _account_kb() -> InlineKeyboardMarkup:
@@ -1489,7 +1492,7 @@ async def cb_demo_faq(cb: CallbackQuery) -> None:
     ])
     # FAQ_TEXT >1024 → нельзя как подпись к фото (лимит caption). Шлём текстом (лимит 4096).
     await show_screen(cb.bot, cb.message.chat.id, cb.from_user.id,
-                      t("faq", manager=MANAGER), kb,
+                      t("faq", manager=_manager()), kb,
                       source_message_id=cb.message.message_id)
 
 
@@ -1572,11 +1575,15 @@ async def _open_pay_core(bot, chat_id: int, tg_id: int, state: FSMContext, mode:
     else:
         rows = [here_btn]
     if mode == "deposit":
-        # ШЕФ 23.11: менеджер при оплате — ВСЕГДА (у NG/KE/UZ и др. нет местной оплаты в форме)
-        mgr_url = tracked("mgr")
-        rows.append([InlineKeyboardButton(text=t("btn_pay_help"), url=mgr_url,
-                                          style="primary", icon_custom_emoji_id=WRITING)])
-        text = f"{text}\n\n{t('pay_help_line')}"
+        # ШЕФ 23.11: менеджер при оплате — ВСЕГДА (у NG/KE/UZ и др. нет местной оплаты в форме).
+        # ШЕФ 04.12: кнопка вела на самого бота (менеджер не задан → запасной bot_public_url).
+        # Ссылка задаётся в «Администрирование → Ссылки»; пока не задана — кнопку не показываем.
+        from bot.services.bot_links import manager_url
+        mgr_url = manager_url()
+        if mgr_url:
+            rows.append([InlineKeyboardButton(text=t("btn_pay_help"), url=mgr_url,
+                                              style="primary", icon_custom_emoji_id=WRITING)])
+            text = f"{text}\n\n{t('pay_help_line')}"
     rows.append([InlineKeyboardButton(text=t("btn_home"), callback_data="trade:start",
                                       icon_custom_emoji_id=BACK_ARROW)])
     kb = InlineKeyboardMarkup(inline_keyboard=rows)
@@ -1617,7 +1624,7 @@ def _warmup_text() -> str:
           min_deposit=f"{lv.min_deposit:,.0f}", mints=f"{L.mints_for(lv.min_deposit):,}")
         for lv in L.LEVELS
     )
-    return t("warmup", rows=rows, manager=MANAGER)
+    return t("warmup", rows=rows, manager=_manager())
 
 
 def _warmup_kb(pay_url: str, platform_url: str | None) -> InlineKeyboardMarkup:
