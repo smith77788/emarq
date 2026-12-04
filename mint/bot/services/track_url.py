@@ -28,7 +28,9 @@ def target(kind: str) -> str:
         from bot.services.bot_links import manager_url
         return manager_url() or settings.bot_public_url
     if kind == "plat":
-        return settings.partner_ref_url or settings.broker_platform_url
+        # «Платформа» видна только зарегистрированным (set_platform_menu) → сразу терминал.
+        # Реф-ссылка вела на лендинг с «Начать торговать» — лишний шаг для уже нашего лида.
+        return settings.platform_app_url or f"{settings.broker_platform_url.rstrip('/')}/trade"
     return ""
 
 
