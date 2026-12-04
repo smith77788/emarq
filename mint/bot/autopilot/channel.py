@@ -7,6 +7,9 @@ before sending, so a restart never posts twice):
   accuracy for the day (the same text as the inline digest card);
 * ``evening`` — 19:00 daily: the Live Hall invite with the week's world table and a
   button that puts the hall into any chat;
+* ``daystats`` — 09:30 daily: yesterday's real trades of the owner-named account
+  (``/apresults``): profit-dynamics card, losses included; skipped with no trades;
+* ``series``  — 20:00 daily: that account's latest real series as a trade-history card;
 * ``weekly``  — Monday 10:30: last week's World Round top 3 with prizes and the
   Live Hall world top 3. Skipped (not faked) when nobody played.
 
@@ -22,6 +25,8 @@ import html
 import logging
 import time
 from datetime import datetime, timedelta
+import tempfile
+from pathlib import Path
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions
 
@@ -31,7 +36,10 @@ logger = logging.getLogger(__name__)
 
 WINDOW_S = 3 * 3600
 RETRY_S = 600
-SCHEDULE = {"digest": (None, 12, 0), "evening": (None, 19, 0), "weekly": (0, 10, 30)}  # (weekday|None, h, m)
+SCHEDULE = {"digest": (None, 12, 0), "evening": (None, 19, 0), "weekly": (0, 10, 30),  # (weekday|None, h, m)
+            "daystats": (None, 9, 30), "series": (None, 20, 0)}
+# Photo posts from real trades (results.py); only scheduled once the owner names the account.
+PHOTO_KINDS = ("daystats", "series")
 RISK = "<i>Торговля связана с риском.</i>"
 
 SCHEMA = """
@@ -176,6 +184,27 @@ async def build(kind: str, bot, now: float) -> tuple[str, InlineKeyboardMarkup, 
     raise KeyError(kind)
 
 
+async def build_photo(kind: str, bot, now: float) -> tuple[str, str, InlineKeyboardMarkup] | None:
+    """(png path, caption, keyboard) of a real-results post, or None when there are no real trades."""
+    from bot.autopilot import results, results_card
+    url = await _bot_url(bot)
+    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🚀 Открыть бота", url=f"{url}?start=channel")]])
+    var = Path(tempfile.gettempdir()) / "mint-results"   # rendered cards are disposable
+    if kind == "daystats":
+        s = await results.day_stats(now)
+        if s is None:
+            return None
+        path = await asyncio.to_thread(results_card.render_day, s, var / "channel_daystats.png")
+        return str(path), results.day_caption(s), kb
+    if kind == "series":
+        s = await results.series(now)
+        if s is None:
+            return None
+        path = await asyncio.to_thread(results_card.render_series, s, var / "channel_series.png")
+        return str(path), results.series_caption(s), kb
+    raise KeyError(kind)
+
+
 async def publish(kind: str, bot, now: float, key: str | None = None) -> str:
     """Post ``kind`` once for ``key``. Returns posted / skipped / duplicate / failed / off."""
     chat = channel_id()
@@ -185,13 +214,19 @@ async def publish(kind: str, bot, now: float, key: str | None = None) -> str:
     if not await _claim(kind, key, now):
         return "duplicate"
     try:
-        built = await build(kind, bot, now)
+        built = await (build_photo if kind in PHOTO_KINDS else build)(kind, bot, now)
         if built is None:
             await _settle(kind, key, 0)                     # nothing honest to post: remember, don't retry
             await core.event("info", "channel", f"{kind} {key}: пропущен, нет данных", now)
             return "skipped"
-        text, kb, preview = built
-        msg = await bot.send_message(chat, text, reply_markup=kb, parse_mode="HTML", link_preview_options=preview)
+        if kind in PHOTO_KINDS:
+            from aiogram.types import FSInputFile
+            path, caption, kb = built
+            msg = await bot.send_photo(chat, FSInputFile(path), caption=caption, reply_markup=kb, parse_mode="HTML")
+        else:
+            text, kb, preview = built
+            msg = await bot.send_message(chat, text, reply_markup=kb, parse_mode="HTML",
+                                         link_preview_options=preview)
     except Exception as exc:  # noqa: BLE001 — any failure: release, retry later, tell the owner
         await _settle(kind, key, None)
         _failed[kind] = now
@@ -220,7 +255,10 @@ def _hint(exc: Exception) -> str:
 async def tick(bot, now: float | None = None) -> list[tuple[str, str]]:
     now = time.time() if now is None else now
     out = []
+    from bot.autopilot import results
     for kind in SCHEDULE:
+        if kind in PHOTO_KINDS and not results.configured():
+            continue
         key = due(kind, now)
         if key is None or now - _failed.get(kind, 0) < RETRY_S:
             continue

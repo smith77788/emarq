@@ -65,3 +65,18 @@ Tests: `tests/test_challenge_chats.py`.
 - **Traffic sources** (`sources.py`): new people by first touch (referral / start tag / direct) with how many
   registered and deposited (people, not amounts). In the morning report and `/sources [days]` (owners).
 Tests: `tests/test_community_sources.py`.
+
+## Stage 7: real results in the channel and pushes (`results.py`, `results_card.py`, switch `results`)
+
+Owner names the Binodex account(s) whose trades are shown: `/apresults 127696` (real) or `/apresults 127696 demo`;
+`/apresults off` stops. Source is the `trades` table filled by `services/trade_sync.py`; nothing is generated.
+
+- **20:00 Kyiv `series`**: the account's latest run on one asset (gaps < 10 min, closed within 24 h), drawn as a
+  «Trade History» card. Losses (red, real minus) and refunds stay on the card and in the caption.
+- **09:30 Kyiv `daystats`**: yesterday's «Profit dynamics» card: cumulative net curve, trades, win rate,
+  plus/minus count, volume, net, best trade.
+- Every caption and card carries the account kind (real/demo) and a risk line. No account or no trades → no post.
+- **Pushes**: `push_dispatch` «результат» and the legacy `result_push` now send that same real series. The earlier
+  seeded-random screenshot (always N of N in profit) and the random «N человек уже торгуют» line are no longer sent;
+  with no real series the dispatcher picks another push instead.
+Tests: `tests/test_real_results.py`.

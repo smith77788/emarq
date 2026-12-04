@@ -16,7 +16,8 @@ router = Router(name="mint_autopilot")
 LABELS = {"hall": "🏟 Живой зал", "ai_cards": "🤖 Прогнозы ИИ", "round": "🌍 Мировой раунд", "charts": "📈 Графики",
           "retention": "🔔 Удержание игроков", "channel": "📣 Канал на автопилоте",
           "challenge": "🎯 Цели недели", "chats": "💬 Итоги в чатах",
-          "welcome": "👋 Приветствие в группах", "comments": "💭 Ответы в комментариях"}
+          "welcome": "👋 Приветствие в группах", "comments": "💭 Ответы в комментариях",
+          "results": "📊 Реальные результаты в канале"}
 CAP_STEP = 50
 
 
@@ -88,6 +89,37 @@ async def cmd_channel(message: Message) -> None:
         return
     await core.set_setting("channel_id", raw, message.from_user.id)
     await message.answer(f"Канал автопилота: <code>{raw}</code>")
+
+
+@router.message(Command("apresults"))
+async def cmd_results(message: Message) -> None:
+    """/apresults 127696[,…] [demo] — whose real Binodex trades the channel shows; /apresults off — stop."""
+    if not await _is_admin(message.from_user.id):
+        return
+    from bot.autopilot import results
+    args = (message.text or "").split()[1:]
+    if not args:
+        ids = ",".join(map(str, results.source_buids())) or "—"
+        kind = "демо" if results.source_demo() else "реальный"
+        await message.answer(
+            f"Счёт(а) Binodex для постов с результатами: <code>{html.escape(ids)}</code> ({kind})\n"
+            "Задать: /apresults 127696 (реальный счёт) или /apresults 127696 demo\n"
+            "Выключить: /apresults off\n"
+            "Публикуются только реальные сделки из синхронизации, включая минусы.")
+        return
+    if args[0].lower() == "off":
+        await core.set_setting("results_buids", "", message.from_user.id)
+        await message.answer("Посты с результатами выключены.")
+        return
+    ids = [x for x in args[0].replace(" ", "").split(",") if x]
+    if not ids or not all(x.isdigit() for x in ids):
+        await message.answer("Нужны числовые id Binodex через запятую, например: /apresults 127696")
+        return
+    demo = len(args) > 1 and args[1].lower() == "demo"
+    await core.set_setting("results_buids", ",".join(ids), message.from_user.id)
+    await core.set_setting("results_demo", "1" if demo else "0", message.from_user.id)
+    await message.answer(f"Посты с результатами: счёт(а) <code>{','.join(ids)}</code>, "
+                         f"{'демо' if demo else 'реальный'}. Серия — в 20:00, итог дня — в 09:30 по Киеву.")
 
 
 @router.callback_query(F.data.startswith("ap:"))

@@ -47,10 +47,12 @@ CLEAN_HOUR = 4
 EVENTS_KEEP = 500
 
 FEATURES = ("hall", "ai_cards", "round", "charts", "retention", "channel", "challenge", "chats", "welcome",
-            "comments")
+            "comments", "results")
 DEFAULTS: dict[str, str] = {"hall": "1", "ai_cards": "1", "round": "1", "charts": "1", "retention": "1",
                              "channel": "1", "challenge": "1", "chats": "1",
-                             "welcome": "1", "comments": "1", "hall_cap": "200", "channel_id": "-1002543037021"}
+                             "welcome": "1", "comments": "1", "hall_cap": "200", "channel_id": "-1002543037021",
+                             # real-results posts (results.py): off until the owner names the account(s)
+                             "results": "1", "results_buids": "", "results_demo": "0"}
 CAP_MIN, CAP_MAX = 20, 1000
 
 SCHEMA = """

@@ -26,7 +26,6 @@ from bot.config import settings
 from bot.db import database as db
 from bot.services import result_push_texts as texts
 from bot.services.lead_timezone import resolve_tz_name
-from bot.services.result_shot_mobile import render
 from zoneinfo import ZoneInfo
 
 logger = logging.getLogger(__name__)
@@ -62,17 +61,25 @@ def _kb(segment: str, lang: str) -> InlineKeyboardMarkup:
 
 async def broadcast_once(bot: Bot, targets: list[tuple[int, str, str]], *, slot: int,
                          as_of: datetime, seed: int | None = None, day=None) -> int:
-    """Отрендерить скрин и разослать по targets=(tg_id, lang, segment). Возвращает отправленных.
-    Картинка грузится один раз → дальше по file_id (быстро на всю базу)."""
-    path, pair, cyc, total = await asyncio.to_thread(
-        render, str(_IMG), seed=seed, slot=slot, as_of=as_of)
+    """Разослать последнюю РЕАЛЬНУЮ серию (autopilot/results.py) по targets=(tg_id, lang, segment).
+
+    Сгенерированный скрин (seeded random, всегда в плюс) и случайный «N участников» больше
+    не используются. Нет настроенного счёта /apresults или свежей серии → 0, ничего не шлём.
+    slot/as_of/seed/day оставлены для совместимости вызова.
+    """
+    from bot.autopilot import results, results_card
+    s = await results.series()
+    if s is None:
+        logger.info("result push: no real series (account not set or no fresh trades) — skip")
+        return 0
+    path = str(await asyncio.to_thread(results_card.render_series, s, _IMG))
     file_id: str | None = None
     sent = 0
     for tg_id, lang, segment in targets:
         for _attempt in range(2):
             try:
                 photo = file_id if file_id else FSInputFile(path)
-                cap = texts.caption(pair, cyc, total, segment, slot=slot, day=day, lang=lang)
+                cap = results.series_caption(s) if lang in ("ru", "uk") else results.series_caption_en(s)
                 msg = await bot.send_photo(tg_id, photo, caption=cap, parse_mode="HTML",
                                            reply_markup=_kb(segment, lang))
                 file_id = file_id or msg.photo[-1].file_id

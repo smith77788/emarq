@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import tempfile
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -102,7 +103,8 @@ def due_at(tg_id: int, last_push_at: int, gap_s: int = GAP_S) -> int:
     return last_push_at + gap_s + random.Random(f"{tg_id}|{last_push_at}").randint(-JITTER_S, JITTER_S)
 
 
-def pick(c: dict, local_day: str, now: int, cooldown_s: int, low_max: int) -> str | None:
+def pick(c: dict, local_day: str, now: int, cooldown_s: int, low_max: int,
+         results_available: bool = True) -> str | None:
     """Что слать лиду сейчас (или None). Чистая функция — проверяется симулятором."""
     dep = c["depositor"]
     if c["unlocked"] and c["dep_idx"] < DEP_CHAIN:
@@ -124,7 +126,7 @@ def pick(c: dict, local_day: str, now: int, cooldown_s: int, low_max: int) -> st
         onetime.append("leo")
     if not c["joined"] and c["chan_n"] == 1:
         onetime.append("channel")
-    can_result = results_today < RESULTS_PER_DAY      # ШЕФ 26.11: резы и задепавшим (сегмент dormant)
+    can_result = results_available and results_today < RESULTS_PER_DAY      # ШЕФ 26.11: резы и задепавшим (сегмент dormant)
     if c["base_last"] == "result" and onetime:
         return onetime[0]
     if can_result:
@@ -133,36 +135,36 @@ def pick(c: dict, local_day: str, now: int, cooldown_s: int, low_max: int) -> st
 
 
 # ── отправители ────────────────────────────────────────────────────────────────
-_result_cache: dict[tuple[str, str, int], dict] = {}
+_result_cache: dict[tuple[int, int], dict] = {}
 _channel_fid: dict[int, str] = {}
 
 
-async def _send_result(bot: Bot, c: dict, tz_name: str, local_now: datetime) -> None:
-    from bot.services import result_push as rp
-    from bot.services import result_push_texts as texts
-    from bot.services.result_shot_mobile import render
-    slot = 0 if local_now.hour < 15 else 1
-    day = local_now.date()
-    key = (tz_name, day.isoformat(), slot)
+async def _send_result(bot: Bot, c: dict, tz_name: str, local_now: datetime) -> bool:
+    """«Результат» = последняя РЕАЛЬНАЯ серия счёта из /apresults (autopilot/results.py).
+
+    Раньше здесь рендерился сгенерированный скрин (seeded random, всегда «5 из 5») со
+    случайным «N человек уже торгуют» — это выдуманная статистика, её больше не шлём.
+    Нет настроенного счёта или свежей серии → False (диспетчер возьмёт другой пуш).
+    """
+    from bot.autopilot import results, results_card
+    from bot.services import base_push_texts as bp
+    s = await results.series()
+    if s is None:
+        return False
+    key = (s.trades[-1].id, len(s.trades))
     ent = _result_cache.get(key)
     if ent is None:
-        for k in [k for k in _result_cache if k[1] != day.isoformat()]:
-            _result_cache.pop(k, None)               # вчерашние скрины не держим
-        img = rp._IMG.with_name(f"result_shot_push_{tz_name.replace('/', '_')}_{slot}.png")
-        path, pair, cyc, total = await asyncio.to_thread(
-            render, str(img), seed=int(day.strftime("%Y%m%d")), slot=slot,
-            as_of=local_now.replace(tzinfo=None))
-        ent = {"path": path, "pair": pair, "cyc": cyc, "total": total, "fid": None}
+        _result_cache.clear()                        # держим только текущую серию
+        img = Path(tempfile.gettempdir()) / "mint-results" / "result_series_push.png"
+        path = await asyncio.to_thread(results_card.render_series, s, img)
+        ent = {"path": str(path), "fid": None}
         _result_cache[key] = ent
-    # кнопки и хвост — по стадии лида (ШЕФ 26.11): не прошёл прогон → на прогон, не на регу;
-    # зарег без депа → демо-автотрейд + депозит; задепал → вернуться в автотрейд
-    from bot.services import base_push_texts as bp
     state = bp.lead_state(c)
-    segment = {"depositor": "dormant", "reg": "reg_no_ftd", "unlock": "unreg"}.get(state, "unreg_wu")
-    cap = texts.caption(ent["pair"], ent["cyc"], ent["total"], segment, slot=slot, day=day, lang=c["lang"])
+    cap = results.series_caption(s) if c["lang"] in ("ru", "uk") else results.series_caption_en(s)
     msg = await bot.send_photo(c["tg_id"], ent["fid"] or FSInputFile(ent["path"]), caption=cap,
                                parse_mode="HTML", reply_markup=bp.keyboard(state, c["lang"]))
     ent["fid"] = ent["fid"] or msg.photo[-1].file_id
+    return True
 
 
 async def _send_channel(bot: Bot, c: dict, idx: int) -> bool:
@@ -186,8 +188,7 @@ async def _deliver(bot: Bot, c: dict, kind: str, tz_name: str, local_now: dateti
     """Отправить kind лиду. True — ушло (диспетчер ставит отметки)."""
     tg = c["tg_id"]
     if kind == "result":
-        await _send_result(bot, c, tz_name, local_now)
-        return True
+        return await _send_result(bot, c, tz_name, local_now)
     if kind == "channel":
         ok = await _send_channel(bot, c, c["chan_n"] + 1)
         await db.set_lead_fields(tg, chan_push_n=c["chan_n"] + 1)   # нет перевода — слот сожжён
@@ -232,6 +233,12 @@ async def _tick(bot: Bot) -> int:
         return 0
     from bot.services import trading_engine as te
     busy = warmup.running()
+    from bot.autopilot import results as real_results
+    try:
+        has_results = await real_results.series() is not None   # только реальные серии (см. _send_result)
+    except Exception as exc:  # noqa: BLE001 — нет данных → просто без «резов»
+        logger.warning("push dispatch: real results unavailable: %s", exc)
+        has_results = False
     now_utc = datetime.now(_UTC)
     sent = 0
     fails = 0
@@ -258,7 +265,7 @@ async def _tick(bot: Bot) -> int:
             await db.set_lead_fields(tg, wheel_mint_flag=None)
             c["wheel_flag"] = None
         day = local_now.date().isoformat()
-        kind = pick(c, day, now, wheel.COOLDOWN_SEC, db.MINTS_LOW_MAX)
+        kind = pick(c, day, now, wheel.COOLDOWN_SEC, db.MINTS_LOW_MAX, has_results)
         if kind is None:
             continue
         try:
