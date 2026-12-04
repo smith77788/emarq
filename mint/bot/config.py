@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     broker_api_url: str = Field(default="https://api.binodex.app/v1")
     broker_ws_url: str = Field(default="https://broker-ws.binodex.app")
     broker_platform_url: str = Field(default="https://binodex.app")
+    # Кнопка «Платформа» у зарегистрированного лида: сразу торговый терминал, а не лендинг.
+    # Пусто → <broker_platform_url>/trade. Рефка тут не нужна: атрибуция уже есть (лид наш).
+    platform_app_url: str = Field(default="")
     broker_client_id: str = Field(default="")
     broker_client_secret: str = Field(default="")
 

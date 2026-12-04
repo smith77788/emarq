@@ -24,7 +24,9 @@ def target(kind: str) -> str:
     if kind == "mgr":
         return settings.support_url or (f"https://t.me/{settings.manager_username.lstrip('@')}" if settings.manager_username else settings.bot_public_url)
     if kind == "plat":
-        return settings.partner_ref_url or settings.broker_platform_url
+        # «Платформа» видна только зарегистрированным (set_platform_menu) → сразу терминал.
+        # Реф-ссылка вела на лендинг с «Начать торговать» — лишний шаг для уже нашего лида.
+        return settings.platform_app_url or f"{settings.broker_platform_url.rstrip('/')}/trade"
     return ""
 
 
