@@ -18,7 +18,7 @@ settings.warm_push_enabled = False
 from bot.db.database import init_db
 from bot.editor import store
 from bot import admin_access as access
-from bot.services import bot_links, runtime_flags
+from bot.services import bot_links, runtime_flags, admin_ops, antispam
 from web.admin_app import register_admin_routes
 
 USERS = {'owner': 100, 'editor': 300, 'lead': 555}
@@ -34,7 +34,7 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
         from pathlib import Path
         settings.db_path = str(Path(settings.db_path).parent / (self._testMethodName + '.db'))
         settings.admin_tg_ids = '100'
-        await init_db(); await store.init(); await access.init(); await bot_links.init(); await runtime_flags.init()
+        await init_db(); await store.init(); await access.init(); await bot_links.init(); await runtime_flags.init(); await admin_ops.init(); await antispam.load()
         await bot_links.reset_link('manager'); await runtime_flags.reset_flag('warm')
         async with store.connection() as db:
             await db.execute("INSERT INTO admin_role VALUES(300,'editor',100,?)", (int(time.time()),))
@@ -110,6 +110,51 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
     async def test_system(self):
         st, d = await self.call('owner', 'system')
         self.assertEqual(d['db'], 'ok')
+    async def test_mints_notes_ban(self):
+        st, d = await self.call('owner', 'mints_adjust', tg_id=555, delta=50, reason='')
+        self.assertIn('error', d)
+        st, d = await self.call('owner', 'mints_adjust', tg_id=555, delta=50, reason='компенсация')
+        self.assertEqual(d['applied'], 50); self.assertEqual(d['tokens'], d['after'])
+        st, d = await self.call('owner', 'mints_adjust', tg_id=555, delta=-100000, reason='x')
+        self.assertIn('error', d)
+        st, d = await self.call('owner', 'mints_adjust', tg_id=555, delta=-9999, reason='обнуление')
+        self.assertEqual(d['after'], 0)                       # не уходит в минус
+        self.assertEqual(d['mint_history'][0]['delta'], -50)  # списано ровно сколько было
+        self.assertEqual((await self.call('editor', 'mints_adjust', tg_id=555, delta=5, reason='x'))[0], 403)
+        st, d = await self.call('owner', 'note_add', tg_id=555, text='звонил, ждёт зарплату')
+        self.assertEqual(d['notes'][0]['text'], 'звонил, ждёт зарплату')
+        st, d = await self.call('owner', 'ban', tg_id=555, on=True)
+        self.assertTrue(d['banned'])
+        self.assertEqual(await admin_ops.audience('all'), [])   # забаненный не в рассылке
+        st, d = await self.call('owner', 'ban', tg_id=555, on=False)
+        self.assertFalse(d['banned'])
+        st, d = await self.call('owner', 'ban', tg_id=100, on=True)
+        self.assertIn('error', d)
+
+    async def test_broadcast(self):
+        import asyncio
+        st, d = await self.call('owner', 'bc_audience', segment='all')
+        self.assertEqual(d['count'], 1)
+        st, d = await self.call('owner', 'bc_start', segment='all', text='hi', button_text='Go', button_url='http://x')
+        self.assertIn('https', d['error'])
+        await runtime_flags.set_flag(runtime_flags.HALT, True, 100)
+        st, d = await self.call('owner', 'bc_start', segment='all', text='hi')
+        self.assertIn('стоп-кран', d['error'])
+        await runtime_flags.set_flag(runtime_flags.HALT, False, 100)
+        sent = []
+        async def sender(tg):
+            sent.append(tg); return 'sent'
+        r = await admin_ops.start_broadcast('all', 'hello', '', '', 100, sender=sender)
+        await admin_ops._running[r['id']]
+        self.assertEqual(sent, [555])
+        st, d = await self.call('owner', 'bc_list')
+        self.assertEqual((d['items'][0]['status'], d['items'][0]['sent']), ('done', 1))
+
+    async def test_csv_escapes_formulas(self):
+        async with store.connection() as db:
+            await db.execute("UPDATE leads SET first_name='=HYPERLINK(1)' WHERE tg_id=555"); await db.commit()
+        data = (await admin_ops.leads_csv('all')).decode('utf-8-sig')
+        self.assertIn("'=HYPERLINK", data); self.assertIn('lead@example.org', data)
 unittest.main()
 '''
     env = {**os.environ, 'PYTHONPATH': str(Path(__file__).resolve().parents[1]/'mint'), 'DB_PATH': str(tmp_path/'adm.db')}

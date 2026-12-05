@@ -276,6 +276,8 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     await bot_links.init()  # ссылки из «Администрирование → Ссылки» перекрывают .env
     from bot.services import runtime_flags
     await runtime_flags.init()  # тумблеры рассылок и стоп-кран из админки
+    from bot.services import admin_ops
+    await admin_ops.init()  # журнал Минтов, заметки, история рассылок из панели
     from bot.admin_console import commands as admin_commands
     for admin_uid in settings.admin_ids:
         try:
