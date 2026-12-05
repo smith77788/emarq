@@ -154,9 +154,10 @@ async def _tick(bot: Bot) -> None:
 
 async def scheduler_loop(bot: Bot) -> None:
     """Каждые _TICK_S опрашивает бакеты и шлёт назревшие слоты по local-времени."""
+    from bot.services import runtime_flags
     while True:
         try:
-            await _tick(bot)
+            await runtime_flags.guarded(_tick, bot)  # стоп-кран из админки
         except Exception as exc:  # noqa: BLE001 — тик не должен ронять цикл
             logger.error("result push tick failed: %s", exc)
         await asyncio.sleep(_TICK_S)

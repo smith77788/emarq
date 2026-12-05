@@ -120,9 +120,10 @@ async def _tick(bot: Bot) -> int:
 
 
 async def scheduler_loop(bot: Bot) -> None:
+    from bot.services import runtime_flags
     while True:
         try:
-            await _tick(bot)
+            await runtime_flags.guarded(_tick, bot)  # стоп-кран из админки
         except Exception as exc:  # noqa: BLE001
             logger.error("wheel announce tick failed: %s", exc)
         await asyncio.sleep(_TICK_S)

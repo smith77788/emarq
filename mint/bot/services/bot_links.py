@@ -48,10 +48,13 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS bot_link(
  key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by INTEGER NOT NULL, updated_at INTEGER NOT NULL)"""
 
 
+_TME_ANY = re.compile(r"^(?:https?://)?(?:t\.me|telegram\.me)/([A-Za-z][A-Za-z0-9_]{3,31})(?:[/?#].*)?$", re.I)
+
+
 def tg_nick(url_or_nick: str) -> str:
-    """'@Nick' / 't.me/Nick' / 'https://t.me/Nick' → 'nick' (lower); иначе ''."""
+    """'@Nick' / 't.me/Nick' / 'https://t.me/Nick?start=x' → 'nick' (lower); иначе ''."""
     s = (url_or_nick or "").strip()
-    m = _NICK.match(s) or _TME.match(s)
+    m = _NICK.match(s) or _TME_ANY.match(s)
     return m.group(1).lower() if m else ""
 
 
@@ -132,17 +135,31 @@ def source(key: str) -> str:
 
 
 def manager_url() -> str:
-    """Куда ведёт «менеджер». '' — менеджер не задан или ссылка ведёт на самого бота."""
-    url = settings.support_url or (
-        f"https://t.me/{settings.manager_username.strip().lstrip('@')}" if settings.manager_username.strip() else "")
-    if not url:
-        return ""
-    if url.startswith("t.me/"):
-        url = "https://" + url
+    """Куда ведёт «менеджер». '' — менеджер не задан или все варианты ведут на самого бота.
+
+    Порядок: ссылка из админки → MANAGER_USERNAME → SUPPORT_URL. Ссылка на самого бота
+    (в т.ч. с ?start=…) пропускается: из-за неё «Помощь с оплатой» открывала бот (ШЕФ 05.12)."""
+    nick = settings.manager_username.strip().lstrip("@")
+    if "manager" in _overrides:
+        candidates = [settings.support_url]
+    else:
+        candidates = [f"https://t.me/{nick}" if nick and "/" not in nick else settings.manager_username.strip(),
+                      settings.support_url]
     own = tg_nick(settings.bot_public_url)
-    if own and tg_nick(url) == own:
-        return ""
-    return url
+    for url in candidates:
+        url = (url or "").strip()
+        if not url:
+            continue
+        if url.lower().startswith("t.me/"):
+            url = "https://" + url
+        if own and tg_nick(url) == own:
+            continue
+        return url
+    return ""
+
+
+def is_telegram_link(url: str) -> bool:
+    return bool(_TME_ANY.match(url or ""))
 
 
 def manager_label() -> str:

@@ -22,7 +22,8 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # Injected by the platform or the test runner, not configured by the operator.
 PLATFORM_VARS = {"RAILWAY_PUBLIC_DOMAIN", "RAILWAY_VOLUME_MOUNT_PATH", "RAILWAY_ENVIRONMENT",
-                 "RAILWAY_SERVICE_NAME", "PYTEST_CURRENT_TEST", "CI"}
+                 "RAILWAY_SERVICE_NAME", "RAILWAY_GIT_COMMIT_SHA", "RAILWAY_GIT_BRANCH",
+                 "RAILWAY_DEPLOYMENT_ID", "PYTEST_CURRENT_TEST", "CI"}
 # Dev tooling, not the deployed app.
 NON_APP_PREFIXES = ("tests/", "tools/", ".claude/", ".github/", "scripts/")
 

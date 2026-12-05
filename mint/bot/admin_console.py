@@ -12,7 +12,7 @@ from aiogram.filters import Command, CommandObject
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import (Message, CallbackQuery, InlineKeyboardButton as Button, InlineKeyboardMarkup as Markup,
-                           KeyboardButton, ReplyKeyboardMarkup, BotCommand, BotCommandScopeChat)
+                           KeyboardButton, ReplyKeyboardMarkup, BotCommand, BotCommandScopeChat, WebAppInfo)
 
 from bot.config import settings
 from bot import admin_access as access
@@ -70,7 +70,12 @@ async def home(message, uid):
         rows += [[('Пользователи', 'ad:users:0'), ('Найти пользователя', 'ad:search')],
                  [('Доступы', 'ad:roles'), ('Состояние системы', 'ad:system')],
                  [('Ссылки и менеджер', 'ad:links'), ('Журнал действий', 'ad:audit:0')]]
-    await message.answer('Выбери раздел:', reply_markup=kb(rows, False))
+    markup = kb(rows, False)
+    if settings.webapp_base:
+        # Визуальная админка (мини-апп) — основной интерфейс; кнопки ниже остаются как запасной вариант.
+        markup.inline_keyboard.insert(0, [Button(text='📊 Открыть панель управления',
+                                                 web_app=WebAppInfo(url=settings.webapp_base.rstrip('/') + '/admin-app'))])
+    await message.answer('Выбери раздел:', reply_markup=markup)
 
 
 @router.message(Command('admin_setup'))

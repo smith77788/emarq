@@ -43,7 +43,12 @@ class LinkTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(links.manager_url(), '')
         settings.support_url = 'https://t.me/black_orbis_bot'
         self.assertEqual(links.manager_url(), '')
-        settings.support_url = ''
+        settings.support_url = 'https://t.me/BLACK_ORBIS_BOT?start=help'
+        self.assertEqual(links.manager_url(), '')
+        # SUPPORT_URL на бота + MANAGER_USERNAME → берём менеджера, а не бота
+        settings.manager_username = '@Real_Manager'
+        self.assertEqual(links.manager_url(), 'https://t.me/Real_Manager')
+        settings.support_url = ''; settings.manager_username = ''
 
     async def test_set_reset_and_persist(self):
         await links.set_link('manager', 'https://t.me/Pay_Manager', 100)
