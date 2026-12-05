@@ -76,7 +76,7 @@ async def test_new_entrypoint_handles_start_premium_ui_and_web(tmp_path, databas
     env.update({"BOT_TOKEN": "123456789:local-test-token-not-valid-for-telegram", "BLACKBOX_RUNTIME": "mint",
                 "TG_API_BASE": f"http://127.0.0.1:{api_port}", "MINT_DATA_DIR": str(tmp_path / "mint-data"),
                 "DATABASE_PATH": str(tmp_path / "legacy-does-not-exist.db"), "PORT": str(port),
-                "WEBAPP_BASE": f"http://localhost:{port}", "LIVE_TRADING_ENABLED": "false", "ADMIN_TG_IDS": str(user["id"]),
+                "WEBAPP_BASE": f"http://localhost:{port}", "DESK_SHARED_SECRET": "desk-test-secret", "LIVE_TRADING_ENABLED": "false", "ADMIN_TG_IDS": str(user["id"]),
                 "ADMIN_SETUP_HASH": hashlib.sha256(b"isolated-smoke-owner-enrollment-code").hexdigest(),
                 "ADMIN_SETUP_EXPIRES_AT": str(int(time.time())+600)})
     if with_legacy:
@@ -190,6 +190,13 @@ async def test_new_entrypoint_handles_start_premium_ui_and_web(tmp_path, databas
             for rejected in (signed_data(now + 3600), signed_data(now - 90000), valid + f"&auth_date={now}"):
                 assert (await client.post("/api/dep-auth", json={"tgdata": rejected})).status_code == 403
             assert (await client.get("/postback")).status_code in {401, 403}
+            # Broker Desk SSO: only the desk server (shared secret) may exchange initData for a token.
+            assert (await client.post("/api/desk/token", json={"tgdata": valid})).status_code == 403
+            assert (await client.post("/api/desk/token", json={"tgdata": valid},
+                                      headers={"X-Desk-Secret": "wrong"})).status_code == 403
+            desk = await client.post("/api/desk/token", json={"tgdata": valid},
+                                     headers={"X-Desk-Secret": "desk-test-secret"})
+            assert desk.status_code == 200 and desk.json() == {"need": "login"}
             # «Платформа» leaves the Mini App webview for a browser (menu of the terminal breaks inside it).
             plat = await client.get("/out/plat")
             assert plat.status_code == 200 and "openLink" in plat.text and "binodex.app/trade" in plat.text

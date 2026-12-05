@@ -201,7 +201,7 @@ async def out_generic(request: web.Request) -> web.Response:
                 f'<script>location.replace("{deep}");'
                 f'setTimeout(function(){{location.replace("{dst}")}},1200);</script></body>')
         return web.Response(text=page, content_type="text/html")
-    if kind == "plat":
+    if kind == "plat" and not settings.platform_app_url:
         # Терминал Binodex внутри окна мини-аппа Telegram ломается на любом переходе меню
         # («Не удалось загрузить …»). Поэтому из мини-аппа уводим его во встроенный/внешний
         # браузер (Telegram.WebApp.openLink), а обычный браузер (url-кнопка) просто форвардим.
@@ -969,6 +969,32 @@ async def dep_auth(request: web.Request) -> web.Response:
     state = await create_oauth_state(tg_id, mode)
     logger.info("pay mini-app tg=%s mode=%s", tg_id, mode)
     return web.json_response({"state": state})
+
+
+async def desk_token(request: web.Request) -> web.Response:
+    """Broker Desk (наш терминал Binodex в мини-аппе) → живой access-токен лида по подписанному initData.
+
+    Зовётся ТОЛЬКО сервером Desk (общий секрет DESK_SHARED_SECRET в заголовке). Refresh-токен
+    никогда не отдаём: у Binodex он одноразовый, второй держатель «ротации» разлогинит лида везде.
+    Desk держит access-cookie ≤ 1 ч и просто повторяет обмен."""
+    secret = settings.desk_shared_secret
+    got = request.headers.get("X-Desk-Secret", "")
+    if not secret or not hmac.compare_digest(got.encode(), secret.encode()):
+        return web.json_response({"error": "forbidden"}, status=403)
+    body = await _reg_json(request)
+    pairs = verify_webapp_init_data(body.get("tgdata", ""), settings.telegram_bot_token,
+                                    max_age=_REG_INITDATA_MAX_AGE_S)
+    tg_id = _init_data_user_id(pairs) if pairs else None
+    if tg_id is None:
+        return web.json_response({"error": "auth"}, status=403)
+    access = await ensure_fresh_token(tg_id)
+    if not access:
+        return web.json_response({"need": "login"})
+    lead = await get_lead(tg_id) or {}
+    logger.info("desk sso tg=%s", tg_id)
+    return web.json_response({"access_token": access,
+                              "expires_at": int(lead.get("token_expires_at") or 0) or None},
+                             headers={"Cache-Control": "no-store"})
 
 
 # ─────────────────────────── affiliate postback ────────────────────────────
@@ -2118,6 +2144,7 @@ def build_app() -> web.Application:
     if _INLINE_CARDS.is_dir():   # картинки карточек inline-меню (@бот в любом чате)
         app.router.add_static("/inline-cards/", _INLINE_CARDS, show_index=False, follow_symlinks=False)
     app.router.add_post("/api/dep-auth", dep_auth)
+    app.router.add_post("/api/desk/token", desk_token)
     app.router.add_post("/api/wd-auth", wd_auth)
     app.router.add_post("/api/widget-session", widget_session_api)
     app.router.add_get("/postback", postback)

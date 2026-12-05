@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     # Кнопка «Платформа» у зарегистрированного лида: сразу торговый терминал, а не лендинг.
     # Пусто → <broker_platform_url>/trade. Рефка тут не нужна: атрибуция уже есть (лид наш).
     platform_app_url: str = Field(default="")
+    # Broker Desk (desk/): общий секрет для /api/desk/token — вход в терминал без повторного логина.
+    desk_shared_secret: str = Field(default="")
     broker_client_id: str = Field(default="")
     broker_client_secret: str = Field(default="")
 

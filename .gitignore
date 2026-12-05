@@ -20,3 +20,9 @@ coverage.json
 # Uploaded MINT keeps runtime state only on its dedicated volume directory.
 mint/var
 mint/**/__pycache__/
+
+# Broker Desk (Next.js) build output
+desk/node_modules/
+desk/.next/
+desk/packages/*/node_modules/
+desk/packages/*/dist/
