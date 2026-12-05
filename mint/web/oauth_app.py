@@ -201,7 +201,39 @@ async def out_generic(request: web.Request) -> web.Response:
                 f'<script>location.replace("{deep}");'
                 f'setTimeout(function(){{location.replace("{dst}")}},1200);</script></body>')
         return web.Response(text=page, content_type="text/html")
+    if kind == "plat":
+        # Терминал Binodex внутри окна мини-аппа Telegram ломается на любом переходе меню
+        # («Не удалось загрузить …»). Поэтому из мини-аппа уводим его во встроенный/внешний
+        # браузер (Telegram.WebApp.openLink), а обычный браузер (url-кнопка) просто форвардим.
+        return web.Response(text=_PLAT_PAGE.replace("@@DST@@", json.dumps(dst).replace("</", "<\\/")).replace(
+            "@@HREF@@", html.escape(dst, quote=True)), content_type="text/html",
+            headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
     raise web.HTTPFound(dst)
+
+
+_PLAT_PAGE = """<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>html,body{margin:0;height:100%;background:#0B0F0E;color:#e8edf5;font-family:system-ui,sans-serif}
+.w{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;text-align:center}
+a.b{display:block;width:100%;max-width:340px;padding:16px;border-radius:14px;background:#3DF5A6;color:#06120c;
+font-weight:700;font-size:18px;text-decoration:none}</style></head>
+<body><div class="w"><div>Binodex</div><a class="b" id="go" href="@@HREF@@">Открыть платформу ↗</a></div>
+<script>
+(function(){
+  var dst=@@DST@@, w=null;
+  try{ w=window.Telegram&&Telegram.WebApp; }catch(e){}
+  var inTg=!!(w&&w.initData);
+  function open(){
+    if(!inTg){ location.replace(dst); return; }
+    try{ w.openLink(dst,{try_instant_view:false}); setTimeout(function(){ try{w.close();}catch(e){} },400); }
+    catch(e){ location.href=dst; }
+  }
+  document.getElementById("go").addEventListener("click",function(ev){ ev.preventDefault(); open(); });
+  try{ if(w) w.ready(); }catch(e){}
+  open();
+})();
+</script></body></html>"""
 
 
 async def health(_request: web.Request) -> web.Response:
