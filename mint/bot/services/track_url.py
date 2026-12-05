@@ -54,6 +54,11 @@ def tracked(kind: str, tg_id: int | None = None) -> str:
         # менеджера. t.me-кнопка открывает диалог нативно — лид сразу в чате. Клик не трекаем.
         return dst
     tg = tg_id or _cur_tg.get()
+    if kind == "plat" and dst and settings.webapp_base:
+        # Платформу всегда открываем через /out/plat: он уводит терминал из окна мини-аппа
+        # в браузер (внутри мини-аппа меню Binodex падает). Без лида — без трекинга.
+        base = f"{settings.webapp_base.rstrip('/')}/out/plat"
+        return f"{base}?u={tg}&h={sign(tg, kind)}" if tg else base
     if not tg or not dst:
         return dst
     return f"{settings.webapp_base.rstrip('/')}/out/{kind}?u={tg}&h={sign(tg, kind)}"
