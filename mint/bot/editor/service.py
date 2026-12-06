@@ -75,6 +75,8 @@ async def notify_owner(bot, text):
 
 
 async def deliver(bot, post_id=None):
+    if not settings.editor_posts_enabled:     # в канал идут только посты MINT
+        return False
     async with _publish_lock:
         post = await store.claim(post_id)
         if post is None:
@@ -125,6 +127,9 @@ async def scheduler(bot):
     log.info("BLACKBOX channel editor scheduler started")
     while True:
         try:
+            if not settings.editor_posts_enabled:
+                await asyncio.sleep(30)
+                continue
             if time.time() - last_seed >= 3600:
                 await seed()
                 last_seed = time.time()

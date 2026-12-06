@@ -30,7 +30,7 @@ a blocked bot is an opt-out. **Engagement only**: no deposit prompts, no fake wi
 
 ## Stage 3: channel on autopilot (`channel.py`, switch `channel`, setting `channel_id`)
 
-Target channel, first that is set: `/apchannel -100…|@name` (reset: `/apchannel reset`) → env `CHANNEL_ID` (`-100…` or `@name`) → the channel connected in the BLACKBOX editor (`/channel`) → a public `COMMUNITY_URL` (`t.me/name`; invite links can't be posted to). No hard-coded channel: with none set, posting is off. The bot must be a channel admin with post rights.
+Target channel, first that is set: `/apchannel -100…|@name` (reset: `/apchannel reset`) → env `CHANNEL_ID` (`-100…` or `@name`) → the channel connected in the BLACKBOX editor (`/channel`) → a public `COMMUNITY_URL` (`t.me/name`; invite links can't be posted to). No hard-coded channel: with none set, posting is off. BLACKBOX editor posts are off by default (`EDITOR_POSTS_ENABLED=false`), so the channel carries only MINT posts. The bot must be a channel admin with post rights.
 Kyiv schedule, each post at most once (`channel_post` claim) and only within 3 h of its time:
 12:00 digest (payouts, movers, MINT AI's real accuracy), 19:00 Live Hall invite (week's world table, «launch the hall
 in your chat» button), Monday 10:30 last week's results (World Round top 3 with prizes, hall top 3; skipped when
