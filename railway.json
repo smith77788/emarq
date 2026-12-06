@@ -4,7 +4,7 @@
     "builder": "NIXPACKS"
   },
   "deploy": {
-    "startCommand": "python run.py",
+    "startCommand": "python start.py",
     "healthcheckPath": "/api/health",
     "healthcheckTimeout": 120,
     "numReplicas": 1,
@@ -12,3 +12,4 @@
     "restartPolicyMaxRetries": 10
   }
 }
+

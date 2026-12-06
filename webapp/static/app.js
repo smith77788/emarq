@@ -787,7 +787,7 @@
   }
   function accountSwitcher() {
     const u = S.user;
-    const row = (m, title, sub) => `<div class="row-item" data-mode="${m}"><span class="ri-icon">${m === "demo" ? ic('demo') : m === "testnet" ? ic('flask') : ic('bank')}</span><div><b>${title}</b><br><small class="muted">${sub}</small></div><span class="ri-val">${u.mode === m ? "●" : ""}</span></div>`;
+    const row = (m, title, sub) => `<div class="row-item${u.mode === m ? " on" : ""}" data-mode="${m}"><span class="ri-icon">${m === "demo" ? ic('demo') : m === "testnet" ? ic('flask') : ic('bank')}</span><div><b>${title}</b><br><small class="muted">${sub}</small></div><i class="radio"></i></div>`;
     const rb = u.real_balance || {};
     openSheet("Выбор счёта", "Переключатель Demo / Testnet / Mainnet", row("demo", "DEMO", money(u.demo_balance)) + row("testnet", "BYBIT TESTNET", u.api.testnet ? (rb.testnet || 0).toFixed(2) + " USDT" : "ключ не подключён") + row("mainnet", "BYBIT MAINNET", u.api.mainnet ? (rb.mainnet || 0).toFixed(2) + " USDT" : "ключ не подключён") + `<button class="btn accent wide" data-open="wallet">${ic('wallet')} Пополнить / API</button>`, (b) => {
       b.querySelectorAll("[data-mode]").forEach((el) => (el.onclick = () => setMode(el.dataset.mode)));

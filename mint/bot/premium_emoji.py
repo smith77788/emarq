@@ -1,0 +1,160 @@
+"""Premium (custom) emoji registry — the ONLY ids the bot may send.
+
+Every id here was captured by the sniffer in bot/middleware/access_gate.py from
+ШЕФ's admin account (var/custom_emoji_dump.jsonl, 2026-09-19 16:13 and 21:17).
+ШЕФ: «Принимай только их!» — nothing else goes into an outgoing message.
+
+Telegram renders <tg-emoji emoji-id="…">fallback</tg-emoji> only in HTML
+parse_mode. Clients that can't show the custom emoji fall back to the plain
+character between the tags, so every call must pass a sensible fallback — the
+text has to read correctly without a single custom emoji rendering.
+"""
+
+from __future__ import annotations
+
+# ШЕФ 2026-09-20: ОДНА ракета на весь продукт. Batch 1 привёз свою ракету
+# (`5188481279963715781`), batch 2 — другую; два стиля в одном боте = халтура.
+# Первая (batch 1) выпилена из реестра, значит `emoji()` её больше не пропустит
+# и случайный возврат id в текст деградирует в обычный 🚀, а не во второй стиль.
+
+# ── Batch 1 (16:13) — ШЕФ labelled each one with its intended job ──────────
+DOWN = "5447183459602669338"        # 🔽 «вниз»
+UP = "5449683594425410231"          # 🔼 «вверх»
+CHART_SPIN = "5366222531504128151"  # 📊 «крутиться»
+SCANNING = "5861877498517654958"    # 🔍 «сканирует»
+CHECK = "5337006433084912502"       # ✅ «ставиться»
+BOLT = "5258203794772085854"        # ⚡️ «бьет»
+FIRE = "5424972470023104089"        # 🔥 «горит»
+GOLD = "5301075711644153578"        # 🥇 «Голд»
+SILVER = "5303516017572460859"      # 🥈 «Сильвер»
+BRONZE = "5303470641242978062"      # 🥉 «бронз»
+WRITING = "5350337715218949216"     # ✍️ «загрузка»
+
+# ── Batch 2 (21:17) — sent without labels, named by their glyph ────────────
+BOLT_ALT = "5431449001532594346"    # ⚡️
+FIRE_ALT = "5420315771991497307"    # 🔥
+BRAIN = "5237799019329105246"       # 🧠
+TROPHY = "5409008750893734809"      # 🏆
+ROCKET = "5445284980978621387"      # 🚀 — единственная ракета продукта
+HOURGLASS = "5451646226975955576"   # ⌛️
+BOOM = "5469785308386041323"        # 💥
+GIFT = "5199749070830197566"        # 🎁
+PARTY = "5436040291507247633"       # 🎉
+CHART_BARS = "5431577498364158238"  # 📊
+CHART_UP = "5373001317042101552"    # 📈
+CHART_DOWN = "5361748661640372834"  # 📉
+REFRESH = "5264727218734524899"     # 🔄
+BALLOT = "5454096630372379732"      # ☑️
+MEGAPHONE = "5469903029144657419"   # 📣
+SPEAKING = "5370765563226236970"    # 🗣
+ALIEN = "5370869711888194012"       # 👾
+QUESTION = "5382187118216879236"    # ❓
+MONEY = "5375296873982604963"       # 💰
+BULB = "5472146462362048818"        # 💡
+
+# ── Batch 3 (2026-09-20 12:07) — ШЕФ прислал пару кружков под исход сделки ──
+RED = "5337017423906226569"         # 🔴 — LOSS
+GREEN = "5339112148175959615"       # 🟢 — WIN
+
+# ── Batch 4 (2026-09-21 16:21) — welcome-экран: приветствие, AI, тарифы ────
+FINGER_DOWN = "5470177992950946662" # 👇 — указатель на кнопку
+HAND_WAVE = "5472055112702629499"   # 👋 — приветствие
+PERSON = "5373012449597335010"      # 👤 — профиль лида
+PHONE = "5407025283456835913"       # 📱 — гайд «где найти PO ID»
+DIAMOND = "5471952986970267163"     # 💎 — премиум-акцент
+BACK_ARROW = "5440735760208637835"  # ◀️ — «назад»
+ROBOT = "5372981976804366741"       # 🤖 — AI-бот
+
+# ── Batch 5 (2026-09-22 15:39) — Screen 2 нижняя навигация ─────────────────
+# ШЕФ прислал 🏠🪩⭐🎮📨📝 — приоритет 1 (кроме 🌐/📮/📋 которых нет в pack).
+# 🪩 (disco ball) приехал на месте 🌐 (globe) — использовать НЕ будем, лежит
+# в реестре fallback / если пригодится где-то.
+HOUSE = "5465226866321268133"       # 🏠 — «Главное меню» на всех подэкранах
+DISCO_BALL = "5375407018418904583"  # 🪩 — приехал вместо 🌐 (не подключаем)
+STAR = "5435957248314579621"        # ⭐ — «Отзывы»
+GAME = "5467583879948803288"        # 🎮 — «Демо торговля»
+INCOMING_ENVELOPE = "5406631276042002796"  # 📨 — «Поделиться» (share sheet)
+MEMO = "5334882760735598374"        # 📝 — был на «Скопировать ссылку», заменён LINK
+GLOBE = "5399898266265475100"       # 🌍 — «Комьюнити» (2026-09-22)
+LINK = "5375129357373165375"        # 🔗 — «Скопировать ссылку» (2026-09-22)
+MONEY_WINGS = "5472030678633684592" # 💸 — «Как сделать депозит?» (2026-09-22)
+
+# ── Batch 6 (2026-10-23 20:32) — ШЕФ прислал премиум-доллар для скрин-пушей ─
+DOLLAR = "5409048419211682843"      # 💵 — «доллар», акцент денег в резах/пушах
+
+# ── Batch 7 (2026-10-25 12:53) — head-акценты live-win карточки (ШЕФ) ───────
+BOOM2 = "5276032951342088188"       # 💥 — начало строки «забрал профит»
+CHART_UP2 = "5244837092042750681"   # 📈 — конец той же строки
+
+# ── Batch 8 (2026-10-26 14:36) — пуш «вывод дня» (ШЕФ) ──────────────────────
+MONEY_MOUTH = "5242551409232069476"  # 🤑 — акцент пуша истории выводов
+CARD = "5281007837730841762"        # 💳 — тип оплаты «карта» в карточке депозита (ШЕФ 24.11)
+
+# ── Batch 9 (2026-11-05 18:02) — DONE!-экран post-reg STARTER (ШЕФ) ─────────
+DIAMOND2 = "5235630047959727475"     # 💎 — «Уровень: STARTER»
+MONEY2 = "5224257782013769471"       # 💰 — «Демо-счет: $50,000»
+FINGER_DOWN2 = "5231102735817918643" # 👇 — «Погнали тестировать»
+
+# ── Batch 10 (2026-11-13) — ШЕФ: эмодзи монеты MINT, клеить ВСЕГДА к монете ─
+MINT = "5427265776400771678"         # 🔥 — закреплённый эмодзи монеты Минт
+
+# ── Batch 11 (2026-11-14) — ШЕФ: эмодзи для кнопки «Скопировать ссылку» ─────
+COPY_LINK = "5426936842035439876"    # 🔥 — кнопка «Скопировать ссылку»
+
+# ── Batch 12 (2026-11-20) — ШЕФ прислал стиль резалт-пушей (скрин результата) ─
+HEART = "5195209135779521868"        # ❤️ — сигнатурный акцент резалт-пушей (×3 в шапке)
+POINT_DOWN = "5305522282695768654"   # 👇 — CTA резалт-пушей «Включай автотрейд»
+
+# ── Batch 13 (2026-11-20) — ШЕФ прислал ❌ для прогресс-бара калибровки ──────
+CROSS = "5334878195185367136"        # ❌ — «не пройдено» в прогресс-баре калибровки
+# 21.11.2026 — ШЕФ прислал в бота эталон кнопок (var/custom_emoji_dump.jsonl):
+SLOT = "5235989279024373566"         # 🎰 — «Колесо Фортуны»
+ZAP_TOPUP = "5425112825259401831"    # ⚡️ — «Пополнить и получить Минты»
+# 22.11.2026 — ШЕФ прислал 2 пуша «подпишись на канал» (custom_emoji_dump.jsonl):
+CHECK_CHANNEL = "5429501538806548545"  # ✅ — шапка пуша-канала №1
+SMIRK = "5316764385362847093"          # 😏 — пуш-канала №2
+# 26.11.2026 — ШЕФ прислал пуш «кружок + текст» про выводы (custom_emoji_dump.jsonl, mid 782276):
+POINT_UP = "5469718869536940860"       # 👆 — «смотри кружок выше»
+SALUTE = "5388640864924873161"         # 🫡 — «вместе с нашим комьюнити»
+
+# id → the glyph it was sent as. Doubles as the allow-list: `emoji()` refuses
+# anything not in here, so a hand-typed id can never reach a lead.
+ALLOWED: dict[str, str] = {
+    DOWN: "🔽", UP: "🔼", CHART_SPIN: "📊", SCANNING: "🔍", CHECK: "✅",
+    BOLT: "⚡️", FIRE: "🔥", GOLD: "🥇", SILVER: "🥈",
+    BRONZE: "🥉", WRITING: "✍️",
+    BOLT_ALT: "⚡️", FIRE_ALT: "🔥", BRAIN: "🧠", TROPHY: "🏆",
+    ROCKET: "🚀", HOURGLASS: "⌛️", BOOM: "💥", GIFT: "🎁", PARTY: "🎉",
+    CHART_BARS: "📊", CHART_UP: "📈", CHART_DOWN: "📉", REFRESH: "🔄",
+    BALLOT: "☑️", MEGAPHONE: "📣", SPEAKING: "🗣", ALIEN: "👾",
+    QUESTION: "❓", MONEY: "💰", BULB: "💡",
+    RED: "🔴", GREEN: "🟢",
+    FINGER_DOWN: "👇", HAND_WAVE: "👋", PERSON: "👤", PHONE: "📱",
+    DIAMOND: "💎", BACK_ARROW: "◀️", ROBOT: "🤖",
+    HOUSE: "🏠", DISCO_BALL: "🪩", STAR: "⭐", GAME: "🎮",
+    INCOMING_ENVELOPE: "📨", MEMO: "📝", GLOBE: "🌍", LINK: "🔗",
+    MONEY_WINGS: "💸", DOLLAR: "💵",
+    BOOM2: "💥", CHART_UP2: "📈",
+    MONEY_MOUTH: "🤑", CARD: "💳",
+    DIAMOND2: "💎", MONEY2: "💰", FINGER_DOWN2: "👇",
+    MINT: "🔥", COPY_LINK: "🔥",
+    HEART: "❤️", POINT_DOWN: "👇",
+    CROSS: "❌",
+    SLOT: "🎰", ZAP_TOPUP: "⚡️",
+    CHECK_CHANNEL: "✅", SMIRK: "😏",
+    POINT_UP: "👆", SALUTE: "🫡",
+}
+
+
+def emoji(emoji_id: str, fallback: str | None = None) -> str:
+    """<tg-emoji> wrapper for one approved id.
+
+    Unknown id → the plain fallback (or the empty string). Sending an id the
+    bot has no right to would make Telegram drop the whole entity, so an
+    unapproved id degrades to text instead of silently mangling the message.
+    """
+    known = ALLOWED.get(emoji_id)
+    text = fallback or known or ""
+    if known is None:
+        return text
+    return f'<tg-emoji emoji-id="{emoji_id}">{text}</tg-emoji>'

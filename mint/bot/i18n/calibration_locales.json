@@ -1,0 +1,398 @@
+{
+  "ru": {
+    "stages": {
+      "1": "{trophy} <b>Бот откалиброван под рынок{name}.</b>\n\nТы видел демо: бот сам находит вход, ведёт серию и фиксирует результат.\n\n<blockquote>{green} Тот же бот\n{green} Та же стратегия\n{coin} Только результат — на твоём реальном счёте</blockquote>\n\n{gift} <b>+{ftd}</b> {mint} Минтов в подарок за первый депозит\n{diamond} Реал стартует от <b>$20</b>\n\n{fire} Чем выше деп — тем больше стратегий в арсенале:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} Переноси бота на реал",
+      "2": "{fire} <b>Ты уже не раз видел бота в деле{name}.</b>\n\nРезультат каждой демо-серии остаётся на демо-счёте. На реале тот же бот работает на твоём балансе — и результат можно вывести.\n\n<blockquote>{gift} <b>+{ftd}</b> {mint} Минтов в подарок за первый депозит\n{diamond} Реал стартует от <b>$20</b></blockquote>\n\n{fire} Чем выше деп — тем больше стратегий в арсенале:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nВопросы по старту — менеджер ответит {dn}"
+    },
+    "buttons": {
+      "again": "Запустить ещё серию",
+      "topup": "Перейти на реальный счёт",
+      "manager": "Написать менеджеру"
+    }
+  },
+  "uk": {
+    "stages": {
+      "1": "{trophy} <b>Бот відкалібрований під ринок{name}.</b>\n\nТи бачив демо: бот сам знаходить вхід, веде серію і фіксує результат.\n\n<blockquote>{green} Той самий бот\n{green} Та сама стратегія\n{coin} Тільки результат — на твоєму реальному рахунку</blockquote>\n\n{gift} <b>+{ftd}</b> {mint} Мінтів у подарунок за перший депозит\n{diamond} Реал стартує від <b>$20</b>\n\n{fire} Чим більший деп — тим більше стратегій в арсеналі:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} Переноси бота на реал",
+      "2": "{fire} <b>Ти вже не раз бачив бота в ділі{name}.</b>\n\nРезультат кожної демо-серії лишається на демо-рахунку. На реалі той самий бот працює на твоєму балансі — і результат можна вивести.\n\n<blockquote>{gift} <b>+{ftd}</b> {mint} Мінтів у подарунок за перший депозит\n{diamond} Реал стартує від <b>$20</b></blockquote>\n\n{fire} Чим більший деп — тим більше стратегій в арсеналі:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nПитання щодо старту — менеджер відповість {dn}"
+    },
+    "buttons": {
+      "again": "Запустити ще серію",
+      "topup": "Перейти на реальний рахунок",
+      "manager": "Написати менеджеру"
+    }
+  },
+  "en": {
+    "stages": {
+      "1": "{trophy} <b>The bot is calibrated to the market{name}.</b>\n\nYou saw the demo: the bot finds the entry, runs the series and locks in the result on its own.\n\n<blockquote>{green} Same bot\n{green} Same strategy\n{coin} Only now the result lands on your real account</blockquote>\n\n{gift} <b>+{ftd}</b> {mint} Mints as a gift for your first deposit\n{diamond} Real starts from <b>$20</b>\n\n{fire} The higher the deposit — the more strategies in your arsenal:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} Move the bot to real",
+      "2": "{fire} <b>You've seen the bot in action more than once{name}.</b>\n\nEvery demo series result stays on the demo account. On real, the same bot trades your balance — and the result can be withdrawn.\n\n<blockquote>{gift} <b>+{ftd}</b> {mint} Mints as a gift for your first deposit\n{diamond} Real starts from <b>$20</b></blockquote>\n\n{fire} The higher the deposit — the more strategies in your arsenal:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nQuestions about getting started — the manager will answer {dn}"
+    },
+    "buttons": {
+      "again": "Run another series",
+      "topup": "Switch to a real account",
+      "manager": "Message the manager"
+    }
+  },
+  "es": {
+    "stages": {
+      "1": "{trophy} <b>El bot está calibrado al mercado{name}.</b>\n\nViste la demo: el bot encuentra la entrada, lleva la serie y fija el resultado solo.\n\n<blockquote>{green} El mismo bot\n{green} La misma estrategia\n{coin} Solo que el resultado va a tu cuenta real</blockquote>\n\n{gift} <b>+{ftd}</b> {mint} Mints de regalo por tu primer depósito\n{diamond} La cuenta real empieza desde <b>$20</b>\n\n{fire} Cuanto mayor el depósito — más estrategias en tu arsenal:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} Pasa el bot a real",
+      "2": "{fire} <b>Ya viste el bot en acción más de una vez{name}.</b>\n\nEl resultado de cada serie demo se queda en la cuenta demo. En real, el mismo bot opera con tu saldo — y el resultado se puede retirar.\n\n<blockquote>{gift} <b>+{ftd}</b> {mint} Mints de regalo por tu primer depósito\n{diamond} La cuenta real empieza desde <b>$20</b></blockquote>\n\n{fire} Cuanto mayor el depósito — más estrategias en tu arsenal:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n¿Dudas para empezar? El gestor te responde {dn}"
+    },
+    "buttons": {
+      "again": "Lanzar otra serie",
+      "topup": "Pasar a cuenta real",
+      "manager": "Escribir al gestor"
+    }
+  },
+  "pt": {
+    "stages": {
+      "1": "{trophy} <b>O bot está calibrado ao mercado{name}.</b>\n\nVocê viu a demo: o bot encontra a entrada, conduz a série e fixa o resultado sozinho.\n\n<blockquote>{green} O mesmo bot\n{green} A mesma estratégia\n{coin} Só que o resultado vai para a sua conta real</blockquote>\n\n{gift} <b>+{ftd}</b> {mint} Mints de presente no primeiro depósito\n{diamond} A conta real começa a partir de <b>$20</b>\n\n{fire} Quanto maior o depósito — mais estratégias no teu arsenal:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} Leve o bot para o real",
+      "2": "{fire} <b>Você já viu o bot em ação mais de uma vez{name}.</b>\n\nO resultado de cada série demo fica na conta demo. No real, o mesmo bot opera com o seu saldo — e o resultado pode ser sacado.\n\n<blockquote>{gift} <b>+{ftd}</b> {mint} Mints de presente no primeiro depósito\n{diamond} A conta real começa a partir de <b>$20</b></blockquote>\n\n{fire} Quanto maior o depósito — mais estratégias no teu arsenal:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nDúvidas para começar? O gerente responde {dn}"
+    },
+    "buttons": {
+      "again": "Lançar outra série",
+      "topup": "Passar para conta real",
+      "manager": "Escrever ao gestor"
+    }
+  },
+  "de": {
+    "stages": {
+      "1": "{trophy} <b>Der Bot ist auf den Markt kalibriert{name}.</b>\n\nDu hast die Demo gesehen: Der Bot findet den Einstieg, führt die Serie und sichert das Ergebnis selbst.\n\n<blockquote>{green} Derselbe Bot\n{green} Dieselbe Strategie\n{coin} Nur landet das Ergebnis auf deinem Echtgeldkonto</blockquote>\n\n{gift} <b>+{ftd}</b> {mint} Mints geschenkt zur ersten Einzahlung\n{diamond} Echtgeld ab <b>$20</b>\n\n{fire} Je höher die Einzahlung — desto mehr Strategien im Arsenal:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} Bring den Bot aufs Echtgeldkonto",
+      "2": "{fire} <b>Du hast den Bot schon mehrmals in Aktion gesehen{name}.</b>\n\nDas Ergebnis jeder Demo-Serie bleibt auf dem Demokonto. Auf Echtgeld handelt derselbe Bot mit deinem Guthaben — und das Ergebnis ist auszahlbar.\n\n<blockquote>{gift} <b>+{ftd}</b> {mint} Mints geschenkt zur ersten Einzahlung\n{diamond} Echtgeld ab <b>$20</b></blockquote>\n\n{fire} Je höher die Einzahlung — desto mehr Strategien im Arsenal:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nFragen zum Start? Der Manager antwortet {dn}"
+    },
+    "buttons": {
+      "again": "Noch eine Serie starten",
+      "topup": "Auf echtes Konto wechseln",
+      "manager": "Dem Manager schreiben"
+    }
+  },
+  "fr": {
+    "stages": {
+      "1": "{trophy} <b>Le bot est calibré sur le marché{name}.</b>\n\nTu as vu la démo : le bot trouve l'entrée, mène la série et sécurise le résultat tout seul.\n\n<blockquote>{green} Le même bot\n{green} La même stratégie\n{coin} Sauf que le résultat arrive sur ton compte réel</blockquote>\n\n{gift} <b>+{ftd}</b> {mint} Mints offerts pour ton premier dépôt\n{diamond} Le réel démarre dès <b>$20</b>\n\n{fire} Plus le dépôt est élevé — plus tu as de stratégies dans ton arsenal :\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} Passe le bot en réel",
+      "2": "{fire} <b>Tu as déjà vu le bot à l'œuvre plusieurs fois{name}.</b>\n\nLe résultat de chaque série démo reste sur le compte démo. En réel, le même bot trade ton solde — et le résultat est retirable.\n\n<blockquote>{gift} <b>+{ftd}</b> {mint} Mints offerts pour ton premier dépôt\n{diamond} Le réel démarre dès <b>$20</b></blockquote>\n\n{fire} Plus le dépôt est élevé — plus tu as de stratégies dans ton arsenal :\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nDes questions pour démarrer ? Le manager répond {dn}"
+    },
+    "buttons": {
+      "again": "Lancer une autre série",
+      "topup": "Passer en compte réel",
+      "manager": "Écrire au manager"
+    }
+  },
+  "ar": {
+    "stages": {
+      "1": "{trophy} <b>تمت معايرة البوت على السوق{name}.</b>\n\nرأيت الحساب التجريبي: البوت يجد نقطة الدخول ويدير السلسلة ويثبّت النتيجة بنفسه.\n\n<blockquote>{green} نفس البوت\n{green} نفس الاستراتيجية\n{coin} فقط النتيجة تذهب إلى حسابك الحقيقي</blockquote>\n\n{gift} <b>+{ftd}</b> {mint} Mints هدية على أول إيداع\n{diamond} الحساب الحقيقي يبدأ من <b>$20</b>\n\n{fire} كلما زاد الإيداع — زادت الاستراتيجيات في ترسانتك:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} انقل البوت إلى الحقيقي",
+      "2": "{fire} <b>رأيت البوت يعمل أكثر من مرة{name}.</b>\n\nنتيجة كل سلسلة تجريبية تبقى في الحساب التجريبي. في الحقيقي يتداول نفس البوت برصيدك — ويمكن سحب النتيجة.\n\n<blockquote>{gift} <b>+{ftd}</b> {mint} Mints هدية على أول إيداع\n{diamond} الحساب الحقيقي يبدأ من <b>$20</b></blockquote>\n\n{fire} كلما زاد الإيداع — زادت الاستراتيجيات في ترسانتك:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nأسئلة حول البدء؟ المدير يجيب {dn}"
+    },
+    "buttons": {
+      "again": "تشغيل سلسلة أخرى",
+      "topup": "الانتقال إلى حساب حقيقي",
+      "manager": "مراسلة المدير"
+    }
+  },
+  "hi": {
+    "stages": {
+      "1": "{trophy} <b>बॉट मार्केट के हिसाब से कैलिब्रेट हो चुका है{name}।</b>\n\nआपने डेमो देखा: बॉट खुद एंट्री ढूंढता है, सीरीज़ चलाता है और रिज़ल्ट लॉक करता है।\n\n<blockquote>{green} वही बॉट\n{green} वही स्ट्रैटेजी\n{coin} बस रिज़ल्ट आपके असली अकाउंट में</blockquote>\n\n{gift} पहले डिपॉज़िट पर <b>+{ftd}</b> {mint} Mints गिफ्ट\n{diamond} असली अकाउंट <b>$20</b> से शुरू\n\n{fire} डिपॉज़िट जितना बड़ा — आर्सेनल में उतनी ज़्यादा स्ट्रैटेजी:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} बॉट को असली पर ले जाएं",
+      "2": "{fire} <b>आप बॉट को कई बार काम करते देख चुके हैं{name}।</b>\n\nहर डेमो सीरीज़ का रिज़ल्ट डेमो अकाउंट में ही रहता है। असली पर वही बॉट आपके बैलेंस से ट्रेड करता है — और रिज़ल्ट निकाला जा सकता है।\n\n<blockquote>{gift} पहले डिपॉज़िट पर <b>+{ftd}</b> {mint} Mints गिफ्ट\n{diamond} असली अकाउंट <b>$20</b> से शुरू</blockquote>\n\n{fire} डिपॉज़िट जितना बड़ा — आर्सेनल में उतनी ज़्यादा स्ट्रैटेजी:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nशुरुआत पर सवाल? मैनेजर जवाब देगा {dn}"
+    },
+    "buttons": {
+      "again": "एक और सीरीज़ चलाओ",
+      "topup": "असली अकाउंट पर जाओ",
+      "manager": "मैनेजर को लिखो"
+    }
+  },
+  "id": {
+    "stages": {
+      "1": "{trophy} <b>Bot sudah dikalibrasi ke pasar{name}.</b>\n\nKamu sudah lihat demonya: bot mencari entry, menjalankan seri, dan mengunci hasil sendiri.\n\n<blockquote>{green} Bot yang sama\n{green} Strategi yang sama\n{coin} Hanya saja hasilnya masuk ke akun riilmu</blockquote>\n\n{gift} <b>+{ftd}</b> {mint} Mint hadiah untuk deposit pertama\n{diamond} Akun riil mulai dari <b>$20</b>\n\n{fire} Makin besar deposit — makin banyak strategi di gudang senjatamu:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} Pindahkan bot ke akun riil",
+      "2": "{fire} <b>Kamu sudah berkali-kali lihat bot beraksi{name}.</b>\n\nHasil setiap seri demo tetap di akun demo. Di akun riil, bot yang sama trading dengan saldomu — dan hasilnya bisa ditarik.\n\n<blockquote>{gift} <b>+{ftd}</b> {mint} Mint hadiah untuk deposit pertama\n{diamond} Akun riil mulai dari <b>$20</b></blockquote>\n\n{fire} Makin besar deposit — makin banyak strategi di gudang senjatamu:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nAda pertanyaan soal mulai? Manajer siap jawab {dn}"
+    },
+    "buttons": {
+      "again": "Jalankan seri lagi",
+      "topup": "Beralih ke akun real",
+      "manager": "Tulis ke manajer"
+    }
+  },
+  "it": {
+    "stages": {
+      "1": "{trophy} <b>Il bot è calibrato sul mercato{name}.</b>\n\nHai visto la demo: il bot trova l'ingresso, gestisce la serie e fissa il risultato da solo.\n\n<blockquote>{green} Lo stesso bot\n{green} La stessa strategia\n{coin} Solo che il risultato va sul tuo conto reale</blockquote>\n\n{gift} <b>+{ftd}</b> {mint} Mint in regalo per il primo deposito\n{diamond} Il reale parte da <b>$20</b>\n\n{fire} Più alto è il deposito — più strategie nel tuo arsenale:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} Porta il bot sul reale",
+      "2": "{fire} <b>Hai già visto il bot all'opera più volte{name}.</b>\n\nIl risultato di ogni serie demo resta sul conto demo. Sul reale lo stesso bot opera sul tuo saldo — e il risultato si può prelevare.\n\n<blockquote>{gift} <b>+{ftd}</b> {mint} Mint in regalo per il primo deposito\n{diamond} Il reale parte da <b>$20</b></blockquote>\n\n{fire} Più alto è il deposito — più strategie nel tuo arsenale:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nDomande per iniziare? Risponde il manager {dn}"
+    },
+    "buttons": {
+      "again": "Avvia un'altra serie",
+      "topup": "Passa a conto reale",
+      "manager": "Scrivi al manager"
+    }
+  },
+  "pl": {
+    "stages": {
+      "1": "{trophy} <b>Bot jest skalibrowany pod rynek{name}.</b>\n\nWidziałeś demo: bot sam znajduje wejście, prowadzi serię i zamyka wynik.\n\n<blockquote>{green} Ten sam bot\n{green} Ta sama strategia\n{coin} Tylko wynik trafia na twoje realne konto</blockquote>\n\n{gift} <b>+{ftd}</b> {mint} Mintów w prezencie za pierwszy depozyt\n{diamond} Realne konto od <b>$20</b>\n\n{fire} Im większy depozyt — tym więcej strategii w arsenale:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} Przenieś bota na real",
+      "2": "{fire} <b>Widziałeś już bota w akcji nie raz{name}.</b>\n\nWynik każdej serii demo zostaje na koncie demo. Na realu ten sam bot handluje twoim saldem — a wynik można wypłacić.\n\n<blockquote>{gift} <b>+{ftd}</b> {mint} Mintów w prezencie za pierwszy depozyt\n{diamond} Realne konto od <b>$20</b></blockquote>\n\n{fire} Im większy depozyt — tym więcej strategii w arsenale:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nPytania o start? Menedżer odpowie {dn}"
+    },
+    "buttons": {
+      "again": "Uruchom kolejną serię",
+      "topup": "Przejdź na konto realne",
+      "manager": "Napisz do menedżera"
+    }
+  },
+  "cs": {
+    "stages": {
+      "1": "{trophy} <b>Bot je zkalibrovaný na trh{name}.</b>\n\nViděl jsi demo: bot sám najde vstup, vede sérii a zafixuje výsledek.\n\n<blockquote>{green} Stejný bot\n{green} Stejná strategie\n{coin} Jen výsledek jde na tvůj reálný účet</blockquote>\n\n{gift} <b>+{ftd}</b> {mint} Mintů jako dárek za první vklad\n{diamond} Reálný účet od <b>$20</b>\n\n{fire} Čím vyšší vklad — tím víc strategií v arzenálu:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} Přesuň bota na reál",
+      "2": "{fire} <b>Bota jsi už viděl v akci víckrát{name}.</b>\n\nVýsledek každé demo série zůstává na demo účtu. Na reálu stejný bot obchoduje s tvým zůstatkem — a výsledek jde vybrat.\n\n<blockquote>{gift} <b>+{ftd}</b> {mint} Mintů jako dárek za první vklad\n{diamond} Reálný účet od <b>$20</b></blockquote>\n\n{fire} Čím vyšší vklad — tím víc strategií v arzenálu:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nDotazy ke startu? Manažer odpoví {dn}"
+    },
+    "buttons": {
+      "again": "Spustit další sérii",
+      "topup": "Přejít na reálný účet",
+      "manager": "Napsat manažerovi"
+    }
+  },
+  "sv": {
+    "stages": {
+      "1": "{trophy} <b>Boten är kalibrerad mot marknaden{name}.</b>\n\nDu såg demon: boten hittar ingången, kör serien och låser resultatet själv.\n\n<blockquote>{green} Samma bot\n{green} Samma strategi\n{coin} Fast resultatet hamnar på ditt riktiga konto</blockquote>\n\n{gift} <b>+{ftd}</b> {mint} Mints i present för första insättningen\n{diamond} Riktigt konto från <b>$20</b>\n\n{fire} Ju större insättning — desto fler strategier i arsenalen:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} Flytta boten till riktigt konto",
+      "2": "{fire} <b>Du har sett boten i aktion mer än en gång{name}.</b>\n\nResultatet av varje demoserie stannar på demokontot. På riktigt handlar samma bot med ditt saldo — och resultatet kan tas ut.\n\n<blockquote>{gift} <b>+{ftd}</b> {mint} Mints i present för första insättningen\n{diamond} Riktigt konto från <b>$20</b></blockquote>\n\n{fire} Ju större insättning — desto fler strategier i arsenalen:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nFrågor om starten? Managern svarar {dn}"
+    },
+    "buttons": {
+      "again": "Kör en serie till",
+      "topup": "Byt till riktigt konto",
+      "manager": "Skriv till managern"
+    }
+  },
+  "fi": {
+    "stages": {
+      "1": "{trophy} <b>Botti on kalibroitu markkinaan{name}.</b>\n\nNäit demon: botti löytää sisääntulon, vie sarjan ja lukitsee tuloksen itse.\n\n<blockquote>{green} Sama botti\n{green} Sama strategia\n{coin} Vain tulos menee oikealle tilillesi</blockquote>\n\n{gift} <b>+{ftd}</b> {mint} Minttiä lahjaksi ensitalletuksesta\n{diamond} Oikea tili alkaen <b>$20</b>\n\n{fire} Mitä suurempi talletus — sitä enemmän strategioita arsenaalissa:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} Siirrä botti oikealle tilille",
+      "2": "{fire} <b>Olet nähnyt botin toiminnassa jo useasti{name}.</b>\n\nJokaisen demosarjan tulos jää demotilille. Oikealla tilillä sama botti käy kauppaa saldollasi — ja tuloksen voi nostaa.\n\n<blockquote>{gift} <b>+{ftd}</b> {mint} Minttiä lahjaksi ensitalletuksesta\n{diamond} Oikea tili alkaen <b>$20</b></blockquote>\n\n{fire} Mitä suurempi talletus — sitä enemmän strategioita arsenaalissa:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nKysyttävää aloituksesta? Manageri vastaa {dn}"
+    },
+    "buttons": {
+      "again": "Käynnistä uusi sarja",
+      "topup": "Siirry oikealle tilille",
+      "manager": "Kirjoita managerille"
+    }
+  },
+  "da": {
+    "stages": {
+      "1": "{trophy} <b>Botten er kalibreret til markedet{name}.</b>\n\nDu så demoen: botten finder indgangen, kører serien og låser resultatet selv.\n\n<blockquote>{green} Samme bot\n{green} Samme strategi\n{coin} Bare resultatet lander på din rigtige konto</blockquote>\n\n{gift} <b>+{ftd}</b> {mint} Mints i gave for din første indbetaling\n{diamond} Rigtig konto fra <b>$20</b>\n\n{fire} Jo større indbetaling — jo flere strategier i dit arsenal:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} Flyt botten til rigtig konto",
+      "2": "{fire} <b>Du har set botten i aktion mere end én gang{name}.</b>\n\nResultatet af hver demoserie bliver på demokontoen. På rigtig konto handler samme bot med din saldo — og resultatet kan hæves.\n\n<blockquote>{gift} <b>+{ftd}</b> {mint} Mints i gave for din første indbetaling\n{diamond} Rigtig konto fra <b>$20</b></blockquote>\n\n{fire} Jo større indbetaling — jo flere strategier i dit arsenal:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nSpørgsmål om start? Manageren svarer {dn}"
+    },
+    "buttons": {
+      "again": "Kør en serie mere",
+      "topup": "Skift til rigtig konto",
+      "manager": "Skriv til manageren"
+    }
+  },
+  "nl": {
+    "stages": {
+      "1": "{trophy} <b>De bot is gekalibreerd op de markt{name}.</b>\n\nJe zag de demo: de bot vindt de instap, draait de serie en zet het resultaat zelf vast.\n\n<blockquote>{green} Dezelfde bot\n{green} Dezelfde strategie\n{coin} Alleen komt het resultaat op je echte rekening</blockquote>\n\n{gift} <b>+{ftd}</b> {mint} Mints cadeau bij je eerste storting\n{diamond} Echt handelen vanaf <b>$20</b>\n\n{fire} Hoe hoger de storting — hoe meer strategieën in je arsenaal:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} Zet de bot op echt",
+      "2": "{fire} <b>Je hebt de bot al vaker in actie gezien{name}.</b>\n\nHet resultaat van elke demoserie blijft op de demorekening. Op echt handelt dezelfde bot met jouw saldo — en het resultaat is opneembaar.\n\n<blockquote>{gift} <b>+{ftd}</b> {mint} Mints cadeau bij je eerste storting\n{diamond} Echt handelen vanaf <b>$20</b></blockquote>\n\n{fire} Hoe hoger de storting — hoe meer strategieën in je arsenaal:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nVragen over de start? De manager antwoordt {dn}"
+    },
+    "buttons": {
+      "again": "Nog een reeks starten",
+      "topup": "Naar echte rekening",
+      "manager": "Schrijf de manager"
+    }
+  },
+  "ja": {
+    "stages": {
+      "1": "{trophy} <b>ボットは相場にキャリブレーション済みです{name}。</b>\n\nデモで見た通り：ボットが自らエントリーを見つけ、シリーズを回し、結果を確定します。\n\n<blockquote>{green} 同じボット\n{green} 同じ戦略\n{coin} 結果があなたのリアル口座に入るだけ</blockquote>\n\n{gift} 初回入金で <b>+{ftd}</b> {mint} Mintをプレゼント\n{diamond} リアル口座は <b>$20</b>から\n\n{fire} 入金が多いほど — アーセナルの戦略も増える:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} ボットをリアルへ",
+      "2": "{fire} <b>ボットの実力はもう何度も見ましたね{name}。</b>\n\nデモの各シリーズの結果はデモ口座に残ります。リアルでは同じボットがあなたの残高で取引し、結果は出金できます。\n\n<blockquote>{gift} 初回入金で <b>+{ftd}</b> {mint} Mintをプレゼント\n{diamond} リアル口座は <b>$20</b>から</blockquote>\n\n{fire} 入金が多いほど — アーセナルの戦略も増える:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n始め方の質問はマネージャーへ {dn}"
+    },
+    "buttons": {
+      "again": "もう1シリーズ回す",
+      "topup": "リアル口座へ移行",
+      "manager": "マネージャーに連絡"
+    }
+  },
+  "ko": {
+    "stages": {
+      "1": "{trophy} <b>봇이 시장에 맞춰 보정되었습니다{name}.</b>\n\n데모에서 봤듯이: 봇이 스스로 진입점을 찾고, 시리즈를 진행하고, 결과를 확정합니다.\n\n<blockquote>{green} 같은 봇\n{green} 같은 전략\n{coin} 결과만 당신의 실계좌로</blockquote>\n\n{gift} 첫 입금 시 <b>+{ftd}</b> {mint} Mint 선물\n{diamond} 실계좌는 <b>$20</b>부터\n\n{fire} 입금이 많을수록 — 무기고의 전략도 많아진다:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} 봇을 실계좌로 옮기세요",
+      "2": "{fire} <b>봇의 실력을 이미 여러 번 보셨죠{name}.</b>\n\n데모 시리즈의 결과는 데모 계좌에 남습니다. 실계좌에서는 같은 봇이 당신의 잔고로 거래하고, 결과는 출금할 수 있습니다.\n\n<blockquote>{gift} 첫 입금 시 <b>+{ftd}</b> {mint} Mint 선물\n{diamond} 실계좌는 <b>$20</b>부터</blockquote>\n\n{fire} 입금이 많을수록 — 무기고의 전략도 많아진다:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n시작 관련 질문은 매니저가 답변합니다 {dn}"
+    },
+    "buttons": {
+      "again": "시리즈 한 번 더 돌리기",
+      "topup": "실계좌로 전환",
+      "manager": "매니저에게 연락"
+    }
+  },
+  "tr": {
+    "stages": {
+      "1": "{trophy} <b>Bot piyasaya göre kalibre edildi{name}.</b>\n\nDemoyu gördün: bot girişi kendisi bulur, seriyi yürütür ve sonucu sabitler.\n\n<blockquote>{green} Aynı bot\n{green} Aynı strateji\n{coin} Sadece sonuç gerçek hesabına geçer</blockquote>\n\n{gift} İlk yatırıma <b>+{ftd}</b> {mint} Mint hediye\n{diamond} Gerçek hesap <b>$20</b>'dan başlar\n\n{fire} Depozito ne kadar büyükse — cephanende o kadar çok strateji:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} Botu gerçek hesaba taşı",
+      "2": "{fire} <b>Botu birçok kez iş başında gördün{name}.</b>\n\nHer demo serisinin sonucu demo hesapta kalır. Gerçekte aynı bot senin bakiyenle işlem yapar — ve sonuç çekilebilir.\n\n<blockquote>{gift} İlk yatırıma <b>+{ftd}</b> {mint} Mint hediye\n{diamond} Gerçek hesap <b>$20</b>'dan başlar</blockquote>\n\n{fire} Depozito ne kadar büyükse — cephanende o kadar çok strateji:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nBaşlangıçla ilgili sorular? Menajer yanıtlar {dn}"
+    },
+    "buttons": {
+      "again": "Bir seri daha başlat",
+      "topup": "Gerçek hesaba geç",
+      "manager": "Menajere yaz"
+    }
+  },
+  "vi": {
+    "stages": {
+      "1": "{trophy} <b>Bot đã được hiệu chỉnh theo thị trường{name}.</b>\n\nBạn đã thấy demo: bot tự tìm điểm vào, chạy chuỗi lệnh và chốt kết quả.\n\n<blockquote>{green} Vẫn bot đó\n{green} Vẫn chiến lược đó\n{coin} Chỉ khác là kết quả vào tài khoản thật của bạn</blockquote>\n\n{gift} Tặng <b>+{ftd}</b> {mint} Mint cho lần nạp đầu\n{diamond} Tài khoản thật từ <b>$20</b>\n\n{fire} Nạp càng nhiều — càng nhiều chiến lược trong kho vũ khí của bạn:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} Chuyển bot sang tài khoản thật",
+      "2": "{fire} <b>Bạn đã thấy bot hoạt động nhiều lần{name}.</b>\n\nKết quả mỗi chuỗi demo ở lại tài khoản demo. Trên tài khoản thật, cùng bot giao dịch bằng số dư của bạn — và kết quả có thể rút.\n\n<blockquote>{gift} Tặng <b>+{ftd}</b> {mint} Mint cho lần nạp đầu\n{diamond} Tài khoản thật từ <b>$20</b></blockquote>\n\n{fire} Nạp càng nhiều — càng nhiều chiến lược trong kho vũ khí của bạn:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nCâu hỏi khi bắt đầu — quản lý sẽ trả lời {dn}"
+    },
+    "buttons": {
+      "again": "Chạy thêm một chuỗi",
+      "topup": "Chuyển sang tài khoản thật",
+      "manager": "Nhắn cho quản lý"
+    }
+  },
+  "th": {
+    "stages": {
+      "1": "{trophy} <b>บอทปรับเทียบกับตลาดแล้ว{name}</b>\n\nคุณเห็นเดโมแล้ว: บอทหาจุดเข้า เดินซีรีส์ และล็อกผลลัพธ์เอง\n\n<blockquote>{green} บอทตัวเดิม\n{green} กลยุทธ์เดิม\n{coin} แค่ผลลัพธ์เข้าบัญชีจริงของคุณ</blockquote>\n\n{gift} รับ <b>+{ftd}</b> {mint} Mint ฟรีเมื่อฝากครั้งแรก\n{diamond} บัญชีจริงเริ่มต้นที่ <b>$20</b>\n\n{fire} ยิ่งฝากมาก — ยิ่งมีกลยุทธ์ในคลังแสงมาก:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} ย้ายบอทไปบัญชีจริง",
+      "2": "{fire} <b>คุณเห็นบอททำงานมาหลายครั้งแล้ว{name}</b>\n\nผลของทุกซีรีส์เดโมอยู่ในบัญชีเดโม บนบัญชีจริง บอทตัวเดิมเทรดด้วยยอดเงินของคุณ — และถอนผลลัพธ์ได้\n\n<blockquote>{gift} รับ <b>+{ftd}</b> {mint} Mint ฟรีเมื่อฝากครั้งแรก\n{diamond} บัญชีจริงเริ่มต้นที่ <b>$20</b></blockquote>\n\n{fire} ยิ่งฝากมาก — ยิ่งมีกลยุทธ์ในคลังแสงมาก:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nมีคำถามเรื่องการเริ่มต้น ผู้จัดการตอบให้ {dn}"
+    },
+    "buttons": {
+      "again": "รันอีกหนึ่งชุด",
+      "topup": "ไปที่บัญชีจริง",
+      "manager": "ทักผู้จัดการ"
+    }
+  },
+  "bn": {
+    "stages": {
+      "1": "{trophy} <b>বট মার্কেট অনুযায়ী ক্যালিব্রেট হয়ে গেছে{name}।</b>\n\nতুমি ডেমো দেখেছ: বট নিজেই এন্ট্রি খোঁজে, সিরিজ চালায় আর ফলাফল লক করে।\n\n<blockquote>{green} একই বট\n{green} একই স্ট্র্যাটেজি\n{coin} শুধু ফলাফল যাবে তোমার আসল অ্যাকাউন্টে</blockquote>\n\n{gift} প্রথম ডিপোজিটে <b>+{ftd}</b> {mint} Mints উপহার\n{diamond} আসল অ্যাকাউন্ট শুরু <b>$20</b> থেকে\n\n{fire} ডিপোজিট যত বেশি — অস্ত্রাগারে তত বেশি কৌশল:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} বটকে আসলে নিয়ে যাও",
+      "2": "{fire} <b>তুমি বটকে বহুবার কাজ করতে দেখেছ{name}।</b>\n\nপ্রতিটি ডেমো সিরিজের ফলাফল ডেমো অ্যাকাউন্টেই থাকে। আসলে একই বট তোমার ব্যালেন্সে ট্রেড করে — আর ফলাফল তোলা যায়।\n\n<blockquote>{gift} প্রথম ডিপোজিটে <b>+{ftd}</b> {mint} Mints উপহার\n{diamond} আসল অ্যাকাউন্ট শুরু <b>$20</b> থেকে</blockquote>\n\n{fire} ডিপোজিট যত বেশি — অস্ত্রাগারে তত বেশি কৌশল:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nশুরু নিয়ে প্রশ্ন? ম্যানেজার উত্তর দেবে {dn}"
+    },
+    "buttons": {
+      "again": "আরেকটি সিরিজ চালাও",
+      "topup": "আসল অ্যাকাউন্টে যাও",
+      "manager": "ম্যানেজারকে লেখো"
+    }
+  },
+  "ur": {
+    "stages": {
+      "1": "{trophy} <b>بوٹ مارکیٹ کے مطابق کیلیبریٹ ہو چکا ہے{name}۔</b>\n\nآپ نے ڈیمو دیکھا: بوٹ خود انٹری ڈھونڈتا ہے، سیریز چلاتا ہے اور نتیجہ لاک کرتا ہے۔\n\n<blockquote>{green} وہی بوٹ\n{green} وہی اسٹریٹجی\n{coin} بس نتیجہ آپ کے اصلی اکاؤنٹ میں</blockquote>\n\n{gift} پہلے ڈپازٹ پر <b>+{ftd}</b> {mint} Mints تحفہ\n{diamond} اصلی اکاؤنٹ <b>$20</b> سے شروع\n\n{fire} ڈپازٹ جتنا بڑا — اسلحہ خانے میں اتنی زیادہ حکمتِ عملی:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} بوٹ کو اصلی پر لے جائیں",
+      "2": "{fire} <b>آپ بوٹ کو کئی بار کام کرتے دیکھ چکے ہیں{name}۔</b>\n\nہر ڈیمو سیریز کا نتیجہ ڈیمو اکاؤنٹ میں ہی رہتا ہے۔ اصلی پر وہی بوٹ آپ کے بیلنس سے ٹریڈ کرتا ہے — اور نتیجہ نکالا جا سکتا ہے۔\n\n<blockquote>{gift} پہلے ڈپازٹ پر <b>+{ftd}</b> {mint} Mints تحفہ\n{diamond} اصلی اکاؤنٹ <b>$20</b> سے شروع</blockquote>\n\n{fire} ڈپازٹ جتنا بڑا — اسلحہ خانے میں اتنی زیادہ حکمتِ عملی:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nشروع کرنے کے سوالات؟ مینیجر جواب دے گا {dn}"
+    },
+    "buttons": {
+      "again": "ایک اور سیریز چلاؤ",
+      "topup": "اصل اکاؤنٹ پر جاؤ",
+      "manager": "مینیجر کو لکھو"
+    }
+  },
+  "sw": {
+    "stages": {
+      "1": "{trophy} <b>Bot imesawazishwa na soko{name}.</b>\n\nUliona demo: bot inatafuta kuingia, inaendesha mfululizo na kufunga matokeo yenyewe.\n\n<blockquote>{green} Bot ileile\n{green} Mkakati uleule\n{coin} Ila matokeo yanaingia kwenye akaunti yako halisi</blockquote>\n\n{gift} <b>+{ftd}</b> {mint} Mints za zawadi kwa amana ya kwanza\n{diamond} Akaunti halisi inaanzia <b>$20</b>\n\n{fire} Kadiri amana inavyokuwa kubwa — ndivyo mikakati zaidi katika safu yako:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} Hamishia bot kwenye halisi",
+      "2": "{fire} <b>Umeshaona bot ikifanya kazi zaidi ya mara moja{name}.</b>\n\nMatokeo ya kila mfululizo wa demo yanabaki kwenye akaunti ya demo. Kwenye halisi, bot ileile inafanya biashara kwa salio lako — na matokeo yanaweza kutolewa.\n\n<blockquote>{gift} <b>+{ftd}</b> {mint} Mints za zawadi kwa amana ya kwanza\n{diamond} Akaunti halisi inaanzia <b>$20</b></blockquote>\n\n{fire} Kadiri amana inavyokuwa kubwa — ndivyo mikakati zaidi katika safu yako:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nMaswali kuhusu kuanza? Meneja atajibu {dn}"
+    },
+    "buttons": {
+      "again": "Endesha mfululizo mwingine",
+      "topup": "Hamia kwenye akaunti halisi",
+      "manager": "Mwandikie meneja"
+    }
+  },
+  "fa": {
+    "stages": {
+      "1": "{trophy} <b>ربات با بازار کالیبره شد{name}.</b>\n\nدمو را دیدی: ربات خودش ورود را پیدا می‌کند، سری را پیش می‌برد و نتیجه را قفل می‌کند.\n\n<blockquote>{green} همان ربات\n{green} همان استراتژی\n{coin} فقط نتیجه به حساب واقعی تو می‌رود</blockquote>\n\n{gift} <b>+{ftd}</b> {mint} Mint هدیه برای اولین واریز\n{diamond} حساب واقعی از <b>$20</b> شروع می‌شود\n\n{fire} هرچه واریز بیشتر — استراتژی‌های بیشتری در زرادخانه‌ات:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} ربات را به حساب واقعی ببر",
+      "2": "{fire} <b>ربات را بارها در عمل دیده‌ای{name}.</b>\n\nنتیجه هر سری دمو در حساب دمو می‌ماند. در حساب واقعی همان ربات با موجودی تو معامله می‌کند — و نتیجه قابل برداشت است.\n\n<blockquote>{gift} <b>+{ftd}</b> {mint} Mint هدیه برای اولین واریز\n{diamond} حساب واقعی از <b>$20</b> شروع می‌شود</blockquote>\n\n{fire} هرچه واریز بیشتر — استراتژی‌های بیشتری در زرادخانه‌ات:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nسؤالی درباره شروع؟ مدیر پاسخ می‌دهد {dn}"
+    },
+    "buttons": {
+      "again": "یک سری دیگر اجرا کن",
+      "topup": "رفتن به حساب واقعی",
+      "manager": "پیام به مدیر"
+    }
+  },
+  "am": {
+    "stages": {
+      "1": "{trophy} <b>ቦቱ ከገበያው ጋር ተስተካክሏል{name}።</b>\n\nዲሞውን አይተሃል፦ ቦቱ ራሱ መግቢያ ያገኛል፣ ተከታታዩን ያካሂዳል እና ውጤቱን ይቆልፋል።\n\n<blockquote>{green} ያው ቦት\n{green} ያው ስትራቴጂ\n{coin} ውጤቱ ብቻ ወደ እውነተኛ አካውንትህ ይገባል</blockquote>\n\n{gift} ለመጀመሪያ ተቀማጭ <b>+{ftd}</b> {mint} Mints በስጦታ\n{diamond} እውነተኛ አካውንት ከ <b>$20</b> ይጀምራል\n\n{fire} ተቀማጩ በጨመረ ቁጥር — በመሣሪያህ ውስጥ ተጨማሪ ስትራቴጂዎች:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} ቦቱን ወደ እውነተኛ አዛውር",
+      "2": "{fire} <b>ቦቱን ከአንድ ጊዜ በላይ በሥራ አይተሃል{name}።</b>\n\nየእያንዳንዱ ዲሞ ተከታታይ ውጤት በዲሞ አካውንት ይቀራል። በእውነተኛው ያው ቦት በሂሳብህ ይነግዳል — ውጤቱም ሊወጣ ይችላል።\n\n<blockquote>{gift} ለመጀመሪያ ተቀማጭ <b>+{ftd}</b> {mint} Mints በስጦታ\n{diamond} እውነተኛ አካውንት ከ <b>$20</b> ይጀምራል</blockquote>\n\n{fire} ተቀማጩ በጨመረ ቁጥር — በመሣሪያህ ውስጥ ተጨማሪ ስትራቴጂዎች:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nስለ መጀመር ጥያቄ? ማኔጀሩ ይመልሳል {dn}"
+    },
+    "buttons": {
+      "again": "ሌላ ተከታታይ አሂድ",
+      "topup": "ወደ እውነተኛ ሒሳብ ተሻገር",
+      "manager": "ለአስተዳዳሪው ጻፍ"
+    }
+  },
+  "mk": {
+    "stages": {
+      "1": "{trophy} <b>Ботот е калибриран според пазарот{name}.</b>\n\nГо виде демото: ботот сам наоѓа влез, води серија и го заклучува резултатот.\n\n<blockquote>{green} Истиот бот\n{green} Истата стратегија\n{coin} Само резултатот оди на твојата реална сметка</blockquote>\n\n{gift} <b>+{ftd}</b> {mint} Минтови на подарок за првиот депозит\n{diamond} Реалната сметка почнува од <b>$20</b>\n\n{fire} Колку е поголем депозитот — толку повеќе стратегии во арсеналот:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} Префрли го ботот на реално",
+      "2": "{fire} <b>Ботот веќе го виде во акција повеќе пати{name}.</b>\n\nРезултатот од секоја демо серија останува на демо сметката. На реално истиот бот тргува со твоето салдо — и резултатот може да се подигне.\n\n<blockquote>{gift} <b>+{ftd}</b> {mint} Минтови на подарок за првиот депозит\n{diamond} Реалната сметка почнува од <b>$20</b></blockquote>\n\n{fire} Колку е поголем депозитот — толку повеќе стратегии во арсеналот:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nПрашања за стартот? Менаџерот ќе одговори {dn}"
+    },
+    "buttons": {
+      "again": "Стартувај уште една серија",
+      "topup": "Премини на реална сметка",
+      "manager": "Пиши му на менаџерот"
+    }
+  },
+  "sr": {
+    "stages": {
+      "1": "{trophy} <b>Bot je kalibrisan prema tržištu{name}.</b>\n\nVideo si demo: bot sam nalazi ulaz, vodi seriju i zaključava rezultat.\n\n<blockquote>{green} Isti bot\n{green} Ista strategija\n{coin} Samo rezultat ide na tvoj pravi račun</blockquote>\n\n{gift} <b>+{ftd}</b> {mint} Mintova na poklon za prvi depozit\n{diamond} Pravi račun počinje od <b>$20</b>\n\n{fire} Што већи депозит — то више стратегија у арсеналу:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} Prebaci bota na pravi račun",
+      "2": "{fire} <b>Već si video bota u akciji više puta{name}.</b>\n\nRezultat svake demo serije ostaje na demo računu. Na pravom isti bot trguje tvojim saldom — i rezultat može da se isplati.\n\n<blockquote>{gift} <b>+{ftd}</b> {mint} Mintova na poklon za prvi depozit\n{diamond} Pravi račun počinje od <b>$20</b></blockquote>\n\n{fire} Што већи депозит — то више стратегија у арсеналу:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nPitanja o startu? Menadžer odgovara {dn}"
+    },
+    "buttons": {
+      "again": "Покрени још једну серију",
+      "topup": "Пређи на прави рачун",
+      "manager": "Пиши менаџеру"
+    }
+  },
+  "he": {
+    "stages": {
+      "1": "{trophy} <b>הבוט מכויל לשוק{name}.</b>\n\nראית את הדמו: הבוט מוצא כניסה, מנהל סדרה ונועל את התוצאה בעצמו.\n\n<blockquote>{green} אותו בוט\n{green} אותה אסטרטגיה\n{coin} רק שהתוצאה נכנסת לחשבון האמיתי שלך</blockquote>\n\n{gift} <b>+{ftd}</b> {mint} Mints במתנה על ההפקדה הראשונה\n{diamond} חשבון אמיתי מתחיל מ-<b>$20</b>\n\n{fire} ככל שההפקדה גדולה יותר — כך יותר אסטרטגיות בארסנל שלך:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} העבר את הבוט לאמיתי",
+      "2": "{fire} <b>כבר ראית את הבוט בפעולה יותר מפעם אחת{name}.</b>\n\nהתוצאה של כל סדרת דמו נשארת בחשבון הדמו. באמיתי אותו בוט סוחר ביתרה שלך — ואפשר למשוך את התוצאה.\n\n<blockquote>{gift} <b>+{ftd}</b> {mint} Mints במתנה על ההפקדה הראשונה\n{diamond} חשבון אמיתי מתחיל מ-<b>$20</b></blockquote>\n\n{fire} ככל שההפקדה גדולה יותר — כך יותר אסטרטגיות בארסנל שלך:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nשאלות על ההתחלה? המנהל יענה {dn}"
+    },
+    "buttons": {
+      "again": "הרץ עוד סדרה",
+      "topup": "עבור לחשבון אמיתי",
+      "manager": "כתוב למנהל"
+    }
+  },
+  "hu": {
+    "stages": {
+      "1": "{trophy} <b>A bot a piacra van kalibrálva{name}.</b>\n\nLáttad a demót: a bot maga találja meg a belépőt, viszi a sorozatot és rögzíti az eredményt.\n\n<blockquote>{green} Ugyanaz a bot\n{green} Ugyanaz a stratégia\n{coin} Csak az eredmény az éles számládra kerül</blockquote>\n\n{gift} <b>+{ftd}</b> {mint} Mint ajándék az első befizetésért\n{diamond} Az éles számla <b>$20</b>-tól indul\n\n{fire} Minél nagyobb a befizetés — annál több stratégia a fegyvertáradban:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} Vidd a botot élesbe",
+      "2": "{fire} <b>Már többször láttad a botot munkában{name}.</b>\n\nMinden demó sorozat eredménye a demó számlán marad. Élesben ugyanaz a bot a te egyenlegeddel kereskedik — és az eredmény kivehető.\n\n<blockquote>{gift} <b>+{ftd}</b> {mint} Mint ajándék az első befizetésért\n{diamond} Az éles számla <b>$20</b>-tól indul</blockquote>\n\n{fire} Minél nagyobb a befizetés — annál több stratégia a fegyvertáradban:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nKérdés az induláshoz? A menedzser válaszol {dn}"
+    },
+    "buttons": {
+      "again": "Új sorozat indítása",
+      "topup": "Váltás valódi számlára",
+      "manager": "Írj a menedzsernek"
+    }
+  },
+  "el": {
+    "stages": {
+      "1": "{trophy} <b>Το bot είναι βαθμονομημένο στην αγορά{name}.</b>\n\nΕίδες το demo: το bot βρίσκει μόνο του είσοδο, τρέχει τη σειρά και κλειδώνει το αποτέλεσμα.\n\n<blockquote>{green} Το ίδιο bot\n{green} Η ίδια στρατηγική\n{coin} Μόνο που το αποτέλεσμα πάει στον πραγματικό σου λογαριασμό</blockquote>\n\n{gift} <b>+{ftd}</b> {mint} Mints δώρο για την πρώτη κατάθεση\n{diamond} Ο πραγματικός λογαριασμός ξεκινά από <b>$20</b>\n\n{fire} Όσο μεγαλύτερη η κατάθεση — τόσο περισσότερες στρατηγικές στο οπλοστάσιό σου:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} Πέρασε το bot σε πραγματικό",
+      "2": "{fire} <b>Έχεις δει το bot σε δράση πολλές φορές{name}.</b>\n\nΤο αποτέλεσμα κάθε σειράς demo μένει στον λογαριασμό demo. Σε πραγματικό το ίδιο bot συναλλάσσεται με το υπόλοιπό σου — και το αποτέλεσμα αναλήπτεται.\n\n<blockquote>{gift} <b>+{ftd}</b> {mint} Mints δώρο για την πρώτη κατάθεση\n{diamond} Ο πραγματικός λογαριασμός ξεκινά από <b>$20</b></blockquote>\n\n{fire} Όσο μεγαλύτερη η κατάθεση — τόσο περισσότερες στρατηγικές στο οπλοστάσιό σου:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nΕρωτήσεις για την έναρξη; Απαντά ο manager {dn}"
+    },
+    "buttons": {
+      "again": "Τρέξε άλλη μία σειρά",
+      "topup": "Πέρνα σε πραγματικό λογαριασμό",
+      "manager": "Γράψε στον μάνατζερ"
+    }
+  },
+  "ro": {
+    "stages": {
+      "1": "{trophy} <b>Botul e calibrat pe piață{name}.</b>\n\nAi văzut demo-ul: botul găsește singur intrarea, duce seria și fixează rezultatul.\n\n<blockquote>{green} Același bot\n{green} Aceeași strategie\n{coin} Doar că rezultatul ajunge în contul tău real</blockquote>\n\n{gift} <b>+{ftd}</b> {mint} Minți cadou la primul depozit\n{diamond} Contul real pornește de la <b>$20</b>\n\n{fire} Cu cât depozitul e mai mare — cu atât mai multe strategii în arsenal:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} Mută botul pe real",
+      "2": "{fire} <b>Ai văzut botul în acțiune de mai multe ori{name}.</b>\n\nRezultatul fiecărei serii demo rămâne în contul demo. Pe real, același bot tranzacționează cu soldul tău — iar rezultatul se poate retrage.\n\n<blockquote>{gift} <b>+{ftd}</b> {mint} Minți cadou la primul depozit\n{diamond} Contul real pornește de la <b>$20</b></blockquote>\n\n{fire} Cu cât depozitul e mai mare — cu atât mai multe strategii în arsenal:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nÎntrebări despre start? Răspunde managerul {dn}"
+    },
+    "buttons": {
+      "again": "Pornește o nouă serie",
+      "topup": "Treci pe cont real",
+      "manager": "Scrie-i managerului"
+    }
+  },
+  "ms": {
+    "stages": {
+      "1": "{trophy} <b>Bot telah dikalibrasi mengikut pasaran{name}.</b>\n\nAnda telah lihat demo: bot mencari kemasukan, menjalankan siri dan mengunci hasil sendiri.\n\n<blockquote>{green} Bot yang sama\n{green} Strategi yang sama\n{coin} Cuma hasilnya masuk ke akaun sebenar anda</blockquote>\n\n{gift} <b>+{ftd}</b> {mint} Mint hadiah untuk deposit pertama\n{diamond} Akaun sebenar bermula dari <b>$20</b>\n\n{fire} Makin besar deposit — makin banyak strategi dalam senjata kamu:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} Pindahkan bot ke akaun sebenar",
+      "2": "{fire} <b>Anda sudah beberapa kali lihat bot beraksi{name}.</b>\n\nHasil setiap siri demo kekal di akaun demo. Di akaun sebenar, bot yang sama berdagang dengan baki anda — dan hasilnya boleh dikeluarkan.\n\n<blockquote>{gift} <b>+{ftd}</b> {mint} Mint hadiah untuk deposit pertama\n{diamond} Akaun sebenar bermula dari <b>$20</b></blockquote>\n\n{fire} Makin besar deposit — makin banyak strategi dalam senjata kamu:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nSoalan untuk bermula? Pengurus akan jawab {dn}"
+    },
+    "buttons": {
+      "again": "Jalankan satu lagi siri",
+      "topup": "Beralih ke akaun sebenar",
+      "manager": "Hubungi pengurus"
+    }
+  },
+  "ph": {
+    "stages": {
+      "1": "{trophy} <b>Naka-calibrate na ang bot sa market{name}.</b>\n\nNakita mo ang demo: ang bot mismo ang naghahanap ng entry, nagpapatakbo ng serye at nagla-lock ng resulta.\n\n<blockquote>{green} Parehong bot\n{green} Parehong strategy\n{coin} Pero ang resulta ay papasok sa real account mo</blockquote>\n\n{gift} <b>+{ftd}</b> {mint} Mints na regalo sa unang deposit\n{diamond} Ang real ay nagsisimula sa <b>$20</b>\n\n{fire} Mas malaki ang deposito — mas maraming estratehiya sa arsenal mo:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} Ilipat ang bot sa real",
+      "2": "{fire} <b>Ilang beses mo nang nakita ang bot na kumikilos{name}.</b>\n\nAng resulta ng bawat demo series ay naiiwan sa demo account. Sa real, ang parehong bot ay nagte-trade gamit ang balance mo — at puwedeng i-withdraw ang resulta.\n\n<blockquote>{gift} <b>+{ftd}</b> {mint} Mints na regalo sa unang deposit\n{diamond} Ang real ay nagsisimula sa <b>$20</b></blockquote>\n\n{fire} Mas malaki ang deposito — mas maraming estratehiya sa arsenal mo:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nMay tanong sa pagsisimula? Sasagot ang manager {dn}"
+    },
+    "buttons": {
+      "again": "Magpatakbo pa ng isang serye",
+      "topup": "Lumipat sa real account",
+      "manager": "Mag-message sa manager"
+    }
+  },
+  "en-NG": {
+    "stages": {
+      "1": "{trophy} <b>The bot is calibrated to the market{name}.</b>\n\nYou saw the demo: the bot finds the entry, runs the series and locks in the result on its own.\n\n<blockquote>{green} Same bot\n{green} Same strategy\n{coin} Only now the result lands on your real account</blockquote>\n\n{gift} <b>+{ftd}</b> {mint} Mints as a gift for your first deposit\n{diamond} Real starts from <b>$20</b>\n\n{fire} The bigger your deposit — the more strategies you unlock:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\n{dn} Move the bot to real",
+      "2": "{fire} <b>You've seen the bot in action more than once{name}.</b>\n\nEvery demo series result stays on the demo account. On real, the same bot trades your balance — and the result can be withdrawn.\n\n<blockquote>{gift} <b>+{ftd}</b> {mint} Mints as a gift for your first deposit\n{diamond} Real starts from <b>$20</b></blockquote>\n\n{fire} The bigger your deposit — the more strategies you unlock:\n<blockquote>🟢 $20 — ⚔️ NEWBIE\n🔵 $100 — 🛡 Conservative\n🟣 $400 — ⚖️ Balanced\n🟡 $1000 — 🎯 Precision Strike\n🔴 $2500 — ⚡ High-Profit · 🦊 Fable · 🐺 Predator</blockquote>\n\nQuestions about getting started — the manager will answer {dn}"
+    },
+    "buttons": {
+      "again": "Run another series",
+      "topup": "Switch to real account",
+      "manager": "Message the manager"
+    }
+  }
+}

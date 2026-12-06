@@ -102,6 +102,28 @@ async def _shadow_scanner() -> None:
         await asyncio.sleep(300)
 
 
+async def _league_scheduler() -> None:
+    """Пересчёт лиг (#4) из трек-рекорда #8 по расписанию. Только чтение цепочек.
+
+    Интервал — LEAGUE_RECOMPUTE_INTERVAL (по умолчанию 15 минут). Сделки и их
+    закрытие не трогаются: берутся уже записанные реальные результаты.
+    """
+    interval = getattr(config, "LEAGUE_RECOMPUTE_INTERVAL", 900)
+    if interval <= 0:
+        return
+
+    def _recompute() -> None:
+        integration.recompute_leagues()   # #4 лиги
+        integration.recompute_trust()     # #10 рейтинг доверия (из того же трек-рекорда #8)
+
+    while True:
+        try:
+            await asyncio.to_thread(_recompute)
+        except Exception:  # noqa: BLE001 — планировщик не должен падать
+            log.exception("standings recompute tick failed")
+        await asyncio.sleep(interval)
+
+
 async def _halt_guard(_state: dict, _order: dict) -> dict | None:
     """Global emergency stop (/halt or TRADING_HALTED=1): refuse every new position."""
     reason = await db.trading_halted()
@@ -208,6 +230,7 @@ async def main() -> int:
         tasks.append(asyncio.create_task(_digest_scheduler(bot), name="digest"))
         tasks.append(asyncio.create_task(funnel.run_forever(bot), name="funnel"))
     tasks.append(asyncio.create_task(_shadow_scanner(), name="shadow"))
+    tasks.append(asyncio.create_task(_league_scheduler(), name="leagues"))
     tasks.append(asyncio.create_task(_backup_scheduler(), name="backup"))
     log.info("BLACKBOX started: http://%s:%s  (Mini App URL: %s)", config.HOST, config.PORT, config.WEBAPP_URL)
 
@@ -228,7 +251,7 @@ async def main() -> int:
     await autotrader.monitor.stop()
     await autotrader.copy_worker.stop()
     for t in tasks:  # background loops (digest, shadow) don't self-terminate
-        if t.get_name() in ("digest", "shadow", "backup", "funnel"):
+        if t.get_name() in ("digest", "shadow", "leagues", "backup", "funnel"):
             t.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
     if bot:

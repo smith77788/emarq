@@ -788,8 +788,10 @@ class PositionMonitor:
             return
         gain_r = ((last - t["entry"]) if t["side"] == "buy" else (t["entry"] - last)) / r
         if not t["be_moved"] and gain_r >= config.BREAKEVEN_AT_R:
-            # breakeven plus round-trip fees, so a stop-out is not a loss
-            fee_pad = t["entry"] * TAKER_FEE * 2.2
+            # breakeven plus round-trip fees (and, in DEMO, the stop's simulated slippage),
+            # so a stop-out there is not a loss (tests/test_money_invariants.py)
+            pad_rate = TAKER_FEE * 2.2 + (config.SLIPPAGE_BPS / 10000 * 1.2 if t["mode"] == config.MODE_DEMO else 0)
+            fee_pad = t["entry"] * pad_rate
             be = t["entry"] + fee_pad if t["side"] == "buy" else t["entry"] - fee_pad
             if t["mode"] != config.MODE_DEMO:
                 keys = await keys_for(t["user_id"], t["mode"])

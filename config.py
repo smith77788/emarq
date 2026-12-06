@@ -107,7 +107,7 @@ COLORS = {  # mint theme per docs/DESIGN-SPEC.md §5; "accent" is the brand mint
 # callback data keep the historical identifier "mints"; only the user-facing name lives here
 # (see docs/REBRAND.md). "Orbis" is not declined in Russian: "1 Orbis", "25 Orbis".
 UNIT_NAME = "Orbis"
-UNIT_EMOJI = "🟠"
+UNIT_EMOJI = "🔹"  # blue token marker — brand palette is navy/mint/gold, no orange
 UNIT_TITLE = UNIT_NAME
 NO_UNITS_TEXT = f"Нет {UNIT_NAME} — сделки на паузе."
 

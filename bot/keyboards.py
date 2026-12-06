@@ -129,7 +129,7 @@ def reply_menu(mode: str) -> ReplyKeyboardMarkup:
             [_rbtn("deposit", PRIMARY), _rbtn("account")],
             [_rbtn("menu"), _rbtn("faq")],
         ],
-        resize_keyboard=True, is_persistent=True, input_field_placeholder="Выбери действие 👇",
+        resize_keyboard=True, is_persistent=True, input_field_placeholder="Выбери действие",
     )
 
 

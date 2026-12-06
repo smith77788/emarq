@@ -9,7 +9,7 @@ Never report "ready" without running this. Never edit a gate to make it pass.
 ## 1. Run
 ```bash
 git fetch origin railway && git diff origin/railway...HEAD --stat
-python tools/release_gate.py          # guard, deploy config, ruff, invariants, bandit, full pytest
+python tools/release_gate.py          # guard, deploy config, ruff, invariants, bandit, full pytest + coverage floor
 ```
 
 ## 2. Conditional gates (by touched paths)

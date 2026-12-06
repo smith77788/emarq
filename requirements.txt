@@ -23,3 +23,9 @@ python-dotenv==1.2.3
 pytest==9.1.1
 pytest-asyncio==1.5.0
 httpx==0.29.0  # FastAPI test client
+pytest-cov==7.1.0  # coverage floor gate (tools/coverage_floor.py)
+
+# Uploaded MINT runtime; aiogram/aiohttp/httpx use the same tested versions as BLACKBOX.
+pydantic-settings==2.15.0
+aiohttp==3.14.5
+playwright==1.62.0

@@ -5,15 +5,43 @@ replace stale lines instead of appending history).
 
 ## Snapshot (2026-11-30, branch `railway`)
 
-- Tests: 450 passing, including 20 BLACKBOX workspace regressions. Release gate: OPEN in this workspace.
-- Mobile: Chromium/Playwright at 390×844; chart preferences, copy/TP-SL/close/CSV, conditional entries, AI start/stop and profile checked.
-- Release scope and limits: `docs/RELEASE_2026-11-30.md`. No real exchange execution or profitability claim.
-- Published code: `f523477` on `railway`. GitHub Actions failed before any job steps ran;
-  the connector returned empty step lists and missing job logs. Remote CI/deployment are NOT verified.
+- Owner source cutover: uploaded MINT/Binodex runtime in `mint/`, default via `start.py`.
+  Rollback: `BLACKBOX_RUNTIME=legacy`; see `docs/MINT_CUTOVER.md`. Separate volume DB/key,
+  read-only cutover barrier for open legacy positions/sessions, actual Telegram identity reused.
+- MINT local entrypoint smoke: fake Telegram `/start`, premium text/button payloads, web/3D assets,
+  fresh initData vs expired/future/duplicate rejection, postback auth and clean SIGTERM.
+- Imported financial engine remains upstream float/REAL/progression code. Bybit money gates
+  do not certify MINT trading; no broker credentials or real-fund execution were used.
+- Live: MINT dispatcher on the existing @BLACK_ORBIS_BOT; isolated legacy monitor supervises
+  old Bybit positions. Current channel release `9dfdd5a` deployed successfully on Railway.
+- Broker OAuth/partner credentials absent (names inspected, no secrets read); live trading disabled.
+- Administration: private /admin + persistent staff keyboard before registration; content queue,
+  archive/restore/reschedule, template/media drafts, calendar, real start attribution, users/search,
+  editor roles, read-only health/DB diagnostics and audit. Server-side roles checked on every action.
+- Owner enrollment: expiring random single-use code, only SHA256 in service variables; atomic DB
+  claim, no grant from /admin or Telegram ID alone. Environment admins remain protected.
+- Release tests include actual dispatcher admin screens/callbacks before broker registration,
+  concurrent enrollment/reuse/expiry, immediate revocation and post cancellation persistence.
+- GitHub Actions previously failed before any job steps; local release gate is required independently.
 - Money: exact Decimal settlement and new controls; legacy REAL trade columns remain. Ratchet: 348 usages / 28 files.
 - Layers: clean except reviewed exceptions (`features/integration.py`, `webapp/api.py -> bot`).
 - Audit verdict (`docs/AUDIT.md`): not ready for real user money. Open P0: P0-5, P0-10, P0-12.
-- Production: Railway, single replica, SQLite on `/data`. No production deploys from agents.
+- Production: Railway, single replica, SQLite on volume. Owner authorized this source replacement and railway push.
+
+- World Round (`docs/WORLD_ROUND.md`): 5-min global UP/DOWN rounds on real quotes, humans vs MINT AI, inline
+  chat cards, chat battle, weekly Mint prizes paid once. Inline mode must be enabled in BotFather; live quotes unverified.
+- Inline menu (`docs/INLINE_MENU.md`), ported from Trump Curves + 25 upgrades (live charts, live AI cards, favourites,
+  calculator, movers, …): `@bot` in any chat → console button, `?start=cats`
+  picker, round/pairs/posts/sections, search words, quick filters, referral on every card. Owns all inline queries.
+- Live Hall (`docs/LIVE_HALL.md`): `@bot зал` → a living inline message; the chat votes as a team on a global
+  90 s round vs MINT AI and other chats, world table `/halls`. Single engine loop; needs one replica.
+- Built-in owner: `OWNER_TG_IDS` in `mint/bot/config.py` (King, 8025267710) is always in `settings.admin_ids`.
+- Autopilot (`docs/AUTOPILOT.md`): supervisor/watchdog for hall, AI cards, round; flood-driven load shedding,
+  quote alerts, housekeeping, morning report, `/autopilot` switches. Alerts → ADMIN_TG_IDS.
+  Stage 2 retention (personal reasons, caps, shared push ledger, opt-out) and stage 3 channel autoposting
+  (digest/evening hall/weekly results to channel_id) — both switchable in `/autopilot`.
+  Stage 4 personal weekly goals (`/challenge`, Mint reward paid once) and stage 5 weekly results in chat leagues.
+  Stage 6: group welcome, FAQ answers in channel comments, traffic sources in the morning report and `/sources`.
 
 ## Enforced vs unenforced rules
 
@@ -26,11 +54,15 @@ replace stale lines instead of appending history).
 | Real fills match exchange (P1-9) | — | **unenforced** |
 | Stored ledger consistency | `tools/ledger_audit.py` | manual (run on a backup) |
 | Ledger reconciles with exchange closed-PnL | — | **unenforced** |
-| Demo balance conservation | `demo_ledger`, `services/invariants.py`, regression suite | enforced for journalled settlements |
+| Demo balance conservation | `demo_ledger`, `services/invariants.py`, `tests/test_money_invariants.py` (all exit paths, randomized) | enforced (CI) |
+| Exactly-once crediting (close, tier/referral bonus) | `tests/test_money_invariants.py` (concurrent `gather`) | enforced (CI) |
+| Coverage of money-critical modules never drops | `tools/coverage_floor.py` ratchet | enforced (CI, release gate) |
 | Branch protection on `railway` | GitHub settings | **unenforced** (owner action) |
 
 ## Decisions log (latest first)
 
+- 2026-11-29 (QA): stateful money invariants `tests/test_money_invariants.py`, API money paths
+  `tests/test_money_paths_api.py`, coverage ratchet `tools/coverage_floor.py` in the release gate and CI.
 - 2026-11-29: trading core money (PR #39, `docs/TRADING_CORE.md`): settlement PnL in Decimal, quantized once to
   `config.MONEY_QUANT` (1e-8) and applied identically to trade and balance; append-only `demo_ledger` (exact TEXT,
   migration v3); pre-order invariant barrier `_gate_plan`; live audit `python -m services.invariants`
@@ -42,7 +74,7 @@ replace stale lines instead of appending history).
 ## Open questions for the owner
 
 - Binodex: scope of the withdrawal integration (custody model, networks, limits) before any code.
-- Should agents ever push directly to `railway`, or always via PR (current hook allows direct push; CI gates it)?
+- Owner explicitly authorized direct pushes/deployment on `railway`; main is unrelated.
 
 ## Last session
 
@@ -53,3 +85,7 @@ replace stale lines instead of appending history).
 - The owner reported 6% wins / −63% over 2406 trades. The production ledger was unavailable here;
   diagnosis of those exact trades and profitable out-of-sample performance remain UNVERIFIED.
 
+
+- Channel editor: owner-only /channel picker, durable 14-day queue, 23 curated scenarios,
+  photo/video drafts, Kyiv schedule, campaign starts and uncertain-send review.
+  No channel target exists yet; user-account channel creation/selection remains.

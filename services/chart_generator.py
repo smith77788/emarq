@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pandas as pd
 import qrcode
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 from qrcode.image.styledpil import StyledPilImage
 from qrcode.image.styles.moduledrawers.pil import RoundedModuleDrawer
 
@@ -130,8 +130,13 @@ def rrect(img: Image.Image, box: tuple[float, float, float, float], r: float, fi
 
 
 def art(name: str, size: tuple[int, int]) -> Image.Image | None:
-    p = ART / name
-    if not p.exists():
+    """Load a card background from assets/cards/ by the DESIGN-SPEC §5.1.1 stem
+    (level-1…5, in-market, profit-hero, loss-hero). Per the fixed naming convention,
+    prefer <stem>.png (Blender ships lossless PNG) and fall back to <stem>.jpg while
+    the render is not in yet (B1). The caller may pass any extension; the stem decides."""
+    stem = Path(name).stem
+    p = next((q for ext in (".png", ".jpg", ".jpeg") if (q := ART / f"{stem}{ext}").exists()), None)
+    if p is None:
         return None
     im = Image.open(p).convert("RGBA")
     w, h = size
@@ -198,6 +203,16 @@ def pill(img: Image.Image, x: float, y: float, w: float, h: float, label: str) -
 
 
 def watermark(img: Image.Image) -> None:
+    # DESIGN-SPEC B5: the footer used to sit over the base of the art. Lay it on a bottom
+    # scrim — BG from 0 at the top of a 64px band to 80% at the very bottom — so the line
+    # reads whatever the render shows beneath it.
+    band = 64 * S
+    ramp = Image.new("L", (1, band))
+    for i in range(band):
+        ramp.putpixel((0, i), int(204 * i / band))
+    scrim = Image.new("RGBA", (img.width, band), rgba(BG, 1))
+    scrim.putalpha(ramp.resize((img.width, band)))
+    img.alpha_composite(scrim, (0, img.height - band))
     w, h = img.size[0] / S, img.size[1] / S
     text(img, (w - 28, h - 28), f"{BRAND} · {SLOGAN.upper()}" if len(SLOGAN) < 40 else BRAND,
          mono(12, 500), (255, 255, 255, 89), track=0.18, anchor="rs")
@@ -234,7 +249,7 @@ def level_banner(level: config.Level, stake: float, expiration: str, mode_label:
     total = len(config.LEVELS)
     demo = "demo" in mode_label.lower() or "демо" in mode_label.lower()
     return _banner(
-        f"level-{min(level.id, 5)}.jpg",
+        f"level-{min(level.id, 5)}.png",
         f"{'WARM-UP' if demo else 'SESSION'} · {level.id} / {total}",
         [f"LEVEL {level.id}"],
         f"{level.name} · ${stake:,.0f} · {expiration}",
@@ -243,11 +258,19 @@ def level_banner(level: config.Level, stake: float, expiration: str, mode_label:
 
 
 def session_banner(pair: str, stake: float, expiration: str, level: config.Level) -> bytes:
-    return _banner("in-market.jpg", "LIVE SESSION", ["IN THE", "MARKET"],
+    return _banner("in-market.png", "LIVE SESSION", ["IN THE", "MARKET"],
                    f"{pair} · ${stake:,.0f} · {expiration} · {level.name}", "■ STOP")
 
 
 # ------------------------------------------------------------------ PROFIT card
+def _fit_mono(s: str, *, max_px: float, hi: int, lo: int, weight: int = 800) -> ImageFont.FreeTypeFont:
+    """Largest mono font in [lo, hi] (step 2) whose ``s`` fits ``max_px`` design-px; never below lo."""
+    size = hi
+    while size > lo and tw(s, mono(size, weight)) / S > max_px:
+        size -= 2
+    return mono(size, weight)
+
+
 def _money(v: float) -> str:
     return f"{'+' if v >= 0 else '−'}${abs(v):,.2f}"
 
@@ -261,13 +284,28 @@ def profit_card(*, pnl: float, pair: str, direction: str, cycles: list[dict], le
     img = _canvas(W, H)
 
     # hero art: right 55% of the top 520px, dissolving left and down into the field
-    a = art("profit-hero.jpg" if pos else "loss-hero.jpg", (int(W * 0.55) * S, 520 * S))
+    a = art("profit-hero.png" if pos else "loss-hero.png", (int(W * 0.55) * S, 520 * S))
     if a:
         hero = Image.new("RGBA", (W * S, 520 * S), rgba(BG, 1))
         hero.paste(a, (W * S - a.width, 0))
         fade_left(hero, 0.40, 0.62)
         fade_bottom(hero, 0.55)
         img.alpha_composite(hero)
+        # DESIGN-SPEC B3: the sum and pair line sit top-right, over the hero (the gold cup).
+        # Lay a dark scrim there — strongest at the top-right corner, fading left past x≈0.45W
+        # and down past y≈460 — so the numbers keep L* ≤ 6 beneath them whatever the render.
+        sw, sh = W * S, 460 * S
+        hramp = Image.new("L", (sw, 1))
+        for x in range(sw):
+            hramp.putpixel((x, 0), int(255 * max(0.0, (x / sw - 0.45) / 0.55)))
+        vramp = Image.new("L", (1, sh))
+        for y in range(sh):
+            vramp.putpixel((0, y), int(255 * (1 - y / sh)))
+        alpha = ImageChops.multiply(hramp.resize((sw, sh)), vramp.resize((sw, sh))).point(
+            lambda v: int(v * 235 / 255))
+        scrim = Image.new("RGBA", (sw, sh), rgba(BG, 1))
+        scrim.putalpha(alpha)
+        img.alpha_composite(scrim, (0, 0))
 
     logo(img)
     chip = mode_label.upper()
@@ -276,11 +314,16 @@ def profit_card(*, pnl: float, pair: str, direction: str, cycles: list[dict], le
     text(img, (W - M - cw / 2, 63), chip, mono(13, 700), rgb(SUB), track=0.16, anchor="mm")
 
     text(img, (M, 300), "РЕЗУЛЬТАТ СЕССИИ", mono(22, 700), rgb(LABEL), track=0.24)
-    gradient_text(img, (M - 4, 470), "PROFIT" if pos else "LOSS", onest(182, 800), "#ffffff",
+    title = "PROFIT" if pos else "LOSS"
+    gradient_text(img, (M - 4, 470), title, onest(182, 800), "#ffffff",
                   "#e8fbf1" if pos else "#ffe3e5", glow_color=None)
     amt = _money(pnl)
-    glow(img, lambda m: text(m, (W - M, 380), amt, mono(84, 800), 255, anchor="rs"), val, 20, 0.35)
-    text(img, (W - M, 380), amt, mono(84, 800), rgb(val), anchor="rs")
+    # Keep the right-aligned sum from colliding with the PROFIT/LOSS wordmark on wide (5-figure+)
+    # values: shrink it until it clears the headline's right edge with a small gutter.
+    title_right = (M - 4) + tw(title, onest(182, 800)) / S
+    amt_font = _fit_mono(amt, max_px=(W - M) - (title_right + 28), hi=84, lo=46, weight=800)
+    glow(img, lambda m: text(m, (W - M, 380), amt, amt_font, 255, anchor="rs"), val, 20, 0.35)
+    text(img, (W - M, 380), amt, amt_font, rgb(val), anchor="rs")
     arrow = "▲ LONG" if direction == "buy" else "▼ SHORT"
     text(img, (W - M, 424), f"{pair} · {arrow}", mono(22, 600), rgb("#b4bdba"), track=0.16, anchor="rs")
 
@@ -347,11 +390,11 @@ def profit_card(*, pnl: float, pair: str, direction: str, cycles: list[dict], le
     ImageDraw.Draw(img).line(pts, fill=rgb(line_col), width=4 * S, joint="curve")
     d = ImageDraw.Draw(img)
     for i, (x, y) in enumerate(pts):
-        col = {"start": "#648ef4", "plus": "#78f0a9", "minus": "#eb4e5f"}[kinds[i]]
+        col = {"start": "#99a9ca", "plus": "#78f0a9", "minus": "#eb4e5f"}[kinds[i]]
         r = 7 * S
         d.ellipse([x - r, y - r, x + r, y + r], fill=rgb(col), outline=rgb(BG), width=3 * S)
     lx = px0 + 28
-    for lab, col in (("старт цикла", "#648ef4"), ("плюс", "#78f0a9"), ("минус", "#eb4e5f")):
+    for lab, col in (("старт цикла", "#99a9ca"), ("плюс", "#78f0a9"), ("минус", "#eb4e5f")):
         d.ellipse([lx * S, (py1 - 34) * S, (lx + 8) * S, (py1 - 26) * S], fill=rgb(col))
         text(img, (lx + 16, py1 - 25), lab, mono(14, 500), rgb(MUTED))
         lx += 16 + tw(lab, mono(14, 500)) / S + 28

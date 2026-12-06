@@ -11,15 +11,22 @@ from dataclasses import dataclass
 
 import config
 
-# Icon name -> regular emoji. Premium ids for the same names come from config.PREMIUM_EMOJI.
+# Icon name -> fallback glyph, shown only when no Telegram Premium custom emoji is configured for
+# that name (config.PREMIUM_EMOJI). The fallbacks are a single restrained instrument-panel set
+# (BRAND.md §7): functional indicators, not decorations — no joystick/video-game/busts/hourglass.
+# Every message-text icon and every button icon resolves through one of these names, so configuring
+# a custom-emoji pack lights the whole bot up at once (see docs: PREMIUM_EMOJI env).
 ICONS = {
-    "rocket": "🚀", "home": "🏠", "card": "💳", "user": "👤", "faq": "❓", "wallet": "💼",
-    "coin": config.UNIT_EMOJI, "trophy": "🏆", "wheel": "🎰", "gift": "🎁", "friends": "🤝",
-    "back": "◀️", "stop": "⛔", "next": "⏭", "chart": "📊", "history": "🧾", "settings": "⚙️",
-    "refresh": "🔄", "withdraw": "💸", "bank": "🏦", "key": "🔑", "share": "📣", "copy": "📋",
-    "lock": "🔒", "check": "✅", "clock": "⏳", "lang": "🌐", "star": "⭐", "target": "🎯",
-    "fire": "🔥", "diamond": "💎", "demo": "🎮", "live": "💰", "platform": "📱", "bell": "🔔",
+    "rocket": "🚀", "home": "🏠", "card": "💳", "user": "👤", "faq": "❓", "wallet": "👛",
+    "coin": config.UNIT_EMOJI, "trophy": "🏆", "wheel": "🎡", "gift": "🎁", "friends": "👥",
+    "back": "←", "stop": "⛔", "next": "→", "chart": "📊", "history": "🧾", "settings": "⚙️",
+    "refresh": "↻", "withdraw": "↑", "bank": "🏦", "key": "🔑", "share": "↗", "copy": "⧉",
+    "lock": "🔒", "check": "✓", "clock": "⏱", "lang": "🌐", "star": "⭐", "target": "◎",
+    "fire": "🔥", "diamond": "💎", "demo": "🧪", "live": "●", "platform": "📱", "bell": "🔔",
     "compass": "🧭", "shield": "🛡", "party": "🎉", "warn": "⚠️", "brain": "🧠",
+    # account card and other message-body structure (routed through pe(), premium-ready)
+    "account": "◼", "id": "🆔", "balance": "💰", "stats": "📈", "strategy": "◎", "exp": "⏱",
+    "mode": "●", "signal": "◆", "support": "✉", "feed": "⦿",
 }
 
 

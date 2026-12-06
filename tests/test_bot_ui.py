@@ -46,7 +46,7 @@ def test_pe_falls_back_to_regular_emoji():
 def test_pe_premium_keeps_fallback_inside(premium):
     assert ui.pe("rocket") == '<tg-emoji emoji-id="111">🚀</tg-emoji>'
     assert_tg_html(ui.pe("rocket"))
-    assert ui.pe("wallet") == "💼"  # not configured -> regular
+    assert ui.pe("wallet") == "👛"  # not configured -> regular fallback glyph
 
 
 def test_bar():
@@ -142,3 +142,34 @@ def test_funnel_texts_are_valid_html_with_premium(step, premium):
                      api_age_s=0, real_balance=50.0, idle_s=0, running=False)
     text, _ = bf.render(step, user, f)
     assert_tg_html(text)
+
+
+def test_static_bot_texts_are_valid_telegram_html():
+    """Every static screen text must be well-formed Telegram HTML (allowed tags, all closed),
+    or the screen renders broken. Guards the welcome and FAQ the same way the funnel is guarded."""
+    from bot import handlers as h
+    assert_tg_html(h.WELCOME)
+    for q, a in h.FAQ:
+        assert_tg_html(q)
+        assert_tg_html(a)
+
+
+async def test_dynamic_screen_texts_are_valid_telegram_html(database):
+    """Render the main dynamic bot screens for a real user and assert each is well-formed
+    Telegram HTML — a malformed tag in one of these would break that screen silently."""
+    from bot import funnel as bf
+    from bot import handlers
+    from services import funnel as sf
+    from database import db
+    user, _ = await db.create_user(90100, "neo", "Нео")
+    assert_tg_html(await handlers.account_text(user))
+    assert_tg_html(await handlers.levels_text(user))
+    menu_text, _ = await handlers.main_menu_view(user)
+    assert_tg_html(menu_text)
+    f = sf.Facts(age_s=0, demo_sessions=0, real_sessions=0, demo_progress=2, has_real_api=False,
+                 api_age_s=0, real_balance=250.0, idle_s=0, running=False)
+    for step in ("start_demo", "start_demo_24h", "next_level", "go_real", "demo_complete",
+                 "deposit_step", "first_real_trade"):
+        txt, _ = bf.render(step, user, f)
+        assert_tg_html(txt)
+    assert_tg_html(bf.first_deposit_text(500.0)[0])

@@ -1,0 +1,146 @@
+{
+  "ru": {"texts": {
+    "1": "{check}Не забудь подписаться на наш телеграм-канал — {url}\n\nКаждому подписчику мы дарим +{bonus} {mint} минтов и VIP-саппорт от меня лично 😉👇",
+    "2": "Не забудь, что в моём телеграм-канале ты получишь не только полезные скиллы по трейдингу {smirk}\n\nТакже я часто раздаю бонусы и подарки — таким и должно быть идеальное комьюнити, что скажешь? 😌👇"},
+    "buttons": {"channel": "Подписаться на канал"}},
+  "uk": {"texts": {
+    "1": "{check}Не забудь підписатися на наш телеграм-канал — {url}\n\nКожному підписнику ми даруємо +{bonus} {mint} мінтів і VIP-підтримку від мене особисто 😉👇",
+    "2": "Не забудь, що в моєму телеграм-каналі ти отримаєш не лише корисні скіли з трейдингу {smirk}\n\nТакож я часто роздаю бонуси й подарунки — такою і має бути ідеальна ком'юніті, що скажеш? 😌👇"},
+    "buttons": {"channel": "Підписатися на канал"}},
+  "en": {"texts": {
+    "1": "{check}Don't forget to subscribe to our Telegram channel — {url}\n\nEvery subscriber gets +{bonus} {mint} Mints and VIP support from me personally 😉👇",
+    "2": "Don't forget: in my Telegram channel you'll get more than just useful trading skills {smirk}\n\nI also often give out bonuses and gifts — that's what the perfect community should be like, right? 😌👇"},
+    "buttons": {"channel": "Join the channel"}},
+  "en-NG": {"texts": {
+    "1": "{check}Don't forget to subscribe to our Telegram channel — {url}\n\nEvery subscriber gets +{bonus} {mint} Mints and VIP support from me personally 😉👇",
+    "2": "Don't forget: in my Telegram channel you'll get more than just useful trading skills {smirk}\n\nI also often give out bonuses and gifts — that's what the perfect community should be like, right? 😌👇"},
+    "buttons": {"channel": "Join the channel"}},
+  "es": {"texts": {
+    "1": "{check}No olvides suscribirte a nuestro canal de Telegram — {url}\n\nA cada suscriptor le regalamos +{bonus} {mint} Mints y soporte VIP de mi parte personalmente 😉👇",
+    "2": "No olvides que en mi canal de Telegram no solo obtendrás habilidades útiles de trading {smirk}\n\nTambién reparto bonos y regalos a menudo — así debe ser la comunidad ideal, ¿qué dices? 😌👇"},
+    "buttons": {"channel": "Suscribirse al canal"}},
+  "pt": {"texts": {
+    "1": "{check}Não esqueça de se inscrever no nosso canal do Telegram — {url}\n\nCada inscrito ganha +{bonus} {mint} Mints de presente e suporte VIP comigo pessoalmente 😉👇",
+    "2": "Não esqueça: no meu canal do Telegram você vai ter muito mais do que habilidades úteis de trading {smirk}\n\nTambém distribuo bônus e presentes com frequência — é assim que deve ser a comunidade ideal, o que acha? 😌👇"},
+    "buttons": {"channel": "Inscrever-se no canal"}},
+  "fr": {"texts": {
+    "1": "{check}N'oublie pas de t'abonner à notre chaîne Telegram — {url}\n\nChaque abonné reçoit +{bonus} {mint} Mints offerts et un support VIP de ma part, personnellement 😉👇",
+    "2": "N'oublie pas : sur ma chaîne Telegram, tu trouveras bien plus que des compétences utiles en trading {smirk}\n\nJe distribue aussi souvent des bonus et des cadeaux — c'est ça, la communauté idéale, t'en dis quoi ? 😌👇"},
+    "buttons": {"channel": "S'abonner à la chaîne"}},
+  "de": {"texts": {
+    "1": "{check}Vergiss nicht, unseren Telegram-Kanal zu abonnieren — {url}\n\nJeder Abonnent bekommt +{bonus} {mint} Mints geschenkt und VIP-Support von mir persönlich 😉👇",
+    "2": "Vergiss nicht: In meinem Telegram-Kanal bekommst du mehr als nur nützliche Trading-Skills {smirk}\n\nIch verteile auch oft Boni und Geschenke — so sollte eine ideale Community sein, was meinst du? 😌👇"},
+    "buttons": {"channel": "Kanal abonnieren"}},
+  "it": {"texts": {
+    "1": "{check}Non dimenticare di iscriverti al nostro canale Telegram — {url}\n\nA ogni iscritto regaliamo +{bonus} {mint} Mint e supporto VIP da parte mia, personalmente 😉👇",
+    "2": "Non dimenticare: nel mio canale Telegram troverai molto più di semplici competenze utili di trading {smirk}\n\nDistribuisco spesso anche bonus e regali — ecco come dovrebbe essere la community ideale, che ne dici? 😌👇"},
+    "buttons": {"channel": "Iscriviti al canale"}},
+  "nl": {"texts": {
+    "1": "{check}Vergeet je niet te abonneren op ons Telegram-kanaal — {url}\n\nElke abonnee krijgt +{bonus} {mint} Mints cadeau en VIP-support van mij persoonlijk 😉👇",
+    "2": "Vergeet niet: in mijn Telegram-kanaal krijg je meer dan alleen nuttige tradingskills {smirk}\n\nIk deel ook vaak bonussen en cadeaus uit — zo hoort een ideale community te zijn, toch? 😌👇"},
+    "buttons": {"channel": "Abonneren op kanaal"}},
+  "pl": {"texts": {
+    "1": "{check}Nie zapomnij zasubskrybować naszego kanału na Telegramie — {url}\n\nKażdy subskrybent dostaje od nas +{bonus} {mint} Mintów i wsparcie VIP ode mnie osobiście 😉👇",
+    "2": "Nie zapomnij, że na moim kanale na Telegramie dostaniesz nie tylko przydatne umiejętności tradingowe {smirk}\n\nCzęsto rozdaję też bonusy i prezenty — tak powinna wyglądać idealna społeczność, co ty na to? 😌👇"},
+    "buttons": {"channel": "Subskrybuj kanał"}},
+  "cs": {"texts": {
+    "1": "{check}Nezapomeň se přihlásit k odběru našeho Telegram kanálu — {url}\n\nKaždý odběratel od nás dostane +{bonus} {mint} Mintů a VIP podporu ode mě osobně 😉👇",
+    "2": "Nezapomeň, že v mém Telegram kanálu získáš víc než jen užitečné tradingové dovednosti {smirk}\n\nČasto taky rozdávám bonusy a dárky — přesně taková má být ideální komunita, co říkáš? 😌👇"},
+    "buttons": {"channel": "Odebírat kanál"}},
+  "ro": {"texts": {
+    "1": "{check}Nu uita să te abonezi la canalul nostru de Telegram — {url}\n\nFiecare abonat primește cadou +{bonus} {mint} Minți și suport VIP de la mine personal 😉👇",
+    "2": "Nu uita: pe canalul meu de Telegram primești mult mai mult decât abilități utile de trading {smirk}\n\nDe asemenea, ofer des bonusuri și cadouri — așa trebuie să arate comunitatea ideală, ce zici? 😌👇"},
+    "buttons": {"channel": "Abonează-te la canal"}},
+  "hu": {"texts": {
+    "1": "{check}Ne felejts el feliratkozni a Telegram-csatornánkra — {url}\n\nMinden feliratkozó +{bonus} {mint} Mint ajándékot és tőlem személyesen VIP-támogatást kap 😉👇",
+    "2": "Ne felejtsd el: a Telegram-csatornámon nemcsak hasznos tradingtudást kapsz {smirk}\n\nGyakran osztok bónuszokat és ajándékokat is — ilyennek kell lennie az ideális közösségnek, nem gondolod? 😌👇"},
+    "buttons": {"channel": "Feliratkozás a csatornára"}},
+  "el": {"texts": {
+    "1": "{check}Μην ξεχάσεις να εγγραφείς στο κανάλι μας στο Telegram — {url}\n\nΚάθε συνδρομητής παίρνει δώρο +{bonus} {mint} Mints και VIP υποστήριξη από εμένα προσωπικά 😉👇",
+    "2": "Μην ξεχνάς: στο κανάλι μου στο Telegram θα βρεις πολλά περισσότερα από χρήσιμες δεξιότητες trading {smirk}\n\nΕπίσης μοιράζω συχνά μπόνους και δώρα — έτσι πρέπει να είναι η ιδανική κοινότητα, τι λες; 😌👇"},
+    "buttons": {"channel": "Εγγραφή στο κανάλι"}},
+  "da": {"texts": {
+    "1": "{check}Glem ikke at abonnere på vores Telegram-kanal — {url}\n\nHver abonnent får +{bonus} {mint} Mints i gave og VIP-support fra mig personligt 😉👇",
+    "2": "Glem ikke: på min Telegram-kanal får du mere end bare brugbare tradingskills {smirk}\n\nJeg deler også ofte bonusser og gaver ud — sådan skal det ideelle community være, ikke? 😌👇"},
+    "buttons": {"channel": "Abonnér på kanalen"}},
+  "sv": {"texts": {
+    "1": "{check}Glöm inte att prenumerera på vår Telegram-kanal — {url}\n\nVarje prenumerant får +{bonus} {mint} Mints i present och VIP-support från mig personligen 😉👇",
+    "2": "Glöm inte: i min Telegram-kanal får du mer än bara användbara tradingkunskaper {smirk}\n\nJag delar också ofta ut bonusar och presenter — så ska den perfekta communityn vara, eller hur? 😌👇"},
+    "buttons": {"channel": "Prenumerera på kanalen"}},
+  "fi": {"texts": {
+    "1": "{check}Muista tilata Telegram-kanavamme — {url}\n\nJokainen tilaaja saa lahjaksi +{bonus} {mint} Minttiä ja VIP-tukea minulta henkilökohtaisesti 😉👇",
+    "2": "Muista: Telegram-kanavallani saat paljon muutakin kuin hyödyllisiä tradingtaitoja {smirk}\n\nJaan myös usein bonuksia ja lahjoja — juuri tällainen on täydellinen yhteisö, eikö? 😌👇"},
+    "buttons": {"channel": "Tilaa kanava"}},
+  "tr": {"texts": {
+    "1": "{check}Telegram kanalımıza abone olmayı unutma — {url}\n\nHer aboneye +{bonus} {mint} Mint hediye ediyoruz, üstelik benden kişisel VIP destek 😉👇",
+    "2": "Unutma, Telegram kanalımda sadece faydalı trading becerileri kazanmayacaksın {smirk}\n\nAyrıca sık sık bonus ve hediyeler dağıtıyorum — ideal bir topluluk böyle olmalı, ne dersin? 😌👇"},
+    "buttons": {"channel": "Kanala abone ol"}},
+  "ar": {"texts": {
+    "1": "{check}لا تنسَ الاشتراك في قناتنا على تيليجرام — {url}\n\nكل مشترك يحصل على +{bonus} {mint} Mints هدية ودعم VIP مني شخصيًا 😉👇",
+    "2": "لا تنسَ أنك في قناتي على تيليجرام ستحصل على أكثر من مجرد مهارات تداول مفيدة {smirk}\n\nكما أنني أوزّع المكافآت والهدايا كثيرًا — هكذا يجب أن يكون المجتمع المثالي، ما رأيك؟ 😌👇"},
+    "buttons": {"channel": "اشترك في القناة"}},
+  "fa": {"texts": {
+    "1": "{check}فراموش نکن در کانال تلگرام ما عضو شوی — {url}\n\nبه هر عضو +{bonus} {mint} Mint هدیه می‌دهیم و پشتیبانی VIP شخصاً از طرف من 😉👇",
+    "2": "فراموش نکن که در کانال تلگرام من فقط مهارت‌های مفید ترید یاد نمی‌گیری {smirk}\n\nهمچنین اغلب بونوس و هدیه پخش می‌کنم — جامعه‌ی ایده‌آل باید همین‌طور باشد، نظرت چیه؟ 😌👇"},
+    "buttons": {"channel": "عضویت در کانال"}},
+  "he": {"texts": {
+    "1": "{check}אל תשכח להירשם לערוץ הטלגרם שלנו — {url}\n\nכל מנוי מקבל במתנה +{bonus} {mint} Mints ותמיכת VIP ממני אישית 😉👇",
+    "2": "אל תשכח: בערוץ הטלגרם שלי תקבל הרבה יותר מסתם כישורי מסחר שימושיים {smirk}\n\nאני גם מחלק לעיתים קרובות בונוסים ומתנות — ככה צריכה להיראות קהילה אידיאלית, מה תגיד? 😌👇"},
+    "buttons": {"channel": "הצטרף לערוץ"}},
+  "ur": {"texts": {
+    "1": "{check}ہمارے ٹیلیگرام چینل کو سبسکرائب کرنا مت بھولنا — {url}\n\nہر سبسکرائبر کو +{bonus} {mint} Mints تحفہ اور میری طرف سے ذاتی VIP سپورٹ ملتی ہے 😉👇",
+    "2": "مت بھولنا کہ میرے ٹیلیگرام چینل میں تمہیں صرف ٹریڈنگ کی مفید مہارتیں ہی نہیں ملیں گی {smirk}\n\nمیں اکثر بونس اور تحفے بھی بانٹتا ہوں — ایک مثالی کمیونٹی ایسی ہی ہونی چاہیے، کیا کہتے ہو؟ 😌👇"},
+    "buttons": {"channel": "چینل جوائن کرو"}},
+  "hi": {"texts": {
+    "1": "{check}हमारे टेलीग्राम चैनल को सब्सक्राइब करना मत भूलना — {url}\n\nहर सब्सक्राइबर को +{bonus} {mint} Mints गिफ्ट और मेरी तरफ़ से पर्सनल VIP सपोर्ट मिलता है 😉👇",
+    "2": "मत भूलना, मेरे टेलीग्राम चैनल में तुम्हें सिर्फ़ ट्रेडिंग की काम की स्किल्स ही नहीं मिलेंगी {smirk}\n\nमैं अक्सर बोनस और गिफ्ट्स भी बाँटता हूँ — एक आइडियल कम्युनिटी ऐसी ही होनी चाहिए, क्या कहते हो? 😌👇"},
+    "buttons": {"channel": "चैनल जॉइन करो"}},
+  "bn": {"texts": {
+    "1": "{check}আমাদের টেলিগ্রাম চ্যানেলে সাবস্ক্রাইব করতে ভুলো না — {url}\n\nপ্রত্যেক সাবস্ক্রাইবার পায় +{bonus} {mint} Mints উপহার আর আমার কাছ থেকে ব্যক্তিগত VIP সাপোর্ট 😉👇",
+    "2": "ভুলো না, আমার টেলিগ্রাম চ্যানেলে তুমি শুধু ট্রেডিংয়ের কাজের স্কিলই পাবে না {smirk}\n\nআমি প্রায়ই বোনাস আর উপহারও দিই — আদর্শ কমিউনিটি এমনই হওয়া উচিত, কী বলো? 😌👇"},
+    "buttons": {"channel": "চ্যানেলে যোগ দাও"}},
+  "id": {"texts": {
+    "1": "{check}Jangan lupa subscribe channel Telegram kami — {url}\n\nSetiap subscriber dapat hadiah +{bonus} {mint} Mint dan dukungan VIP langsung dari saya 😉👇",
+    "2": "Jangan lupa, di channel Telegram saya kamu dapat lebih dari sekadar skill trading yang berguna {smirk}\n\nSaya juga sering bagi-bagi bonus dan hadiah — komunitas ideal memang harus begini, gimana menurutmu? 😌👇"},
+    "buttons": {"channel": "Gabung ke channel"}},
+  "ms": {"texts": {
+    "1": "{check}Jangan lupa langgan saluran Telegram kami — {url}\n\nSetiap pelanggan dapat hadiah +{bonus} {mint} Mint dan sokongan VIP daripada saya sendiri 😉👇",
+    "2": "Jangan lupa, dalam saluran Telegram saya anda dapat lebih daripada sekadar kemahiran trading yang berguna {smirk}\n\nSaya juga selalu beri bonus dan hadiah — komuniti ideal memang patut begini, apa pendapat anda? 😌👇"},
+    "buttons": {"channel": "Langgan saluran"}},
+  "ph": {"texts": {
+    "1": "{check}Huwag kalimutang mag-subscribe sa aming Telegram channel — {url}\n\nBawat subscriber ay may +{bonus} {mint} Mints na regalo at VIP support mula mismo sa akin 😉👇",
+    "2": "Huwag kalimutan: sa Telegram channel ko, hindi lang kapaki-pakinabang na trading skills ang makukuha mo {smirk}\n\nMadalas din akong mamigay ng bonus at regalo — ganito dapat ang perpektong community, ano sa tingin mo? 😌👇"},
+    "buttons": {"channel": "Mag-subscribe sa channel"}},
+  "vi": {"texts": {
+    "1": "{check}Đừng quên đăng ký kênh Telegram của chúng tôi — {url}\n\nMỗi người đăng ký được tặng +{bonus} {mint} Mint và hỗ trợ VIP từ chính tôi 😉👇",
+    "2": "Đừng quên: ở kênh Telegram của tôi, bạn không chỉ nhận được kỹ năng trading hữu ích {smirk}\n\nTôi còn thường xuyên tặng bonus và quà — cộng đồng lý tưởng phải như vậy, bạn thấy sao? 😌👇"},
+    "buttons": {"channel": "Đăng ký kênh"}},
+  "th": {"texts": {
+    "1": "{check}อย่าลืมกดติดตามช่อง Telegram ของเรา — {url}\n\nผู้ติดตามทุกคนรับฟรี +{bonus} {mint} Mint และซัพพอร์ต VIP จากผมโดยตรง 😉👇",
+    "2": "อย่าลืมนะ ในช่อง Telegram ของผม คุณจะได้มากกว่าแค่สกิลเทรดที่มีประโยชน์ {smirk}\n\nผมยังแจกโบนัสและของขวัญบ่อย ๆ ด้วย — คอมมูนิตี้ที่ดีที่สุดต้องเป็นแบบนี้ ว่าไหม? 😌👇"},
+    "buttons": {"channel": "ติดตามช่อง"}},
+  "ja": {"texts": {
+    "1": "{check}私たちのTelegramチャンネルの登録をお忘れなく — {url}\n\n登録者全員に +{bonus} {mint} Mint をプレゼント、さらに私から直接VIPサポートも 😉👇",
+    "2": "私のTelegramチャンネルでは、役立つトレードスキルだけじゃないものが手に入ります {smirk}\n\nボーナスやプレゼントもよく配っています — 理想のコミュニティってこうあるべきですよね？ 😌👇"},
+    "buttons": {"channel": "チャンネルに登録"}},
+  "ko": {"texts": {
+    "1": "{check}저희 텔레그램 채널 구독 잊지 마세요 — {url}\n\n모든 구독자에게 +{bonus} {mint} Mint 선물과 제가 직접 드리는 VIP 서포트를 드려요 😉👇",
+    "2": "잊지 마세요, 제 텔레그램 채널에서는 유용한 트레이딩 스킬만 얻는 게 아니에요 {smirk}\n\n보너스와 선물도 자주 나눠드려요 — 이상적인 커뮤니티라면 이래야죠, 어때요? 😌👇"},
+    "buttons": {"channel": "채널 구독하기"}},
+  "sr": {"texts": {
+    "1": "{check}Не заборави да се претплатиш на наш Телеграм канал — {url}\n\nСваки претплатник добија на поклон +{bonus} {mint} Mintova и VIP подршку лично од мене 😉👇",
+    "2": "Не заборави да у мом Телеграм каналу добијаш много више од корисних трејдинг вештина {smirk}\n\nТакође често делим бонусе и поклоне — таква треба да буде идеална заједница, шта кажеш? 😌👇"},
+    "buttons": {"channel": "Претплати се на канал"}},
+  "mk": {"texts": {
+    "1": "{check}Не заборавај да се претплатиш на нашиот Телеграм канал — {url}\n\nСекој претплатник добива на подарок +{bonus} {mint} Минтови и VIP поддршка лично од мене 😉👇",
+    "2": "Не заборавај дека во мојот Телеграм канал добиваш многу повеќе од корисни трејдинг вештини {smirk}\n\nИсто така често делам бонуси и подароци — таква треба да биде идеалната заедница, што велиш? 😌👇"},
+    "buttons": {"channel": "Претплати се на каналот"}},
+  "sw": {"texts": {
+    "1": "{check}Usisahau kujiunga na chaneli yetu ya Telegram — {url}\n\nKila mfuatiliaji anapata zawadi ya +{bonus} {mint} Mints na usaidizi wa VIP kutoka kwangu binafsi 😉👇",
+    "2": "Usisahau: kwenye chaneli yangu ya Telegram utapata zaidi ya ujuzi muhimu wa trading tu {smirk}\n\nPia mara nyingi mimi hutoa bonasi na zawadi — hivi ndivyo jumuiya bora inavyopaswa kuwa, unasemaje? 😌👇"},
+    "buttons": {"channel": "Jiunge na chaneli"}},
+  "am": {"texts": {
+    "1": "{check}የቴሌግራም ቻናላችንን መቀላቀል አትርሳ — {url}\n\nለእያንዳንዱ ተከታይ +{bonus} {mint} Mints በስጦታ እና ከእኔ በግል የVIP ድጋፍ እንሰጣለን 😉👇",
+    "2": "አትርሳ፣ በቴሌግራም ቻናሌ ውስጥ ጠቃሚ የትሬዲንግ ክህሎቶችን ብቻ አይደለም የምታገኘው {smirk}\n\nብዙ ጊዜ ቦነሶችንና ስጦታዎችንም እሰጣለሁ — ተስማሚ ማህበረሰብ እንዲህ መሆን አለበት፣ ምን ትላለህ? 😌👇"},
+    "buttons": {"channel": "ቻናሉን ተቀላቀል"}}
+}

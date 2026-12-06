@@ -58,9 +58,9 @@ execution process · P2-4 frontend weight · P2-5 external uptime · P2-6 struct
 
 ## Engineering system (this PR's follow-ups)
 
-- [ ] Balance ledger table: demo refills/resets and the `MAX(0, ...)` clamp in `adjust_demo_balance` change balances
-      without a record, so balance conservation cannot be audited (`tools/ledger_audit.py` reports this).
-- [ ] Whitelist columns in `database.db.create_trade` (f-string SQL marked `guard: allow`).
+- [x] Balance ledger table: `demo_ledger` journals every DEMO change; `update_user(demo_balance=)` is routed
+      through it; `tools/ledger_audit.py` checks chain continuity and journal == balance.
+- [x] Whitelist columns in `database.db.create_trade` (validated against the live `trades` schema).
 - [ ] Replace `webapp -> bot` lazy imports with a notifier interface (ADR-002), then drop the exception.
 - [ ] Migrate one financial module to `Decimal` and lower `tools/money_float_baseline.json`.
 - [ ] Add `mypy --strict` for `features/risk_of_ruin` and `services/autotrader.py` sizing functions.

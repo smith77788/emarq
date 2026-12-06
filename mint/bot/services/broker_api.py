@@ -1,0 +1,244 @@
+"""Binodex Broker API client (async) — OAuth + trading.
+
+Base: https://api.binodex.app/v1
+Auth: per-user Bearer access_token obtained via OAuth authorization_code.
+
+Authorize URL (lead is sent here to approve):
+  https://binodex.app/oauth/authorize?client_id=..&redirect_uri=..&state=..
+"""
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from typing import Any
+from urllib.parse import urlencode
+
+import httpx
+
+from bot.config import settings
+
+logger = logging.getLogger(__name__)
+
+_TIMEOUT_S = 20.0
+
+_INTERVAL_SECONDS = {
+    "250ms": 1, "1s": 1, "5s": 5, "15s": 15, "30s": 30, "1m": 60, "5m": 300,
+    "15m": 900, "30m": 1800, "1h": 3600, "4h": 14400, "1d": 86400,
+    "1w": 604800, "1M": 2592000,
+}
+
+
+class BrokerError(RuntimeError):
+    """Raised on a Broker API failure.
+
+    Carries the HTTP ``status`` and the API ``field`` marker (e.g. ``rate_limit``,
+    ``trading``) so callers can branch on the exact failure (wrong code vs rate
+    limit vs mail delivery) instead of parsing message text.
+    """
+
+    def __init__(self, message: str, *, status: int | None = None, field: str | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+        self.field = field
+
+
+@dataclass(slots=True)
+class TokenBundle:
+    access_token: str
+    refresh_token: str
+    user: dict[str, Any]
+    expires_in: int = 0
+
+
+def build_authorize_url(state: str) -> str:
+    """URL the lead opens to approve the bot on their Binodex account."""
+    params = {
+        "client_id": settings.broker_client_id,
+        "redirect_uri": settings.oauth_redirect_uri,
+        "state": state,
+    }
+    return f"{settings.broker_platform_url.rstrip('/')}/oauth/authorize?{urlencode(params)}"
+
+
+class BrokerApi:
+    def __init__(self) -> None:
+        self._base = settings.broker_api_url.rstrip("/")
+        self._client: httpx.AsyncClient | None = None
+
+    async def __aenter__(self) -> "BrokerApi":
+        self._client = httpx.AsyncClient(timeout=_TIMEOUT_S, headers={"Accept": "application/json"})
+        return self
+
+    async def __aexit__(self, *_exc: object) -> None:
+        if self._client is not None:
+            await self._client.aclose()
+            self._client = None
+
+    async def _request(
+        self, method: str, path: str, *, token: str | None = None, **kwargs: Any
+    ) -> dict[str, Any]:
+        if self._client is None:
+            raise BrokerError("BrokerApi used outside async context")
+        headers = {"Authorization": f"Bearer {token}"} if token else None
+        try:
+            resp = await self._client.request(method, f"{self._base}{path}", headers=headers, **kwargs)
+        except (httpx.TimeoutException, httpx.TransportError) as exc:
+            raise BrokerError(f"{path}: network error ({exc})") from exc
+        try:
+            data = resp.json()
+        except ValueError:
+            data = {"raw": resp.text}
+        if not resp.is_success:
+            field = data.get("field") if isinstance(data, dict) else None
+            err = data.get("error") if isinstance(data, dict) else None
+            if isinstance(err, dict):
+                err = err.get("message")
+            msg = err or (data.get("message") if isinstance(data, dict) else None) or field or f"HTTP {resp.status_code}"
+            raise BrokerError(f"{path}: {msg}", status=resp.status_code, field=field)
+        return data
+
+    # --- OAuth ---
+    async def exchange_code(self, code: str) -> TokenBundle:
+        data = await self._request(
+            "POST",
+            "/broker/oauth/token",
+            json={
+                "grant_type": "authorization_code",
+                "code": code,
+                "client_id": settings.broker_client_id,
+                "client_secret": settings.broker_client_secret,
+                "redirect_uri": settings.oauth_redirect_uri,
+            },
+        )
+        return TokenBundle(
+            data["access_token"], data.get("refresh_token", ""),
+            data.get("user", {}), int(data.get("expires_in") or 0),
+        )
+
+    # --- Email OTP (headless in-bot registration) ---
+    async def send_email_code(self, email: str, ip: str | None = None) -> None:
+        """Ask Binodex to email a 6-digit code to ``email``.
+
+        Raises BrokerError with ``field='rate_limit'`` (429) when too many codes
+        were requested for this mailbox/our IP within the hour, or status 502 when
+        upstream mail delivery failed. Repeated sends within 30s re-deliver the
+        same still-valid code.
+        """
+        payload: dict[str, Any] = {
+            "client_id": settings.broker_client_id,
+            "client_secret": settings.broker_client_secret,
+            "email": email,
+        }
+        if ip:
+            payload["ip"] = ip
+        await self._request("POST", "/broker/user-auth/email/send-code", json=payload)
+
+    async def email_login(
+        self, email: str, code: str, *, partner_code: str | None = None, ip: str | None = None
+    ) -> TokenBundle:
+        """Verify the code → sign in, registering the user (attributed to us) if new.
+
+        Raises BrokerError status 400 for an invalid/expired code and 403 when the
+        account exists but is blocked.
+        """
+        payload: dict[str, Any] = {
+            "client_id": settings.broker_client_id,
+            "client_secret": settings.broker_client_secret,
+            "email": email,
+            "code": code,
+        }
+        if partner_code:
+            payload["partner_code"] = partner_code
+        if ip:
+            payload["ip"] = ip
+        data = await self._request("POST", "/broker/user-auth/email/login", json=payload)
+        return TokenBundle(
+            data["access_token"], data.get("refresh_token", ""),
+            data.get("user", {}), int(data.get("expires_in") or 0),
+        )
+
+    async def refresh(self, refresh_token: str) -> TokenBundle:
+        """Rotate an email-OTP session: new access + new refresh, +7 days.
+
+        Endpoint verified live (2026-11-12): the Broker API refresh lives under
+        the user-auth family, NOT the OAuth authorization-code endpoint.
+        """
+        data = await self._request(
+            "POST",
+            "/broker/user-auth/refresh",
+            json={
+                "client_id": settings.broker_client_id,
+                "client_secret": settings.broker_client_secret,
+                "refresh_token": refresh_token,
+            },
+        )
+        return TokenBundle(
+            data["access_token"], data.get("refresh_token", refresh_token),
+            data.get("user", {}), int(data.get("expires_in") or 0),
+        )
+
+    # --- Read ---
+    async def user(self, token: str) -> dict[str, Any]:
+        return await self._request("GET", "/broker/user", token=token)
+
+    async def profile(self, token: str) -> dict[str, Any]:
+        return await self._request("GET", "/broker/user/profile", token=token)
+
+    async def pairs_binary(self) -> list[dict[str, Any]]:
+        data = await self._request("GET", "/broker/pairs/binary")
+        return data if isinstance(data, list) else data.get("pairs", data.get("data", []))
+
+    async def chart(
+        self, asset_id: int | str, interval: str = "1m", limit: int = 200,
+        start_time: int | None = None,
+    ) -> Any:
+        """Candle tuples [time, open, high, low, close] (last one is in-progress)."""
+        if start_time is None:
+            import time as _t
+            # API отдаёт `limit` свечей ВПЕРЁД от start_time → окно должно заканчиваться
+            # СЕЙЧАС. (Было limit+5 → последние 5 свечей обрезались: на 1m чтение рынка
+            # отставало на ~7 минут — бот торговал по старому тренду. Фикс 21.11.)
+            secs = _INTERVAL_SECONDS.get(interval, 60)
+            start_time = int((_t.time() - secs * (limit - 1)) * 1000)
+        return await self._request(
+            "GET",
+            f"/broker/chart?asset_id={asset_id}&interval={interval}&start_time={start_time}&limit={limit}",
+        )
+
+    async def trades(self, token: str, **params: Any) -> dict[str, Any]:
+        return await self._request("GET", "/broker/user/trades", token=token, params=params)
+
+    # --- Trade ---
+    async def open_trade(self, token: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return await self._request("POST", "/broker/user/trades", token=token, json=payload)
+
+    async def demo_balance(self, token: str) -> float:
+        """Live demo balance (available) from the account snapshot."""
+        data = await self.user(token)
+        demo = data.get("demo") or {}
+        return float(demo.get("available", 0) or 0)
+
+    async def balances(self, token: str) -> tuple[float, float]:
+        """Live (real_available, demo_available) from one account snapshot."""
+        data = await self.user(token)
+        real = data.get("real") or {}
+        demo = data.get("demo") or {}
+        return float(real.get("available", 0) or 0), float(demo.get("available", 0) or 0)
+
+    async def demo_topup(self, token: str) -> float:
+        """Refill demo to $10k (allowed only when demo total ≤ $10). Returns new available."""
+        data = await self._request("POST", "/broker/user/demo/topup", token=token)
+        demo = data.get("demo") or {}
+        return float(demo.get("available", 0) or 0)
+
+    async def widget_session(self, token: str, origin: str, mode: str = "deposit",
+                             user_ip: str | None = None) -> dict[str, Any]:
+        """Create a one-time deposit/withdraw widget session.
+
+        ``user_ip`` must be the END USER's browser IP (first X-Forwarded-For hop),
+        never the server's — Binodex uses it to pick the regional pay host.
+        """
+        payload: dict[str, Any] = {"origin": origin, "mode": mode}
+        if user_ip:
+            payload["user_ip"] = user_ip
+        return await self._request("POST", "/broker/widget-sessions", token=token, json=payload)

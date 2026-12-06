@@ -102,3 +102,19 @@ async def test_first_deposit_bonus_paid_once(database):
     tiers = config.LEVELS[0].tier_bonus + config.LEVELS[1].tier_bonus
     assert after - before == tiers + config.FIRST_DEPOSIT_BONUS
     assert calls == [(778, 50.0)]
+
+
+def test_every_funnel_step_renders_without_literal_placeholders():
+    """Regression: three steps once lost their f-string prefix, so users saw the raw
+    '{pe('wheel')}' / '{pe('card')}' text. Render every step and assert nothing leaks."""
+    from bot import funnel as bf
+    user = {"id": 1, "first_name": "Дана", "mints": 25, "demo_balance": 10850.0,
+            "real_balance": {}, "settings": {}}
+    steps = ["start_demo", "start_demo_24h", "next_level", "go_real", "demo_complete",
+             "deposit_step", "first_real_trade"]
+    for step in steps:
+        text, markup = bf.render(step, user, facts(demo_progress=2, real_balance=250.0))
+        assert "{pe(" not in text and "{config" not in text and "{U(" not in text, \
+            f"unrendered placeholder in funnel step {step!r}: {text!r}"
+    dep_text, _ = bf.first_deposit_text(500.0)
+    assert "{pe(" not in dep_text

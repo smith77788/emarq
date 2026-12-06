@@ -1177,6 +1177,19 @@ async def leagues_table(league: str, _user: dict = Depends(current_user)):
         conn.close()
 
 
+@app.post("/api/battles")
+async def battle_create(body: dict, _user: dict = Depends(current_user)):
+    # Валидация и расчёт победителя — в чистом слое #4 (service/battle), не в роуте.
+    from features.battle_leagues import service as leagues
+    conn = integration._feature_conn()
+    try:
+        return leagues.api_create_battle(conn, body)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    finally:
+        conn.close()
+
+
 @app.get("/api/battles/{battle_id}")
 async def battle_get(battle_id: int, _user: dict = Depends(current_user)):
     from features.battle_leagues import service as leagues
@@ -1188,6 +1201,96 @@ async def battle_get(battle_id: int, _user: dict = Depends(current_user)):
     if battle is None:
         raise HTTPException(404, "Battle не найден")
     return battle
+
+
+# --------------------------------------------------- #10 кошелёк доверия / копитрейд
+@app.get("/api/strategies/{strategy_id}/trust")
+async def strategy_trust(strategy_id: int, _user: dict = Depends(current_user)):
+    from features.trust_wallet import service as tw
+    conn = integration._feature_conn()
+    try:
+        return tw.api_trust(conn, strategy_id)
+    finally:
+        conn.close()
+
+
+@app.post("/api/copy/{strategy_id}")
+async def copy_start(strategy_id: int, body: dict, user: dict = Depends(current_user)):
+    from features.trust_wallet import service as tw
+    allocation = body.get("allocation_usd")
+    if not isinstance(allocation, (int, float)) or isinstance(allocation, bool) or allocation <= 0:
+        raise HTTPException(422, "allocation_usd должен быть положительным числом")
+    if int(strategy_id) == int(user["id"]):
+        raise HTTPException(422, "Нельзя копировать собственную стратегию")
+    conn = integration._feature_conn()
+    try:
+        history = integration.build_trust_history(conn, strategy_id, "mainnet")
+        if history is None:
+            raise HTTPException(404, "У стратегии нет истории сделок")
+        return tw.api_copy_start(conn, user["id"], strategy_id, allocation, history)
+    except tw.CopyNotAllowed as exc:
+        raise HTTPException(409, str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@app.delete("/api/copy/{strategy_id}")
+async def copy_stop(strategy_id: int, user: dict = Depends(current_user)):
+    from features.trust_wallet import service as tw
+    conn = integration._feature_conn()
+    try:
+        return tw.api_copy_stop(conn, user["id"], strategy_id)
+    finally:
+        conn.close()
+
+
+@app.get("/api/author/earnings")
+async def author_earnings(user: dict = Depends(current_user)):
+    from features.trust_wallet import service as tw
+    conn = integration._feature_conn()
+    try:
+        # Стратегия автора = его реальная (mainnet) цепочка трек-рекорда.
+        return tw.api_author_earnings(conn, [str(user["id"])])
+    finally:
+        conn.close()
+
+
+# --------------------------------------------------- #5 фонд взаимной поддержки (Orbis)
+@app.get("/api/pool")
+async def pool_status(_user: dict = Depends(current_user)):
+    from features.support_pool import service as pool
+    conn = integration._feature_conn()
+    try:
+        return pool.api_pool(conn)
+    finally:
+        conn.close()
+
+
+@app.get("/api/pool/eligibility")
+async def pool_eligibility(user: dict = Depends(current_user)):
+    from features.support_pool import service as pool
+    conn = integration._feature_conn()
+    try:
+        inp = integration.pool_claim_inputs(conn, user["id"])
+        return pool.eligibility(conn, user["id"], inp["drawdown_pct"], inp["loss_usd"], inp["conduct"])
+    finally:
+        conn.close()
+
+
+@app.post("/api/pool/claims")
+async def pool_claim(user: dict = Depends(current_user)):
+    from features.support_pool import service as pool
+    conn = integration._feature_conn()
+    try:
+        inp = integration.pool_claim_inputs(conn, user["id"])
+        result = pool.submit_claim(conn, user["id"], inp["drawdown_pct"], inp["loss_usd"], inp["conduct"])
+    finally:
+        conn.close()
+    # Начисляем Orbis только за впервые одобренную заявку (идемпотентно).
+    credit = result.get("credit_mints") or 0
+    if result.get("recorded") and credit > 0:
+        await db.add_mints(user["id"], int(round(credit)), "support_pool")
+    return result
 
 
 # ------------------------------------------------------------------- static
