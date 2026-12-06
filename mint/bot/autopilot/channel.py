@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import html
 import logging
+import re
 import time
 from datetime import datetime, timedelta
 
@@ -48,14 +49,73 @@ async def init() -> None:
     async with core.connection() as db:
         await db.executescript(SCHEMA)
         await db.commit()
+    await refresh_editor_channel()
 
 
-def channel_id() -> int | None:
-    raw = (core.S.settings.get("channel_id") or "").strip()
-    try:
-        return int(raw) if raw else None
-    except ValueError:
+_editor_chat: int | None = None     # канал, подключённый владельцем через /channel (редакция BLACKBOX)
+_TME = re.compile(r"^(?:https?://)?(?:t|telegram)\.me/([A-Za-z][A-Za-z0-9_]{3,31})/?$", re.I)
+
+
+def _parse(raw: str) -> int | str | None:
+    """-100… → int; @name или публичная t.me/name → "@name"; приглашение t.me/+… → None."""
+    raw = (raw or "").strip()
+    if not raw:
         return None
+    if raw.lstrip("-").isdigit():
+        return int(raw)
+    if raw.startswith("@") and len(raw) > 4:
+        return raw
+    m = _TME.match(raw)
+    return f"@{m.group(1)}" if m else None
+
+
+def channel_id() -> int | str | None:
+    """Куда автопилот публикует посты. Порядок: /apchannel → CHANNEL_ID → канал из /channel →
+    публичный COMMUNITY_URL. Захардкоженного чужого канала больше нет."""
+    from bot.config import settings
+    for raw in (core.S.settings.get("channel_id"), settings.channel_id):
+        got = _parse(raw or "")
+        if got is not None:
+            return got
+    if _editor_chat:
+        return _editor_chat
+    return _parse(settings.community_url)
+
+
+def channel_source() -> str:
+    """Откуда взят канал — для панели /autopilot."""
+    from bot.config import settings
+    if _parse(core.S.settings.get("channel_id") or "") is not None:
+        return "/apchannel"
+    if _parse(settings.channel_id) is not None:
+        return "CHANNEL_ID"
+    if _editor_chat:
+        return "/channel"
+    if _parse(settings.community_url) is not None:
+        return "COMMUNITY_URL"
+    return "не задан"
+
+
+async def refresh_editor_channel() -> None:
+    """Подтянуть канал, подключённый в редакции BLACKBOX (/channel)."""
+    global _editor_chat
+    try:
+        from bot.editor import store
+        row = await store.channel()
+    except Exception as exc:  # noqa: BLE001 — нет таблицы редакции: остаются переменные
+        logger.debug("editor channel unavailable: %s", exc)
+        return
+    _editor_chat = int(row["chat_id"]) if row and row.get("chat_id") else None
+
+
+def is_our_channel(chat) -> bool:
+    """Сообщение из нашего канала (по id или @username)."""
+    ch = channel_id()
+    if chat is None or ch is None:
+        return False
+    if isinstance(ch, int):
+        return chat.id == ch
+    return (getattr(chat, "username", None) or "").lower() == ch[1:].lower()
 
 
 def due(kind: str, now: float) -> str | None:
@@ -219,6 +279,7 @@ def _hint(exc: Exception) -> str:
 
 async def tick(bot, now: float | None = None) -> list[tuple[str, str]]:
     now = time.time() if now is None else now
+    await refresh_editor_channel()
     out = []
     for kind in SCHEDULE:
         key = due(kind, now)

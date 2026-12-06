@@ -55,6 +55,7 @@ class Stage23(unittest.IsolatedAsyncioTestCase):
         settings.webapp_base = "https://mint.example"
         settings.bot_public_url = "https://t.me/mint_test_bot"
         await init_db(); await lg.init(); await hall_store.init(); await istore.init()
+        settings.channel_id = str(CH); settings.community_url = ""   # наш канал задан в переменных
         core.reset(); await core.init(); await retention.init(); await channel.init(); await challenge.init()
         channel._failed.clear()
         self.bot = bot(); core.S.bot = self.bot
@@ -66,7 +67,8 @@ class Stage23(unittest.IsolatedAsyncioTestCase):
         await istore.ai_settle(call["id"], "loss", "1.0")
 
     async def test_defaults_and_switches(self):
-        self.assertEqual(core.S.settings["channel_id"], "-1002543037021")
+        self.assertEqual(core.S.settings["channel_id"], "")              # no hard-coded foreign channel
+        self.assertEqual(channel.channel_source(), "CHANNEL_ID")
         self.assertTrue(core.enabled("retention")); self.assertTrue(core.enabled("channel"))
         self.assertEqual(channel.channel_id(), CH)
 
@@ -196,6 +198,27 @@ class Stage23(unittest.IsolatedAsyncioTestCase):
         self.assertIn("EUR/USD", sent_to(self.bot, CH)[0].args[1])
         await core.toggle("channel")
         self.assertEqual(await channel.tick(self.bot, kyiv(2026, 11, 25, 19, 5)), [("evening", "off")])
+
+    async def test_channel_resolution_order(self):
+        settings.channel_id = ""; settings.community_url = "https://t.me/+private_invite"
+        self.assertIsNone(channel.channel_id())                          # invite links can't be posted to
+        settings.community_url = "https://t.me/our_news"
+        self.assertEqual(channel.channel_id(), "@our_news")
+        self.assertEqual(channel.channel_source(), "COMMUNITY_URL")
+        from bot.editor import store as editor
+        await editor.init(); await editor.attach(-100555, 1, "BLACKBOX")
+        await channel.refresh_editor_channel()
+        self.assertEqual(channel.channel_id(), -100555)                  # connected via /channel
+        settings.channel_id = "@env_channel"
+        self.assertEqual(channel.channel_id(), "@env_channel")
+        self.assertEqual(await channel.publish("digest", self.bot, NOON), "posted")
+        self.assertEqual(len(sent_to(self.bot, "@env_channel")), 1)
+        self.assertTrue(channel.is_our_channel(SimpleNamespace(id=-1, username="Env_Channel")))
+        await core.set_setting("channel_id", "-100777")
+        self.assertEqual(channel.channel_id(), -100777)                  # /apchannel wins
+        msg = SimpleNamespace(from_user=SimpleNamespace(id=1), text="/apchannel reset", answer=AsyncMock())
+        await handlers.cmd_channel(msg)
+        self.assertEqual(channel.channel_id(), "@env_channel")
 
     async def test_panel_channel_controls(self):
         msg = SimpleNamespace(from_user=SimpleNamespace(id=99), text="/apchannel -100777", answer=AsyncMock())

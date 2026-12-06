@@ -50,7 +50,7 @@ FEATURES = ("hall", "ai_cards", "round", "charts", "retention", "channel", "chal
             "comments")
 DEFAULTS: dict[str, str] = {"hall": "1", "ai_cards": "1", "round": "1", "charts": "1", "retention": "1",
                              "channel": "1", "challenge": "1", "chats": "1",
-                             "welcome": "1", "comments": "1", "hall_cap": "200", "channel_id": "-1002543037021"}
+                             "welcome": "1", "comments": "1", "hall_cap": "200", "channel_id": ""}
 CAP_MIN, CAP_MAX = 20, 1000
 
 SCHEMA = """

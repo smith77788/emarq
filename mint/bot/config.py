@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     platform_deposit_url: str = Field(default="")
     support_url: str = Field(default="")
     community_url: str = Field(default="")
+    # Наш информационный канал для автопостов MINT (дайджест 12:00, зал 19:00, итоги недели):
+    # -100… или @username. Пусто → канал, подключённый через /channel, затем публичный COMMUNITY_URL.
+    channel_id: str = Field(default="")
     # Personal manager / support contact (@username). Single source of truth —
     # registration (btn_write_manager) and warm pushes build the t.me link from it.
     manager_username: str = Field(default="")
