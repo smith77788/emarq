@@ -9,7 +9,7 @@ from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
-from bot.autopilot import core
+from bot.autopilot import channel, core
 
 router = Router(name="mint_autopilot")
 
@@ -51,7 +51,8 @@ async def panel(now: float | None = None) -> tuple[str, InlineKeyboardMarkup]:
               else f"🔴 нет {int((now - core.S.fail_since) // 60)} мин" if core.S.fail_since else "—")
     lines += ["", f"🏟 Живых залов: {live} · лимит {core.live_cap()} из {core.configured_cap()} · правки ×{core.pace()}",
               f"📡 Котировки: {quotes}",
-              f"📣 Канал: <code>{html.escape(core.S.settings.get('channel_id') or '—')}</code> · /apchannel ID — сменить",
+              f"📣 Канал: <code>{html.escape(str(channel.channel_id() or '—'))}</code> ({channel.channel_source()})"
+              " · /apchannel ID — сменить",
               "", "<b>Последние события</b>"]
     for ev in await core.events(6):
         t = datetime.fromtimestamp(ev["at"], core.KYIV).strftime("%d.%m %H:%M")
@@ -82,12 +83,18 @@ async def cmd_channel(message: Message) -> None:
         return
     arg = (message.text or "").split(maxsplit=1)[1:]
     raw = arg[0].strip() if arg else ""
-    if not raw.lstrip("-").isdigit():
-        await message.answer(f"Сейчас: <code>{html.escape(core.S.settings.get('channel_id') or '—')}</code>\n"
-                             "Сменить: /apchannel -1001234567890 (бот должен быть админом канала)")
+    if raw.lower() in ("reset", "сброс"):
+        await core.set_setting("channel_id", "", message.from_user.id)
+        await message.answer(f"Канал автопилота снова из настроек: <code>{html.escape(str(channel.channel_id() or '—'))}</code> "
+                             f"({channel.channel_source()})")
+        return
+    if channel._parse(raw) is None:
+        await message.answer(f"Сейчас: <code>{html.escape(str(channel.channel_id() or '—'))}</code> ({channel.channel_source()})\n"
+                             "Сменить: /apchannel -1001234567890 или @username (бот должен быть админом канала)\n"
+                             "Вернуть канал из переменных и /channel: /apchannel reset")
         return
     await core.set_setting("channel_id", raw, message.from_user.id)
-    await message.answer(f"Канал автопилота: <code>{raw}</code>")
+    await message.answer(f"Канал автопилота: <code>{html.escape(raw)}</code>")
 
 
 @router.callback_query(F.data.startswith("ap:"))

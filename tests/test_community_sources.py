@@ -35,6 +35,7 @@ class Stage6(unittest.IsolatedAsyncioTestCase):
         settings.admin_tg_ids = "1"
         settings.bot_public_url = "https://t.me/mint_test_bot"
         await init_db(); await lg.init(); await hall_store.init(); await istore.init()
+        settings.channel_id = str(CH)
         core.reset(); await core.init(); await community.init(); await channel.init()
         self.bot = bot(); core.S.bot = self.bot
 

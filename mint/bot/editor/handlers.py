@@ -49,7 +49,8 @@ async def dashboard(message):
                 user_administrator_rights=rights, bot_administrator_rights=rights,
                 request_title=True, request_username=True))]], resize_keyboard=True, one_time_keyboard=True))
         return
-    status = 'работает' if cfg['enabled'] else 'пауза'
+    status = ('выключен: в канал идут только посты MINT (EDITOR_POSTS_ENABLED)' if not settings.editor_posts_enabled
+              else 'работает' if cfg['enabled'] else 'пауза')
     await message.answer(f'<b>Редактор BLACKBOX: {status}</b>\nКанал: {html.escape(cfg["title"])}\n'
                          f'Расписание: {cfg["hours"]} · {html.escape(cfg["timezone"])}\n\n'
                          '/channel_schedule Europe/Kyiv 10:00,18:00\n'
@@ -173,6 +174,9 @@ async def actions(cb: CallbackQuery):
                 kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='Опубликовать сейчас', callback_data=f'ed:send:{post["id"]}')]])
             await cb.message.answer(f'<b>#{post["id"]} · {when} · {post["status"]}</b>\n\n{post["body"]}', reply_markup=kb)
     elif action == 'send':
+        if not settings.editor_posts_enabled:
+            await cb.message.answer('Посты редакции выключены: в канал идут только посты MINT. Включить: EDITOR_POSTS_ENABLED=true.')
+            return
         if not cfg['enabled']:
             await cb.message.answer('Редактор на паузе. Нажми «Запустить публикации».')
             return

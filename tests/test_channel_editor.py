@@ -23,6 +23,7 @@ class EditorTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         settings.db_path = str(Path(settings.db_path).parent / (self._testMethodName + '.db'))
         settings.bot_public_url = 'https://t.me/blackbox_test_bot'
+        settings.editor_posts_enabled = True
         await store.init()
         self.bot = SimpleNamespace(send_message=AsyncMock(return_value=SimpleNamespace(message_id=42)),
                                    send_photo=AsyncMock(return_value=SimpleNamespace(message_id=43)),
@@ -30,6 +31,14 @@ class EditorTests(unittest.IsolatedAsyncioTestCase):
                                    pin_chat_message=AsyncMock())
         await store.attach(-100123, 123, 'BLACKBOX')
         await store.enable(True)
+
+    async def test_editor_posts_off_by_default_only_mint(self):
+        settings.editor_posts_enabled = False
+        pid = await store.enqueue(-100123, 'body', 'learn', int(time.time()))
+        self.assertFalse(await service.deliver(self.bot, pid))
+        self.assertFalse(await service.deliver(self.bot))
+        self.bot.send_message.assert_not_awaited(); self.bot.send_photo.assert_not_awaited()
+        self.assertEqual((await store.posts(-100123))[0]['status'], 'queued')   # nothing claimed or lost
 
     async def test_atomic_claim_deduplicates(self):
         pid = await store.enqueue(-100123, 'body', 'learn', int(time.time()))

@@ -136,8 +136,7 @@ async def welcome(bot, chat_id: int, title: str, now: float | None = None) -> bo
 def _is_channel_comment(message: Message) -> bool:
     from bot.autopilot import channel
     parent = message.reply_to_message
-    ch = channel.channel_id()
-    return bool(ch and parent is not None and parent.sender_chat is not None and parent.sender_chat.id == ch
+    return bool(parent is not None and channel.is_our_channel(parent.sender_chat)
                 and message.from_user is not None and not message.from_user.is_bot and message.sender_chat is None)
 
 
