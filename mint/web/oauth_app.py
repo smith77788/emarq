@@ -577,6 +577,20 @@ async def _is_our_trader(uid: int | str | None) -> bool | None:
     return None
 
 
+async def _note_partner_status(tg_id: int, uid: int | str | None) -> None:
+    """Учёт, НЕ гейт: помечаем, чей аккаунт подключили. Чужой (не по партнёрке) больше не
+    блокируется (ШЕФ 07.12) — бот работает, но депозиты такого лида в нашу партнёрку не идут."""
+    try:
+        ours = await _is_our_trader(uid)
+        if ours is False:
+            await _track(tg_id, "reg:foreign")
+            logger.info("tg=%s binodex_user=%s connected: foreign account (not our partner)", tg_id, uid)
+        elif ours is None:
+            await _track(tg_id, "reg:check_fail")
+    except Exception as exc:  # noqa: BLE001 — фоновый учёт не должен ронять вход
+        logger.warning("partner status note tg=%s uid=%s failed: %r", tg_id, uid, exc)
+
+
 async def oauth_callback(request: web.Request) -> web.Response:
     code = request.query.get("code")
     state = request.query.get("state")
@@ -603,17 +617,8 @@ async def oauth_callback(request: web.Request) -> web.Response:
         return _page("⚠️", "oauth_binodex_t", "oauth_binodex_x", lang)
 
     binodex_user_id = bundle.user.get("id") if isinstance(bundle.user, dict) else None
-    ours = await _is_our_trader(binodex_user_id)
-    if ours is not True:
-        await _track(tg_id, "reg:foreign" if ours is False else "reg:check_fail")
-        logger.warning("oauth tg=%s binodex_user=%s rejected: %s", tg_id, binodex_user_id,
-                       "foreign account" if ours is False else "partner check unavailable")
-        if ours is None:
-            return _page("⚠️", "oauth_binodex_t", "oauth_check_x", lang)
-        html_ = _PAGE.format(icon="⚠️", title=t("oauth_foreign_t", lang=lang),
-                             text=t("oauth_foreign_x", lang=lang, btn=t("btn_register", lang=lang)),
-                             back=t("page_back", lang=lang), bot_url=settings.bot_public_url)
-        return web.Response(text=html_, content_type="text/html")
+    # ШЕФ 07.12: чужие аккаунты (не по нашей партнёрке) тоже пускаем — проверка только для учёта
+    asyncio.create_task(_note_partner_status(tg_id, binodex_user_id))
     await save_tokens(
         tg_id=tg_id,
         access_token_enc=crypto.encrypt(bundle.access_token),
@@ -2045,13 +2050,8 @@ async def reg_login(request: web.Request) -> web.Response:
     uid = bundle.user.get("id") if isinstance(bundle.user, dict) else None
     # старая почта = вход в СУЩЕСТВУЮЩИЙ аккаунт; наш partner_code к нему не цепляется →
     # чужой аккаунт не пускаем, токены не сохраняем (ШЕФ 23.11)
-    ours = await _is_our_trader(uid)
-    if ours is not True:
-        await _track(tg_id, "reg:foreign" if ours is False else "reg:check_fail")
-        logger.warning("reg(web) tg=%s uid=%s rejected: %s", tg_id, uid,
-                       "foreign account" if ours is False else "partner check unavailable")
-        return web.json_response({"ok": False, "error": "foreign" if ours is False else "check"},
-                                 status=409 if ours is False else 503)
+    # ШЕФ 07.12: старая почта = вход в существующий аккаунт — пускаем и чужой, только помечаем
+    asyncio.create_task(_note_partner_status(tg_id, uid))
     await _track(tg_id, "reg:done")
     expires_in = getattr(bundle, "expires_in", 0) or 0
     expires_at = int(time.time()) + expires_in if expires_in else None
