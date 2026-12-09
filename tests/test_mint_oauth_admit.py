@@ -52,6 +52,56 @@ def test_trader_not_found_is_foreign(oauth, monkeypatch):
     assert asyncio.run(oauth._is_our_trader(7)) is False
 
 
+def test_user_not_found_reason_is_foreign(oauth, monkeypatch):
+    # Spec: /stats/trader/{id} → 404 reason=USER_NOT_FOUND for a trader that is not ours,
+    # whatever the free-text message says.
+    exc = oauth.PartnerApiError("/partner-api/stats/trader/7: User not found (USER_NOT_FOUND)",
+                                status=404, reason="USER_NOT_FOUND")
+    _partner_raises(monkeypatch, oauth, exc)
+    assert asyncio.run(oauth._is_our_trader(7)) is False
+    exc = oauth.PartnerApiError("/partner-api/stats/trader/7: Not Found", status=404, reason="USER_NOT_FOUND")
+    _partner_raises(monkeypatch, oauth, exc)
+    assert asyncio.run(oauth._is_our_trader(7)) is False
+
+
+def _trader_stats(monkeypatch, mod, tmp_path, *payloads):
+    seq = list(payloads)
+
+    async def fetch(_uid):
+        return seq.pop(0) if len(seq) > 1 else seq[0]
+    monkeypatch.setattr(mod, "_fetch_trader", fetch)
+    monkeypatch.setattr(mod, "_PAY_SNAP", tmp_path / "pay_counts.json")
+
+    async def no_sleep(_s):
+        return None
+    monkeypatch.setattr(mod.asyncio, "sleep", no_sleep)
+
+
+def test_ru_card_redeposit_is_reported_as_card(oauth, monkeypatch, tmp_path):
+    # depositsCardRuCount counts as a card (spec: not crypto → card); it is omitted when 0.
+    first = {"firstDeposit": {"type": "crypto", "at": "x"}, "depositsCount": 1, "depositsCryptoCount": 1,
+             "depositsCardCount": 0}
+    _trader_stats(monkeypatch, oauth, tmp_path, first)
+    line = asyncio.run(oauth._pay_method_line("ftd", {"a": "53192"}, None))
+    assert "крипта" in line
+    second = {"firstDeposit": {"type": "crypto", "at": "x"}, "lastDeposit": {"type": "card_ru", "at": "y"},
+              "depositsCount": 2, "depositsCryptoCount": 1, "depositsCardCount": 0, "depositsCardRuCount": 1}
+    _trader_stats(monkeypatch, oauth, tmp_path, second)
+    line = asyncio.run(oauth._pay_method_line("redeposit", {"a": "53192"}, None))
+    assert "карта РФ" in line and "крипта" not in line
+
+
+def test_legacy_snapshot_without_ru_does_not_fake_card(oauth, monkeypatch, tmp_path):
+    # v1 snapshots stored card without RU cards: a crypto redeposit must not show «карта».
+    snap = tmp_path / "pay_counts.json"
+    snap.write_text('{"53192": [0, 1]}')
+    st = {"lastDeposit": {"type": "crypto", "at": "y"}, "depositsCount": 5, "depositsCryptoCount": 2,
+          "depositsCardCount": 0, "depositsCardRuCount": 3}
+    _trader_stats(monkeypatch, oauth, tmp_path, st)
+    line = asyncio.run(oauth._pay_method_line("redeposit", {"a": "53192"}, None))
+    assert "крипта" in line and "карта" not in line
+
+
 def test_wrong_partner_endpoint_is_not_called_foreign(oauth, monkeypatch):
     # A 404 from a wrong PARTNER_API_URL used to reject every lead as «аккаунт не подходит».
     for msg in ("Not Found", "HTTP 404", "Cannot GET route: not found"):
