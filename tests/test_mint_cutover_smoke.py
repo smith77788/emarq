@@ -182,9 +182,9 @@ async def test_new_entrypoint_handles_start_premium_ui_and_web(tmp_path, databas
             for rejected in (signed_data(now + 3600), signed_data(now - 90000), valid + f"&auth_date={now}"):
                 assert (await client.post("/api/dep-auth", json={"tgdata": rejected})).status_code == 403
             assert (await client.get("/postback")).status_code in {401, 403}
-            # «Платформа» leaves the Mini App webview for a browser (menu of the terminal breaks inside it).
-            plat = await client.get("/out/plat")
-            assert plat.status_code == 200 and "openLink" in plat.text and "binodex.app/trade" in plat.text
+            # «Платформа» opens the terminal right inside the bot's Mini App: plain 302, no browser hand-off.
+            plat = await client.get("/out/plat", follow_redirects=False)
+            assert plat.status_code == 302 and plat.headers["location"] == "https://binodex.app/trade"
     finally:
         if process.returncode is None:
             process.terminate()

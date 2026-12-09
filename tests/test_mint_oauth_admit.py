@@ -98,12 +98,50 @@ def test_regular_lead_still_checked(oauth, monkeypatch):
     assert asyncio.run(oauth._account_admitted(123456, 999)) is False
 
 
-def test_platform_page_opens_only_on_tap(oauth):
-    page = oauth._PLAT_PAGE
-    script = page[page.index("<script>\n"):]
-    # openLink needs a user gesture in Telegram: it may only run inside the click handler,
-    # and the Mini App must not close itself on load (it flashed and vanished).
-    handler = script[script.index('getElementById("go").addEventListener'):]
-    before = script[:script.index('getElementById("go").addEventListener')]
-    assert "openLink" not in before and "close()" not in before
-    assert "openLink" in handler
+def test_platform_opens_inside_mini_app(oauth):
+    # No browser hand-off page any more: /out/plat just tracks and 302s to the terminal,
+    # so the menu button «Платформа» shows the platform inside the bot.
+    assert not hasattr(oauth, "_PLAT_PAGE")
+
+
+def _reg_open(oauth, monkeypatch, lead):
+    calls = []
+
+    async def get_lead(_tg):
+        return lead
+
+    async def noop(*_a, **_k):
+        calls.append(_a)
+
+    async def not_gated(_tg):
+        return False
+    monkeypatch.setattr(oauth, "verify_webapp_init_data", lambda *_a, **_k: {"user": '{"id": 42}'})
+    monkeypatch.setattr(oauth, "_init_data_user_id", lambda _p: 42)
+    monkeypatch.setattr(oauth, "get_lead", get_lead)
+    monkeypatch.setattr(oauth, "_track", noop)
+    monkeypatch.setattr(oauth, "_fix_platform_menu", noop)
+    monkeypatch.setattr(oauth, "_reg_gated", not_gated)
+    monkeypatch.setattr(oauth, "set_funnel_step", noop)
+    monkeypatch.setattr(oauth, "minti_met", noop)
+    monkeypatch.setattr(oauth.settings, "webapp_base", "https://bot.example")
+
+    class Req:
+        async def json(self):
+            return {"tgdata": "x"}
+
+    async def run():
+        r = await oauth.reg_open(Req())
+        await asyncio.sleep(0)
+        return __import__("json").loads(r.text)
+    return asyncio.run(run())
+
+
+def test_login_button_sends_registered_lead_to_platform(oauth, monkeypatch):
+    # «Войти в приложение» (global menu / main app) for an already registered lead → platform, not the form.
+    body = _reg_open(oauth, monkeypatch, {"access_token_enc": "tok"})
+    assert body["plat"].startswith("https://bot.example/out/plat?u=42&h=")
+
+
+def test_login_button_keeps_form_for_new_lead(oauth, monkeypatch):
+    body = _reg_open(oauth, monkeypatch, {})
+    assert "plat" not in body and body["ok"] is True
