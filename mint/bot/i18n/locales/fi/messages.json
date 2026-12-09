@@ -209,6 +209,7 @@
   "default_name": "treidaaja",
   "reg_app_title": "Luo tili",
   "reg_app_sub": "Anna sähköpostisi — lähetämme 6-numeroisen koodin. Salasanaa ei tarvita.",
+  "reg_app_mint_only": "🔐 Binodex avautuu botissa vain täällä MINTin kautta luodulle tilille. Verkkosivulla tai sovelluksessa luotua Binodex-tiliä ei päästetä sisään. Onko sinulla jo sellainen? Anna toinen sähköposti: luomme uuden tilin 30 sekunnissa.",
   "reg_app_email_label": "Sähköposti",
   "reg_app_email_ph": "nimi@mail.com",
   "reg_app_email_btn": "Hae koodi",

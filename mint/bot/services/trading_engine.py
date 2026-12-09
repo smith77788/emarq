@@ -30,7 +30,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 from aiogram import Bot
-from aiogram.types import BufferedInputFile, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.types import BufferedInputFile, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 
 from bot.config import settings
 from bot.services.track_url import set_current_tg, tracked
@@ -162,10 +162,10 @@ DEMO_REFILL_MAX = 10.0
 
 
 def _broke_kb() -> InlineKeyboardMarkup:
-    """Лид голый (демо пусто, автодолив не прошёл) → платформа в браузере (url-кнопка), где ↻ доливает демо."""
+    """Лид голый (демо пусто, автодолив не прошёл) → платформа в мини-аппе бота (web_app-кнопка), где ↻ доливает демо."""
     url = tracked("plat")
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=t("menu_platform"), url=url,
+        [InlineKeyboardButton(text=t("menu_platform"), web_app=WebAppInfo(url=url),
                               icon_custom_emoji_id=GLOBE, style="success")],
         [InlineKeyboardButton(text=t("btn_home_arrow"), callback_data="trade:start", icon_custom_emoji_id=HOUSE)],
     ])

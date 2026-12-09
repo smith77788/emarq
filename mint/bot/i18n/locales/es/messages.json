@@ -209,6 +209,7 @@
   "default_name": "trader",
   "reg_app_title": "Crea tu cuenta",
   "reg_app_sub": "Escribe tu email — te enviaremos un código de 6 dígitos. Sin contraseña.",
+  "reg_app_mint_only": "🔐 Binodex dentro del bot solo se abre con una cuenta creada aquí, a través de MINT. Una cuenta de Binodex abierta en la web o en la app no será aceptada. ¿Ya tienes una? Usa otro email: crearemos una cuenta nueva en 30 segundos.",
   "reg_app_email_label": "Email",
   "reg_app_email_ph": "nombre@mail.com",
   "reg_app_email_btn": "Recibir código",

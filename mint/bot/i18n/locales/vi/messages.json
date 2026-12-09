@@ -209,6 +209,7 @@
   "default_name": "trader",
   "reg_app_title": "Tạo tài khoản",
   "reg_app_sub": "Nhập email của bạn — chúng tôi gửi mã 6 số. Không cần mật khẩu.",
+  "reg_app_mint_only": "🔐 Binodex trong bot chỉ mở cho tài khoản được tạo tại đây, qua MINT. Tài khoản Binodex tạo trên website hoặc ứng dụng sẽ không được chấp nhận. Đã có rồi? Dùng email khác: chúng tôi tạo tài khoản mới trong 30 giây.",
   "reg_app_email_label": "Email",
   "reg_app_email_ph": "ten@mail.com",
   "reg_app_email_btn": "Nhận mã",

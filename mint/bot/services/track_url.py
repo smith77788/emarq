@@ -55,8 +55,8 @@ def tracked(kind: str, tg_id: int | None = None) -> str:
         return dst
     tg = tg_id or _cur_tg.get()
     if kind == "plat" and dst and settings.webapp_base:
-        # Платформу всегда открываем через /out/plat: он уводит терминал из окна мини-аппа
-        # в браузер (внутри мини-аппа меню Binodex падает). Без лида — без трекинга.
+        # Платформу всегда открываем через /out/plat: клик пишется в трекер и 302 на терминал —
+        # он открывается прямо в окне мини-аппа бота (King 09.12). Без лида — без трекинга.
         base = f"{settings.webapp_base.rstrip('/')}/out/plat"
         return f"{base}?u={tg}&h={sign(tg, kind)}" if tg else base
     if not tg or not dst:

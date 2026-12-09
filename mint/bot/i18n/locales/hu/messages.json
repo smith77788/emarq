@@ -209,6 +209,7 @@
   "default_name": "kereskedő",
   "reg_app_title": "Hozd létre a fiókodat",
   "reg_app_sub": "Add meg az e-mailedet — küldünk egy 6 számjegyű kódot. Jelszó nem kell.",
+  "reg_app_mint_only": "🔐 A Binodex a botban csak az itt, a MINT-en keresztül létrehozott fiókkal nyílik meg. A weboldalon vagy az appban nyitott Binodex-fiókot nem engedi be. Már van ilyened? Adj meg másik e-mailt: 30 másodperc alatt új fiókot nyitunk.",
   "reg_app_email_label": "E-mail",
   "reg_app_email_ph": "nev@mail.com",
   "reg_app_email_btn": "Kód kérése",

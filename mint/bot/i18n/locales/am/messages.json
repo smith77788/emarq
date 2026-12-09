@@ -209,6 +209,7 @@
   "default_name": "ነጋዴ",
   "reg_app_title": "መለያዎን ይፍጠሩ",
   "reg_app_sub": "ኢሜይልዎን ያስገቡ — የ6 አሃዝ ኮድ እንልካለን። የይለፍ ቃል አያስፈልግም።",
+  "reg_app_mint_only": "🔐 በቦቱ ውስጥ Binodex የሚከፈተው እዚህ በMINT በኩል ለተፈጠረ መለያ ብቻ ነው። በድረ-ገጹ ወይም በመተግበሪያው የተከፈተ የBinodex መለያ አይፈቀድም። አስቀድሞ አለዎት? ሌላ ኢሜይል ያስገቡ፤ በ30 ሰከንድ አዲስ መለያ እንፈጥራለን።",
   "reg_app_email_label": "ኢሜይል",
   "reg_app_email_ph": "name@mail.com",
   "reg_app_email_btn": "ኮድ ያግኙ",

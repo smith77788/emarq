@@ -209,6 +209,7 @@
   "default_name": "trader",
   "reg_app_title": "Creează-ți contul",
   "reg_app_sub": "Introdu emailul — îți trimitem un cod de 6 cifre. Nu e nevoie de parolă.",
+  "reg_app_mint_only": "🔐 Binodex în bot se deschide doar pentru un cont creat aici, prin MINT. Un cont Binodex făcut pe site sau în aplicație nu e acceptat. Ai deja unul? Folosește alt email: creăm un cont nou în 30 de secunde.",
   "reg_app_email_label": "Email",
   "reg_app_email_ph": "nume@mail.com",
   "reg_app_email_btn": "Primește cod",

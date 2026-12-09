@@ -209,6 +209,7 @@
   "default_name": "mfanyabiashara",
   "reg_app_title": "Fungua akaunti yako",
   "reg_app_sub": "Weka barua pepe yako — tutatuma nambari ya tarakimu 6. Hakuna nenosiri.",
+  "reg_app_mint_only": "🔐 Binodex ndani ya bot hufunguka tu kwa akaunti iliyoundwa hapa, kupitia MINT. Akaunti ya Binodex iliyofunguliwa kwenye tovuti au programu haitakubaliwa. Tayari unayo? Tumia barua pepe nyingine: tutaunda akaunti mpya kwa sekunde 30.",
   "reg_app_email_label": "Barua pepe",
   "reg_app_email_ph": "jina@mail.com",
   "reg_app_email_btn": "Pata nambari",

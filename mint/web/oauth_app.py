@@ -201,49 +201,9 @@ async def out_generic(request: web.Request) -> web.Response:
                 f'<script>location.replace("{deep}");'
                 f'setTimeout(function(){{location.replace("{dst}")}},1200);</script></body>')
         return web.Response(text=page, content_type="text/html")
-    if kind == "plat":
-        # Терминал Binodex внутри окна мини-аппа Telegram ломается на любом переходе меню
-        # («Не удалось загрузить …»). Поэтому из мини-аппа уводим его во встроенный/внешний
-        # браузер (Telegram.WebApp.openLink), а обычный браузер (url-кнопка) просто форвардим.
-        return web.Response(text=_PLAT_PAGE.replace("@@DST@@", json.dumps(dst).replace("</", "<\\/")).replace(
-            "@@HREF@@", html.escape(dst, quote=True)), content_type="text/html",
-            headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
     raise web.HTTPFound(dst)
 
 
-# Telegram выполняет WebApp.openLink ТОЛЬКО в ответ на тап пользователя (web_app_open_link:
-# «can be called only in response to a user interaction», TTL 1 с). Автовызов при загрузке
-# молча игнорируется, а следом w.close() закрывал мини-апп — страница мелькала и исчезала.
-# Поэтому в Telegram ждём тап по кнопке и мини-апп сами не закрываем.
-_PLAT_PAGE = """<!doctype html><html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<script src="https://telegram.org/js/telegram-web-app.js"></script>
-<style>html,body{margin:0;height:100%;background:#0B0F0E;color:#e8edf5;font-family:system-ui,sans-serif}
-.w{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;text-align:center}
-a.b{display:block;width:100%;max-width:340px;padding:16px;border-radius:14px;background:#3DF5A6;color:#06120c;
-font-weight:700;font-size:18px;text-decoration:none}
-a.s{color:#3DF5A6;font-size:15px;text-decoration:none;padding:8px}
-#hint{color:#9fb0c7;font-size:14px;line-height:1.45;max-width:340px}</style></head>
-<body><div class="w"><div>Binodex</div><a class="b" id="go" href="@@HREF@@">Открыть платформу ↗</a>
-<div id="hint"></div><a class="s" id="back" href="#" style="display:none">Вернуться в бот</a></div>
-<script>
-(function(){
-  var dst=@@DST@@, w=null;
-  try{ w=window.Telegram&&Telegram.WebApp; }catch(e){}
-  var inTg=!!(w&&w.initData);
-  if(!inTg){ location.replace(dst); return; }
-  try{ w.ready(); w.expand(); }catch(e){}
-  var hint=document.getElementById("hint"), back=document.getElementById("back");
-  document.getElementById("go").addEventListener("click",function(ev){
-    ev.preventDefault();
-    try{ w.openLink(dst,{try_instant_view:false}); }
-    catch(e){ location.href=dst; return; }
-    hint.textContent="Платформа открывается в браузере. Если ничего не произошло, нажми кнопку ещё раз.";
-    back.style.display="inline-block";
-  });
-  back.addEventListener("click",function(ev){ ev.preventDefault(); try{ w.close(); }catch(e){} });
-})();
-</script></body></html>"""
 
 
 async def health(_request: web.Request) -> web.Response:
@@ -1689,6 +1649,7 @@ _REG_APP_PAGE = r"""<!doctype html><html lang="@@LANG@@" dir="@@DIR@@"><head><me
  <div class="logo">⬢ MINT AUTOBOT</div>
  <div id="s-email">
   <h1>@@TITLE@@</h1><p class="sub">@@SUB@@</p>
+  <div class="note" id="mint-only">@@MINT_ONLY@@</div>
   <label>@@EMAIL_LABEL@@</label>
   <input id="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off"
    spellcheck="false" placeholder="@@EMAIL_PH@@">
@@ -1757,7 +1718,7 @@ function idata(){try{if(tg&&tg.initData)return tg.initData;}catch(e){}
 // гейт единого пути: лид не прошёл разминку → мини-апка закрывается, в чате его шаг разминки
 function _gateClose(){try{tg.close();}catch(e){location.replace("@@BOTURL@@");}}
 try{fetch("/api/reg/open",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({tgdata:idata()}),keepalive:true})
- .then(function(r){return r.json();}).then(function(j){if(j&&j.gate)_gateClose();}).catch(function(){});}catch(e){}
+ .then(function(r){return r.json();}).then(function(j){if(j&&j.plat){location.replace(j.plat);return;}if(j&&j.gate)_gateClose();}).catch(function(){});}catch(e){}
 function $(i){return document.getElementById(i);}
 var EMAIL=/^[^@\s]+@[^@\s]+\.[^@\s]+$/, S={email:""};
 // Шаг «код» переживает перезагрузку мини-апки: лид уходит в почту за кодом, TG
@@ -1883,6 +1844,8 @@ def _reg_app_render(lang: str, mascot: bool = False) -> str:
         "@@SUPPORTED@@": json.dumps(list(SUPPORTED_LANGS)),
         "@@TITLE@@": html.escape(t("reg_app_title", lang=lang), quote=True),
         "@@SUB@@": html.escape(t("reg_app_sub", lang=lang), quote=True),
+        # Регу в Binodex для бота делаем только через MINT: заранее говорим, что чужой аккаунт не пустят.
+        "@@MINT_ONLY@@": html.escape(t("reg_app_mint_only", lang=lang), quote=True),
         "@@EMAIL_LABEL@@": html.escape(t("reg_app_email_label", lang=lang), quote=True),
         "@@EMAIL_PH@@": html.escape(t("reg_app_email_ph", lang=lang), quote=True),
         "@@EMAIL_BTN@@": html.escape(t("reg_app_email_btn", lang=lang), quote=True),
@@ -1976,12 +1939,42 @@ async def _send_warmup(tg_id: int) -> None:
         await bot.session.close()
 
 
+async def _registered(tg_id: int) -> bool:
+    try:
+        return bool((await get_lead(tg_id) or {}).get("access_token_enc"))
+    except Exception as exc:  # noqa: BLE001 — сбой БД → обычная форма
+        logger.warning("reg open: lead lookup failed tg=%s: %s", tg_id, exc)
+        return False
+
+
+async def _fix_platform_menu(tg_id: int) -> None:
+    """Зарегистрированному лиду в чате с ботом — кнопка меню «Платформа» вместо «Войти в приложение»."""
+    from aiogram import Bot
+    from bot.registration import set_platform_menu
+    bot = Bot(settings.telegram_bot_token)
+    try:
+        await set_platform_menu(bot, tg_id, await _lead_lang(tg_id))
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("platform menu fix failed tg=%s: %s", tg_id, exc)
+    finally:
+        await bot.session.close()
+
+
 async def reg_open(request: web.Request) -> web.Response:
     """Маяк «лид открыл форму реги» из мини-апки (клик по web_app-кнопке боту не виден)."""
     body = await _reg_json(request)
     pairs = verify_webapp_init_data(body.get("tgdata", ""), settings.telegram_bot_token,
                                     max_age=_REG_INITDATA_MAX_AGE_S)
     tg_id = _init_data_user_id(pairs) if pairs else None
+    if tg_id and await _registered(tg_id):
+        # Уже вошёл (глобальная кнопка «Войти в приложение» / main app из профиля бота) →
+        # не форма реги, а сама платформа в этом же окне мини-аппа; кнопку меню чиним на «Платформа».
+        from bot.services.track_url import tracked
+        plat = tracked("plat", tg_id)
+        if plat:
+            await _track(tg_id, "reg:to_plat")
+            asyncio.create_task(_fix_platform_menu(tg_id))
+            return web.json_response({"ok": True, "plat": plat})
     if tg_id and await _reg_gated(tg_id):
         await _track(tg_id, "reg:gated")
         asyncio.create_task(_send_warmup(tg_id))

@@ -209,6 +209,7 @@
   "default_name": "trader",
   "reg_app_title": "Załóż konto",
   "reg_app_sub": "Podaj e-mail — wyślemy 6-cyfrowy kod. Bez hasła.",
+  "reg_app_mint_only": "🔐 Binodex w bocie otwiera się tylko dla konta założonego tutaj, przez MINT. Konto Binodex założone na stronie lub w aplikacji nie zostanie wpuszczone. Masz już takie? Podaj inny e-mail: nowe konto założymy w 30 sekund.",
   "reg_app_email_label": "E-mail",
   "reg_app_email_ph": "nazwa@mail.com",
   "reg_app_email_btn": "Otrzymaj kod",

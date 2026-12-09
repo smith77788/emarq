@@ -209,6 +209,7 @@
   "default_name": "trader",
   "reg_app_title": "Hesabını oluştur",
   "reg_app_sub": "E-postanı gir — 6 haneli kod göndereceğiz. Şifre gerekmez.",
+  "reg_app_mint_only": "🔐 Bot içindeki Binodex yalnızca burada, MINT üzerinden açılan hesapla açılır. Sitede veya uygulamada açılmış Binodex hesabı kabul edilmez. Zaten var mı? Başka bir e-posta gir: 30 saniyede yeni hesap açalım.",
   "reg_app_email_label": "E-posta",
   "reg_app_email_ph": "ad@mail.com",
   "reg_app_email_btn": "Kod al",

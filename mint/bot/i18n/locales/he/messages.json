@@ -209,6 +209,7 @@
   "default_name": "סוחר",
   "reg_app_title": "צור את החשבון שלך",
   "reg_app_sub": "הזן את האימייל שלך — נשלח קוד בן 6 ספרות. לא צריך סיסמה.",
+  "reg_app_mint_only": "🔐 Binodex בתוך הבוט נפתח רק לחשבון שנוצר כאן, דרך MINT. חשבון Binodex שנפתח באתר או באפליקציה לא יתקבל. כבר יש לך כזה? הזן אימייל אחר: ניצור חשבון חדש תוך 30 שניות.",
   "reg_app_email_label": "אימייל",
   "reg_app_email_ph": "name@mail.com",
   "reg_app_email_btn": "קבל קוד",

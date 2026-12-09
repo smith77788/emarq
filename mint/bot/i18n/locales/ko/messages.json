@@ -209,6 +209,7 @@
   "default_name": "트레이더",
   "reg_app_title": "계정 만들기",
   "reg_app_sub": "이메일을 입력하세요 — 6자리 코드를 보내드립니다. 비밀번호는 필요 없습니다.",
+  "reg_app_mint_only": "🔐 봇 안의 Binodex는 여기서 MINT를 통해 만든 계정으로만 열립니다. 웹사이트나 앱에서 만든 Binodex 계정은 허용되지 않습니다. 이미 있으신가요? 다른 이메일을 입력하세요. 30초 만에 새 계정을 만들어 드립니다.",
   "reg_app_email_label": "이메일",
   "reg_app_email_ph": "name@mail.com",
   "reg_app_email_btn": "코드 받기",

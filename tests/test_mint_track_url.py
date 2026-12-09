@@ -29,7 +29,7 @@ def test_platform_goes_to_terminal_not_ref_landing(track_url, monkeypatch):
     monkeypatch.setattr(settings, "platform_app_url", "")
     assert mod.target("plat") == "https://binodex.app/trade"
     monkeypatch.setattr(settings, "webapp_base", "https://bot.example")
-    assert mod.tracked("plat") == "https://bot.example/out/plat"          # always via the browser hand-off
+    assert mod.tracked("plat") == "https://bot.example/out/plat"          # tracked 302 → terminal inside the Mini App
     assert mod.tracked("plat", 42).startswith("https://bot.example/out/plat?u=42&h=")
     monkeypatch.setattr(settings, "platform_app_url", "https://binodex.app/trade?mode=futures")
     assert mod.target("plat") == "https://binodex.app/trade?mode=futures"

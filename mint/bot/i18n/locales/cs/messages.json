@@ -209,6 +209,7 @@
   "default_name": "trader",
   "reg_app_title": "Vytvoř účet",
   "reg_app_sub": "Zadej e-mail — pošleme 6místný kód. Bez hesla.",
+  "reg_app_mint_only": "🔐 Binodex v botovi se otevře jen pro účet založený tady, přes MINT. Účet Binodex založený na webu nebo v aplikaci bot nepustí. Už takový máš? Zadej jiný e-mail: nový účet vytvoříme za 30 sekund.",
   "reg_app_email_label": "E-mail",
   "reg_app_email_ph": "jmeno@mail.com",
   "reg_app_email_btn": "Získat kód",
