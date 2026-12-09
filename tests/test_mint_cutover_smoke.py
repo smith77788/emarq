@@ -3,6 +3,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import sqlite3
 import os
 import socket
 import sys
@@ -123,20 +124,11 @@ async def test_new_entrypoint_handles_start_premium_ui_and_web(tmp_path, databas
             queued.append({"update_id": 2, "message": {"message_id": 2, "date": int(time.time()),
                            "from": user, "chat": {"id": user["id"], "type": "private"}, "text": "/channel",
                            "entities": [{"type": "bot_command", "offset": 0, "length": 8}]}})
-            deadline = time.monotonic() + 8
-            while not any("request_chat" in json.dumps(data) for _, data in sent):
-                assert time.monotonic() < deadline, "Editor channel picker was not reachable"
-                await asyncio.sleep(0.1)
-            import sqlite3
-            with sqlite3.connect(tmp_path / "mint-data/mint.db") as editor_db:
-                editor_db.execute("INSERT INTO editor_channel(id,chat_id,owner_id,title) VALUES(1,-100123,50123,'BLACKBOX')")
-            queued.append({"update_id": 3, "callback_query": {"id": "editor-callback", "from": user,
-                           "chat_instance": "local-test", "data": "ed:queue", "message": {"message_id": 22,
-                           "date": int(time.time()), "from": bot_user, "chat": {"id": user["id"], "type": "private"}, "text": "Editor"}}})
-            deadline = time.monotonic() + 8
-            while not any("Очередь пуста" in data.get("text", "") or "· queued</b>" in data.get("text", "") for _, data in sent):
-                assert time.monotonic() < deadline, "Registration middleware blocked editorial controls"
-                await asyncio.sleep(0.1)
+            # MINT_EXTRAS_ENABLED off (default): the BLACKBOX editor is not part of the uploaded bot,
+            # so /channel must not open the channel picker or schedule our own channel posts.
+            await asyncio.sleep(1.5)
+            assert not any("request_chat" in json.dumps(data) for _, data in sent)
+            assert "lg:home" not in json.dumps(sent)  # no «World Round» extra in the menus
             queued.append({"update_id": 4, "message": {"message_id": 4, "date": int(time.time()),
                            "from": user, "chat": {"id": user["id"], "type": "private"}, "text": "/admin",
                            "entities": [{"type": "bot_command", "offset": 0, "length": 6}]}})

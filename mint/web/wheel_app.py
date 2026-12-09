@@ -543,8 +543,17 @@ if(PROMO){document.body.classList.add("promo");leds("promo")}
 """
 
 
+def _bot_mention() -> str:
+    """@username нашего бота (из getMe → settings.bot_public_url); переводы архива зашивают чужой."""
+    from bot.config import settings
+    uname = (settings.bot_public_url or "").rstrip("/").rsplit("/", 1)[-1]
+    return f"@{uname}" if uname and "." not in uname else "Telegram"
+
+
 def _texts(lang: str) -> dict[str, str]:
-    return {k: t(f"wheel_app_{k}", lang=lang) for k in _TEXT_KEYS}
+    out = {k: t(f"wheel_app_{k}", lang=lang) for k in _TEXT_KEYS}
+    out["err_auth"] = out["err_auth"].replace("@mintstyle_bot", _bot_mention())
+    return out
 
 
 def season_theme(now: datetime | None = None) -> str:

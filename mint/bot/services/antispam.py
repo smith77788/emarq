@@ -39,8 +39,37 @@ FLOOD_CB = 60              # нажатий за окно → мут
 MUTE_S = 3600              # мут на час
 
 # Наши ссылки/упоминания — не спам (реф-текст MINT, канал, брокер, мини-апки).
-_OWN = ("mintstyle_bot", "binodex", "binopartner", "bdclick.app", "nfsspace.com",
-        "t.me/m/-lw5_a90nziy", "t.me/+4niwue1fx8g3ogqy", "t.me/share")
+# Чужие ссылки из архива (их бот, канал, домен) сюда не входят: «своими» считаются брокер,
+# t.me/share и НАШИ адреса из настроек/админки (бот, канал, менеджер, веб-апп) — см. _own().
+_OWN = ("binodex", "binopartner", "bdclick.app", "t.me/share")
+
+
+def _own() -> tuple[str, ...]:
+    from urllib.parse import urlparse
+
+    from bot.config import settings
+    extra: list[str] = []
+    try:
+        from bot.services.bot_links import manager_url
+        mgr = manager_url()
+    except Exception:  # noqa: BLE001 — до init ссылок
+        mgr = ""
+    for url in (settings.bot_public_url, settings.community_url, settings.support_url, mgr,
+                settings.partner_ref_url, settings.platform_deposit_url):
+        u = (url or "").strip().lower()
+        if u.startswith(("https://t.me/", "http://t.me/")):
+            extra.append(u.split("://", 1)[1].rstrip("/"))
+            tail = u.rstrip("/").rsplit("/", 1)[-1]
+            if tail and not tail.startswith("+"):
+                extra.append(tail)
+        elif u:
+            host = urlparse(u).netloc
+            if host:
+                extra.append(host)
+    host = urlparse(settings.webapp_base or "").netloc.lower()
+    if host:
+        extra.append(host)
+    return _OWN + tuple(x for x in extra if x)
 _LINK_RE = re.compile(r"(https?://\S+|www\.\S+|(?:t|telegram)\.me/\S+|tg://\S+)", re.I)
 
 _banned: set[int] = set()
@@ -156,7 +185,7 @@ def _foreign_links(msg: Message) -> list[str]:
     found += _LINK_RE.findall(text)
     if msg.reply_markup and getattr(msg.reply_markup, "inline_keyboard", None):  # пересланная реклама с кнопками
         found += [b.url for row in msg.reply_markup.inline_keyboard for b in row if b.url]
-    own = _OWN + ((_bot_username,) if _bot_username else ()) + tuple(settings.support_names)
+    own = _own() + ((_bot_username,) if _bot_username else ()) + tuple(settings.support_names)
     out = []
     for f in found:
         low = f.lower()

@@ -169,8 +169,9 @@ def home_kb(mode_demo: bool = True) -> InlineKeyboardMarkup:
          InlineKeyboardButton(text=t("btn_levels"), callback_data="demo:levels", icon_custom_emoji_id=TROPHY)],
         [InlineKeyboardButton(text=t("btn_faq"), callback_data="demo:faq", style=faq_style, icon_custom_emoji_id=QUESTION)],
         [InlineKeyboardButton(text=t("btn_invite"), callback_data="demo:invite", icon_custom_emoji_id=GIFT)],
-        [InlineKeyboardButton(text=_league_btn(), callback_data="lg:home")],
     ]
+    if settings.mint_extras_enabled:  # «Мировой раунд» — надстройка, в исходном MINT её нет
+        rows.append([InlineKeyboardButton(text=_league_btn(), callback_data="lg:home")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
