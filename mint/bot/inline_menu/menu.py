@@ -50,6 +50,14 @@ PREFETCH = 8               # live price in the card text when this few pairs are
 AI_CARDS = 3               # MINT AI calls offered for one query
 _PAIRS_TTL = 60.0
 
+def games() -> bool:
+    """Раунды, Живой зал, лиги и прогнозы MINT AI — надстройки (MINT_EXTRAS_ENABLED). ШЕФ 09.12:
+    inline-меню остаётся в формате исходного MINT — пары, выплаты, посты, разделы — без раундов."""
+    return settings.mint_extras_enabled
+
+
+_GAME_CATS = frozenset({"hall", "round", "ai", "board", "vs", "leagues", "stats"})
+
 CATEGORIES = (("cat_hall", "зал", "hall"), ("cat_round", "раунд", "round"), ("cat_pairs", "пары", "pairs"),
               ("cat_posts", "посты", "posts"), ("cat_menu", "разделы", "sections"))
 
@@ -346,10 +354,11 @@ def post_cards(x: Ctx) -> list[InlineQueryResultArticle]:
              tr("p_short", x.lang, welcome=_welcome()), _kb(open_btn), x.img("in-market")),
         card("post:how", tr("p_how_t", x.lang), tr("p_how_d", x.lang),
              tr("p_how", x.lang), _kb(open_btn), x.img("level-1")),
+    ] + ([] if not games() else [
         card("post:dare", tr("p_dare_t", x.lang), tr("p_dare_d", x.lang), tr("p_dare", x.lang),
              _kb([InlineKeyboardButton(text=tr("btn_play", x.lang), switch_inline_query_current_chat="раунд")],
                  open_btn), x.img("level-3")),
-    ]
+    ])
 
 
 async def section_cards(x: Ctx, pairs: list[dict[str, Any]] | None = None) -> list[InlineQueryResultArticle]:
@@ -357,22 +366,25 @@ async def section_cards(x: Ctx, pairs: list[dict[str, Any]] | None = None) -> li
     open_btn = [InlineKeyboardButton(text=tr("btn_open", x.lang), url=x.ref)]
     out: list[InlineQueryResultArticle] = []
     week = store.week_key()
-    rank, row = await store.standing(week, x.tg_id)
+    rank, row = await store.standing(week, x.tg_id) if games() else (None, None)
     if rank and row:
         out.append(card("s:rank", tr("s_rank_t", x.lang, rank=rank), tr("s_rank_d", x.lang),
                         tr("s_rank", x.lang, rank=rank, week=week, points=row["points"]),
                         _kb([InlineKeyboardButton(text=tr("btn_play", x.lang), url=x.ref)]), x.img("level-5")))
-    out += [await extras.me_card(x), await extras.invite_card(x)]
+    out += ([await extras.me_card(x)] if games() else []) + [await extras.invite_card(x)]
     out.append(card("s:demo", tr("s_demo_t", x.lang), tr("s_demo_d", x.lang, welcome=_welcome()),
                     tr("s_demo", x.lang, welcome=_welcome()), _kb(open_btn), x.img("level-2")))
-    out += [await extras.top_card(x), await extras.vs_card(x), await extras.leagues_card(x),
-            extras.sessions_card(x)]
+    if games():
+        out += [await extras.top_card(x), await extras.vs_card(x), await extras.leagues_card(x)]
+    out.append(extras.sessions_card(x))
     if pairs:
         out.append(await extras.digest_card(x, pairs))
-    out += [
+    if games():
+        out.append(
         card("s:group", tr("s_group_t", x.lang), tr("s_group_d", x.lang), tr("s_group", x.lang),
              _kb([InlineKeyboardButton(text=tr("btn_add_group", x.lang), url=f"https://t.me/{x.bot}?startgroup=league")],
-                 open_btn), x.img("level-4")),
+                 open_btn), x.img("level-4")))
+    out += [
         extras.help_card(x),
         card("s:faq", tr("s_faq_t", x.lang), tr("s_faq_d", x.lang), tr("s_faq", x.lang), _kb(open_btn)),
         card("s:safe", tr("s_safe_t", x.lang), tr("s_safe_d", x.lang), tr("s_safe", x.lang, bot=x.bot),
@@ -384,7 +396,7 @@ async def section_cards(x: Ctx, pairs: list[dict[str, Any]] | None = None) -> li
 async def hall_cards(x: Ctx, rest: str = "") -> list[InlineQueryResultArticle]:
     from bot.autopilot import core as autopilot
     from bot.floor.handlers import board_article, hall_article
-    if not autopilot.enabled("hall"):
+    if not games() or not autopilot.enabled("hall"):
         return []
     return [await hall_article(x.tg_id, x.first_name, rest, x.lang), await board_article(x.lang, x.bot)]
 
@@ -392,7 +404,7 @@ async def hall_cards(x: Ctx, rest: str = "") -> list[InlineQueryResultArticle]:
 async def round_cards(x: Ctx) -> list[InlineQueryResultArticle]:
     from bot.autopilot import core as autopilot
     from bot.league.handlers import round_article
-    if not autopilot.enabled("round"):
+    if not games() or not autopilot.enabled("round"):
         return []
     item = await round_article(x.lang)
     return [item] if item is not None else []
@@ -401,7 +413,7 @@ async def round_cards(x: Ctx) -> list[InlineQueryResultArticle]:
 async def ai_cards(pairs: list[dict[str, Any]], it: Intent, x: Ctx) -> list[InlineQueryResultArticle]:
     from bot.autopilot import core as autopilot
     from bot.inline_menu import live_ai
-    if not autopilot.enabled("ai_cards"):
+    if not games() or not autopilot.enabled("ai_cards"):
         return []
     found = pick_pairs(pairs, it) if it.pair_filter else [p for p in pairs if p.get("type") == "currency"] or pairs
     return [await live_ai.article(p, x.tg_id, x.lang, x.bot) for p in found[:AI_CARDS]]
@@ -444,6 +456,8 @@ async def _build(it: Intent, start: int, x: Ctx) -> tuple[list[InlineQueryResult
               "board": lambda: _one(extras.top_card(x)), "vs": lambda: _one(extras.vs_card(x)),
               "leagues": lambda: _one(extras.leagues_card(x)), "stats": lambda: _one(extras.me_card(x)),
               "invite": lambda: _one(extras.invite_card(x))}
+    if it.category in _GAME_CATS and not games():
+        it.category = "menu"          # «раунд», «зал», «топ»… без надстроек → обычные разделы MINT
     if it.category in simple:
         return await simple[it.category](), ""
     if it.category == "posts":
@@ -521,7 +535,7 @@ async def console_text(tg_id: int, lang: str) -> str:
     from bot.league import store
     lead = await get_lead(tg_id) or {}
     if lead.get("access_token_enc") or lead.get("binodex_user_id"):
-        rank, _ = await store.standing(store.week_key(), tg_id)
+        rank, _ = await store.standing(store.week_key(), tg_id) if games() else (None, None)
         tokens = int(lead.get("tokens") or 0)
         return tr("console_rank", lang, tokens=tokens, rank=rank) if rank else tr("console_reg", lang, tokens=tokens)
     return tr("console_new", lang, welcome=_welcome())
@@ -531,7 +545,7 @@ def picker(lang: str) -> tuple[str, InlineKeyboardMarkup]:
     """The bot's reply to ?start=cats: each category re-opens the inline field in a chat the user picks."""
     ru = lang_of(lang) == "ru"
     rows = [[InlineKeyboardButton(text=tr(key, lang), switch_inline_query=ru_word if ru else en_word)]
-            for key, ru_word, en_word in CATEGORIES]
+            for key, ru_word, en_word in CATEGORIES if games() or key not in ("cat_hall", "cat_round")]
     rows.append([InlineKeyboardButton(text=tr("btn_home", lang), callback_data="trade:start")])
     return tr("picker", lang), InlineKeyboardMarkup(inline_keyboard=rows)
 

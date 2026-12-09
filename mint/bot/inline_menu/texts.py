@@ -14,7 +14,7 @@ TEXTS: dict[str, dict[str, str]] = {
         # the button above the results: a personal console
         "console_reg": "💎 {tokens} Минтов · мой MINT",
         "console_new": "🎁 Демо без депозита · {welcome} Минтов",
-        "console_pick": "📂 Разделы: зал · раунд · пары · посты",
+        "console_pick": "📂 Разделы: пары · посты · меню",
         # the picker the console opens in the bot (?start=cats)
         "picker": "<b>Что отправить в чат?</b>\n\n"
                   "Выберите раздел: вы вернётесь в нужный чат, и там откроется список готовых карточек. "
@@ -70,12 +70,12 @@ TEXTS: dict[str, dict[str, str]] = {
         "s_faq": "❓ <b>MINT AUTOBOT: коротко</b>\n\n"
                  "• Регистрация на Binodex прямо в боте.\n• Демо: Минты на старте, без депозита.\n"
                  "• Пополнение и вывод через окно Binodex в боте.\n• Подробный FAQ — в главном меню бота.\n{risk}",
-        "nothing_t": "Ничего не нашли", "nothing_d": "Попробуйте: раунд, пары, otc, eur, топ, посты, разделы",
+        "nothing_t": "Ничего не нашли", "nothing_d": "Попробуйте: пары, otc, eur, посты, разделы",
     },
     "en": {
         "console_reg": "💎 {tokens} Mints · my MINT",
         "console_new": "🎁 Demo, no deposit · {welcome} Mints",
-        "console_pick": "📂 Sections: hall · round · pairs · posts",
+        "console_pick": "📂 Sections: pairs · posts · menu",
         "picker": "<b>What to send to the chat?</b>\n\n"
                   "Pick a section: you go back to the chat and a list of ready cards opens there. "
                   "Nothing is sent until you tap a card yourself.",
@@ -128,7 +128,7 @@ TEXTS: dict[str, dict[str, str]] = {
                  "• Binodex sign-up right in the bot.\n• Demo: Mints to start, no deposit.\n"
                  "• Deposit and withdrawal through the Binodex window in the bot.\n"
                  "• The full FAQ is in the bot's main menu.\n{risk}",
-        "nothing_t": "Nothing found", "nothing_d": "Try: round, pairs, otc, eur, top, posts, sections",
+        "nothing_t": "Nothing found", "nothing_d": "Try: pairs, otc, eur, posts, sections",
     },
 }
 
@@ -194,14 +194,12 @@ TEXTS["ru"].update({
     "calc_card": "🧮 <b>Калькулятор выплаты</b>\n\nСтавка: <b>${stake}</b> · выплата {payout}%\n"
                  "✅ Прогноз верный: <b>+${win}</b> (вернётся ${back})\n❌ Прогноз неверный: <b>−${stake}</b>\n\n"
                  "Выплата меньше 100%: чтобы выйти в плюс, нужно угадывать больше {be}% сделок.\n{risk}",
-    "dg_t": "📰 Дайджест рынка", "dg_d": "Выплаты, движения за час, точность ИИ — одной карточкой",
-    "dg_card": "📰 <b>Дайджест MINT · {hm}</b>\n\n<b>Топ выплат</b>\n{top}\n\n<b>За час</b>\n{moves}\n\n{ai}\n\n{risk}",
+    "dg_t": "📰 Дайджест рынка", "dg_d": "Выплаты и движения за час — одной карточкой",
+    "dg_card": "📰 <b>Дайджест MINT · {hm}</b>\n\n<b>Топ выплат</b>\n{top}\n\n<b>За час</b>\n{moves}\n\n{ai}{risk}",
     "dg_nomoves": "Котировки обновляются",
-    "help_t": "💡 Как пользоваться меню", "help_d": "Примеры запросов: зал, eur 5м, 100 92, избранное",
+    "help_t": "💡 Как пользоваться меню", "help_d": "Примеры запросов: eur 5м, 100 92, избранное",
     "help_card": "💡 <b>@{bot} в любом чате</b>\n\n"
-                 "• <code>@{bot} зал</code> — живой зал: чат торгует командой\n"
                  "• <code>@{bot} eur 5м</code> — график пары, таймфрейм 1м/5м/15м/1ч\n"
-                 "• <code>@{bot} ии btc</code> — живой прогноз MINT AI\n"
                  "• <code>@{bot} евро</code>, <code>биткоин</code>, <code>золото</code> — поиск по-русски\n"
                  "• <code>@{bot} растут</code> / <code>падают</code> — движения за час\n"
                  "• <code>@{bot} 100 92</code> — калькулятор выплаты\n"
@@ -262,14 +260,12 @@ TEXTS["en"].update({
     "calc_card": "🧮 <b>Payout calculator</b>\n\nStake: <b>${stake}</b> · payout {payout}%\n"
                  "✅ Right call: <b>+${win}</b> (you get ${back} back)\n❌ Wrong call: <b>−${stake}</b>\n\n"
                  "The payout is below 100%: to come out ahead you must be right on more than {be}% of trades.\n{risk}",
-    "dg_t": "📰 Market digest", "dg_d": "Payouts, hourly moves, AI accuracy in one card",
-    "dg_card": "📰 <b>MINT digest · {hm}</b>\n\n<b>Top payouts</b>\n{top}\n\n<b>This hour</b>\n{moves}\n\n{ai}\n\n{risk}",
+    "dg_t": "📰 Market digest", "dg_d": "Payouts and hourly moves in one card",
+    "dg_card": "📰 <b>MINT digest · {hm}</b>\n\n<b>Top payouts</b>\n{top}\n\n<b>This hour</b>\n{moves}\n\n{ai}{risk}",
     "dg_nomoves": "Quotes are updating",
-    "help_t": "💡 How to use the menu", "help_d": "Examples: hall, eur 5m, 100 92, favorites",
+    "help_t": "💡 How to use the menu", "help_d": "Examples: eur 5m, 100 92, favorites",
     "help_card": "💡 <b>@{bot} in any chat</b>\n\n"
-                 "• <code>@{bot} hall</code> — Live Hall: the chat trades as a team\n"
                  "• <code>@{bot} eur 5m</code> — pair chart, timeframe 1m/5m/15m/1h\n"
-                 "• <code>@{bot} ai btc</code> — a live MINT AI call\n"
                  "• <code>@{bot} euro</code>, <code>bitcoin</code>, <code>gold</code> — plain-word search\n"
                  "• <code>@{bot} rising</code> / <code>falling</code> — hourly moves\n"
                  "• <code>@{bot} 100 92</code> — payout calculator\n"

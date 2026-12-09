@@ -228,11 +228,12 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     extras = settings.mint_extras_enabled  # ШЕФ 09.12: по умолчанию — ровно загруженный MINT, без надстроек
     from bot.autopilot.sources import router as sources_router
     dp.include_router(sources_router)  # /sources — откуда пришли игроки (только владельцам, не рассылка)
+    # ШЕФ 09.12: inline-меню остаётся всегда — в формате MINT (пары, выплаты, посты), без раундов/зала.
+    from bot.inline_menu.menu import router as inline_menu_router
+    dp.include_router(inline_menu_router)  # inline-меню (@бот в любом чате) + ?start=cats — ДО registration
     if extras:
         from bot.editor.handlers import router as editor_router
         dp.include_router(editor_router)
-        from bot.inline_menu.menu import router as inline_menu_router
-        dp.include_router(inline_menu_router)  # inline-меню (@бот в любом чате) + ?start=cats — ДО registration
         from bot.autopilot.handlers import router as autopilot_router
         dp.include_router(autopilot_router)  # /autopilot — пульт владельца (только админы)
         from bot.autopilot.retention import router as retention_router
