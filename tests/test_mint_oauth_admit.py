@@ -98,12 +98,8 @@ def test_regular_lead_still_checked(oauth, monkeypatch):
     assert asyncio.run(oauth._account_admitted(123456, 999)) is False
 
 
-def test_platform_page_opens_only_on_tap(oauth):
+def test_platform_page_replaces_only_the_loaded_document(oauth):
     page = oauth._PLAT_PAGE
-    script = page[page.index("<script>\n"):]
-    # openLink needs a user gesture in Telegram: it may only run inside the click handler,
-    # and the Mini App must not close itself on load (it flashed and vanished).
-    handler = script[script.index('getElementById("go").addEventListener'):]
-    before = script[:script.index('getElementById("go").addEventListener')]
-    assert "openLink" not in before and "close()" not in before
-    assert "openLink" in handler
+    assert 'location.replace(document.getElementById("terminal").href)' in page
+    assert 'name="referrer" content="no-referrer"' in page
+    assert "openLink" not in page and "close()" not in page and "initData" not in page
