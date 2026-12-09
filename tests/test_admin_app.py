@@ -155,6 +155,32 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
             await db.execute("UPDATE leads SET first_name='=HYPERLINK(1)' WHERE tg_id=555"); await db.commit()
         data = (await admin_ops.leads_csv('all')).decode('utf-8-sig')
         self.assertIn("'=HYPERLINK", data); self.assertIn('lead@example.org', data)
+    async def test_attention_and_env(self):
+        st, d = await self.call('owner', 'attention')
+        ids = {x['id'] for x in d['items']}
+        self.assertIn('manager', ids); self.assertIn('hot', ids)
+        self.assertEqual(d['counts']['leads'], 1); self.assertEqual(d['counts']['links'], 1)
+        await runtime_flags.set_flag(runtime_flags.HALT, True, 100)
+        st, d = await self.call('owner', 'attention')
+        self.assertEqual(d['items'][0]['id'], 'halted')          # самое срочное — первым
+        st, d = await self.call('editor', 'attention')
+        self.assertEqual(st, 200); self.assertEqual(d['items'], [])  # редактор не видит лидов/ссылок
+        self.assertEqual((await self.call('editor', 'env'))[0], 403)
+        settings.partner_api_key = 'pk_live_zzqq_VALUE_123'
+        settings.telegram_bot_token = '123:zzqq_TOKEN'
+        try:
+            r = await self.client.post('/api/admin/env', json={'tgdata': 'owner'})
+            raw = await r.text(); d = json.loads(raw)
+        finally:
+            settings.partner_api_key = ''; settings.telegram_bot_token = ''
+        self.assertNotIn('zzqq', raw)
+        items = {x['name']: x for g in d['groups'] for x in g['items']}
+        self.assertTrue(items['PARTNER_API_KEY']['secret']); self.assertEqual(items['PARTNER_API_KEY']['value'], '••••••')
+        self.assertEqual(items['BOT_PUBLIC_URL']['value'], 'https://t.me/BLACK_ORBIS_BOT')
+
+    async def test_page_shell(self):
+        text = await (await self.client.get('/admin-app')).text()
+        self.assertIn('const SECTIONS=', text); self.assertNotIn('/*__JS__*/', text); self.assertNotIn('/*__CSS__*/', text)
 unittest.main()
 '''
     env = {**os.environ, 'PYTHONPATH': str(Path(__file__).resolve().parents[1]/'mint'), 'DB_PATH': str(tmp_path/'adm.db')}

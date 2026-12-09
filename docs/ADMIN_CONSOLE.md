@@ -46,3 +46,15 @@ Screens, direct callbacks and FSM inputs all enforce authorization server-side.
 Tests cover atomic enrollment, expiry and reuse, scope separation, protected
 owners, immediate revocation, forged callbacks, denied-entry explanations, actual
 menus before broker registration and command-secret redaction.
+
+## Visual panel (Mini App `/admin-app`)
+
+Source lives in `mint/web/admin_ui/` (`index.html`, `admin.css`, `admin.js`) and is assembled into one
+no-store response by `mint/web/admin_app.py`. Navigation is a single header button with the current
+section; tapping it opens all sections grouped (Работа с лидами, Контент, Аналитика, Управление), each
+with a one-line purpose and a counter of open items.
+
+- «Главное»: the «Требует внимания» queue (`attention` action), today's KPIs and quick actions.
+- «Переменные» (`env`, owner only): bot settings grouped, secrets shown only as set/unset — no characters leak.
+- New sections: add an entry to `SECTIONS` in `admin.js`; to feed the attention queue, call
+  `bot.services.admin_panel.register(async_source)` returning items `{id, level, text, tab, count?, hint?}`.

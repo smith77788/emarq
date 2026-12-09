@@ -1,0 +1,201 @@
+// Визуальная админка BLACKBOX. Разделы — в реестре SECTIONS: id, группа, подпись, иконка, «зачем» и функция-отрисовка.
+// Новый раздел = запись в SECTIONS + функция (view) => {...}. Права всё равно проверяет сервер на каждый запрос.
+const tg=window.Telegram&&Telegram.WebApp;try{tg.ready();tg.expand();tg.setHeaderColor("#0b0d12");tg.setBackgroundColor("#0b0d12")}catch(e){}
+const $=s=>document.querySelector(s);let ME=null,TAB="home",ATT={items:[],counts:{}};
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const usd=c=>"$"+(Math.round(c)/100).toLocaleString("ru-RU",{minimumFractionDigits:0,maximumFractionDigits:2});
+const dt=ts=>ts?new Date(ts*1000).toLocaleString("ru-RU",{timeZone:"Europe/Kyiv",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}):"—";
+function toast(t){const e=$("#toast");e.textContent=t;e.style.display="block";clearTimeout(e._t);e._t=setTimeout(()=>e.style.display="none",2600)}
+function ask(t){return new Promise(r=>{try{tg.showConfirm(t,ok=>r(!!ok))}catch(e){r(window.confirm(t))}})}
+function haptic(){try{tg.HapticFeedback.impactOccurred("light")}catch(e){}}
+async function api(a,extra,quiet){const r=await fetch("/api/admin/"+a,{method:"POST",headers:{"Content-Type":"application/json"},
+ body:JSON.stringify(Object.assign({tgdata:tg?tg.initData:""},extra||{}))});let d={};try{d=await r.json()}catch(e){}
+ if(!r.ok){throw new Error(d.error==="auth"?"Нет доступа. Открой панель из бота кнопкой в /admin.":(d.error||("Ошибка "+r.status)))}
+ if(d.error&&!quiet)toast(d.error);return d}
+
+// ─────────── разделы ───────────
+const G_WORK="Работа с лидами",G_CONTENT="Контент",G_DATA="Аналитика",G_MANAGE="Управление";
+const SECTIONS=[
+ {id:"home",group:"",icon:"🏠",label:"Главное",desc:"Что требует внимания прямо сейчас и быстрые действия.",staff:true,draw:home},
+ {id:"leads",group:G_WORK,icon:"👥",label:"Лиды",desc:"Поиск и сегменты. В карточке: минты, заметки, сообщение от бота, бан.",draw:leads},
+ {id:"push",group:G_WORK,icon:"📣",label:"Рассылки",desc:"Сообщение сегменту лидов: проба себе, запуск, история.",draw:push},
+ {id:"chan",group:G_CONTENT,icon:"📰",label:"Канал",desc:"Очередь публикаций и пауза постинга.",staff:true,draw:chan},
+ {id:"links",group:G_CONTENT,icon:"🔗",label:"Ссылки",desc:"Менеджер, реф-ссылка, пополнение, канал. Меняются сразу, без деплоя.",draw:links},
+ {id:"stats",group:G_DATA,icon:"📈",label:"Статистика",desc:"Депозиты по постбэкам, 14 дней, воронка и Partner API Binodex.",draw:stats},
+ {id:"flags",group:G_MANAGE,icon:"🎛",label:"Тумблеры",desc:"Автоматические пуши лидам и стоп-кран.",draw:flags},
+ {id:"env",group:G_MANAGE,icon:"🧩",label:"Переменные",desc:"Что задано в Railway. Секреты скрыты, только просмотр.",draw:envs},
+ {id:"team",group:G_MANAGE,icon:"🛡",label:"Команда и журнал",desc:"Кто имеет доступ к панели и кто что менял.",draw:team},
+ {id:"sys",group:G_MANAGE,icon:"⚙️",label:"Система",desc:"Версия, база, интеграции, резервная копия.",draw:sys},
+];
+const allowed=()=>SECTIONS.filter(s=>ME.role==="owner"||s.staff);
+const cur=()=>SECTIONS.find(s=>s.id===TAB)||SECTIONS[0];
+function badge(id){const n=ATT.counts[id];if(!n)return"";const lv=ATT.items.filter(x=>x.tab===id).map(x=>x.level);
+ return `<span class="badge ${lv.includes("bad")?"bad":lv.includes("warn")?"warn":""}">${n>99?"99+":n}</span>`}
+function head(){const s=cur();$("#secI").textContent=s.icon;$("#secL").textContent=s.label;
+ const other=Object.entries(ATT.counts).filter(([k])=>k!==TAB).reduce((a,[,n])=>a+n,0);$("#secW").textContent=other?"дела: "+other:"";
+ let h="",g=null;for(const x of allowed()){if(x.group!==g){g=x.group;if(g)h+=`<p>${esc(g)}</p>`}
+  h+=`<button data-k="${x.id}" class="${x.id===TAB?"on":""}"><span class="mi">${x.icon}</span><span class="mt"><b>${esc(x.label)}</b><span>${esc(x.desc)}</span></span>${badge(x.id)}</button>`}
+ $("#menu").innerHTML=h;$("#menu").querySelectorAll("button").forEach(b=>b.onclick=()=>go(b.dataset.k))}
+function menu(open){$("#menu").hidden=!open;$("#sec").setAttribute("aria-expanded",String(open))}
+$("#sec").onclick=()=>{haptic();menu($("#menu").hidden)};
+document.addEventListener("pointerdown",e=>{if(!$("#top").contains(e.target))menu(false)});
+document.addEventListener("keydown",e=>{if(e.key==="Escape")menu(false)});
+function go(id,opts){TAB=id;menu(false);haptic();if(opts&&opts.segment)LQ={q:"",segment:opts.segment,page:0};head();render();window.scrollTo(0,0)}
+function backBtn(fn){try{if(fn){tg.BackButton.onClick(window._bb=()=>{tg.BackButton.offClick(window._bb);tg.BackButton.hide();fn()});tg.BackButton.show()}
+ else{if(window._bb)tg.BackButton.offClick(window._bb);tg.BackButton.hide()}}catch(e){}}
+async function refreshAttention(){try{ATT=await api("attention",{},true);head()}catch(e){}}
+async function render(){const v=$("#view");backBtn(null);v.innerHTML='<div class="empty">Загрузка…</div>';const s=cur();
+ try{const box=document.createElement("div");await s.draw(box);v.innerHTML=`<div class="desc">${esc(s.desc)}</div>`;v.appendChild(box)}
+ catch(e){v.innerHTML=`<div class="alert bad">${esc(e.message)}</div>`}}
+function kpi(l,v,s){return `<div class="card kpi"><div class="l">${esc(l)}</div><div class="v">${esc(v)}</div>${s?`<div class="s">${esc(s)}</div>`:""}</div>`}
+
+// ─────────── Главное ───────────
+async function home(v){const [d]=await Promise.all([api("overview"),refreshAttention()]);const m=d.macro;let h="";
+ const q=ATT.items;h+=`<h2 style="margin-top:0">Требует внимания</h2><div class="card q">${q.length?q.map((x,i)=>`<div class="row tap" data-i="${i}"><span class="dot ${x.level}"></span><div class="t"><div>${esc(x.text)}</div>${x.hint?`<div class="mut">${esc(x.hint)}</div>`:""}</div><span class="mut">›</span></div>`).join(""):'<div class="row"><span class="dot" style="background:var(--ok)"></span><div class="t">Всё спокойно</div></div>'}</div>`;
+ h+=`<h2>Сегодня</h2><div class="grid g4">${kpi("Лиды",m.total,"+"+d.new_24h+" за сутки")}${kpi("Рега",m.registered,m.total?Math.round(m.registered*100/m.total)+"%":"")}
+  ${kpi("Депы",m.deposited,m.registered?Math.round(m.deposited*100/m.registered)+"% от рег":"")}${d.deposits?kpi("Сумма 24ч",usd(d.deposits["24h"].cents),d.deposits["24h"].count+" деп."):kpi("Горячие",d.hot,"за час")}</div>`;
+ if(ME.role==="owner"){h+=`<h2>Быстрые действия</h2><div class="acts">
+  <button data-go="leads" data-seg="hot">🔥 Горячие лиды</button><button data-go="push">📣 Новая рассылка</button>
+  <button data-go="links">🔗 Менеджер и ссылки</button><button id="qh" class="${d.halted?"":"red"}">${d.halted?"▶️ Снять стоп-кран":"🛑 Стоп-кран"}</button></div>`}
+ v.innerHTML=h;
+ v.querySelectorAll(".row[data-i]").forEach(r=>r.onclick=()=>{const x=q[+r.dataset.i];go(x.tab,{segment:x.segment})});
+ v.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>go(b.dataset.go,{segment:b.dataset.seg}));
+ const qh=v.querySelector("#qh");if(qh)qh.onclick=async()=>{const on=!d.halted;if(on&&!await ask("Остановить ВСЕ автоматические рассылки?"))return;await api("halt",{on});toast(on?"Рассылки остановлены":"Рассылки возобновлены");render()}}
+
+// ─────────── Статистика ───────────
+function chart(series){const W=340,H=110,P=14,n=series.length,mx=Math.max(1,...series.map(x=>Math.max(x.leads,x.deposits)));const bw=(W-P*2)/n;
+ let g="";series.forEach((x,i)=>{const h1=(H-28)*x.leads/mx,h2=(H-28)*x.deposits/mx,X=P+i*bw;
+  g+=`<rect x="${X+1}" y="${H-16-h1}" width="${bw/2-2}" height="${h1}" rx="2" fill="#3b82f6"><title>${esc(x.day)}: ${x.leads} лидов</title></rect>`;
+  g+=`<rect x="${X+bw/2}" y="${H-16-h2}" width="${bw/2-2}" height="${h2}" rx="2" fill="#22c55e"><title>${esc(x.day)}: ${x.deposits} деп.</title></rect>`;
+  if(i%2===0)g+=`<text x="${X+bw/2}" y="${H-4}" text-anchor="middle">${esc(x.day)}</text>`});
+ return `<svg viewBox="0 0 ${W} ${H}" width="100%">${g}</svg><div class="mut"><span style="color:#3b82f6">■</span> новые лиды &nbsp; <span style="color:#22c55e">■</span> депозиты (лиды)</div>`}
+async function stats(v){const d=await api("overview");const m=d.macro;let h="";
+ h+=`<div class="grid g4">${kpi("Всего лидов",m.total,"+"+d.new_7d+" за 7 дн")}${kpi("Рега",m.registered,m.total?Math.round(m.registered*100/m.total)+"% от лидов":"")}
+  ${kpi("Задепали",m.deposited,m.registered?Math.round(m.deposited*100/m.registered)+"% от рег":"")}${kpi("Горячие",d.hot,"оплата за час")}</div>`;
+ if(d.deposits){const D=d.deposits;h+=`<h2>Депозиты (по постбэкам)</h2><div class="grid g4">${kpi("Сутки",usd(D["24h"].cents),D["24h"].count+" деп. · "+D["24h"].leads+" лид.")}
+  ${kpi("7 дней",usd(D["7d"].cents),D["7d"].count+" деп. · "+D["7d"].leads+" лид.")}${kpi("30 дней",usd(D["30d"].cents),D["30d"].count+" деп.")}
+  ${kpi("Ср. чек 30д",D["30d"].count?usd(D["30d"].cents/D["30d"].count):"—","")}</div>`}
+ h+=`<h2>14 дней</h2><div class="card">${chart(d.series)}</div>`;
+ const fmax=Math.max(1,...d.funnel.map(x=>x.count));const live=d.funnel.filter(x=>x.count);
+ h+=`<h2>Где стоят лиды</h2><div class="card">${live.length?live.map(x=>`<div class="row"><div class="t"><div>${esc(x.label)}</div><div class="bar"><i style="width:${x.count*100/fmax}%"></i></div></div><b>${x.count}</b></div>`).join(""):'<div class="empty">Нет данных по подшагам</div>'}</div>`;
+ h+=`<h2>Binodex (Partner API)</h2><div class="card" id="pstats"><div class="mut">Загрузка…</div></div>`;v.innerHTML=h;
+ api("stats",{},true).then(s=>{const b=v.querySelector("#pstats");b.innerHTML=s.ok?`<div class="grid g4">${kpi("Клики сегодня",s.today.clicks,"всего "+s.overall.clicks)}${kpi("Реги сегодня",s.today.registrations,"всего "+s.overall.registrations)}
+  ${kpi("Депы сегодня",s.today.deposits,"всего "+s.overall.deposits)}${kpi("FTD всего",s.overall.ftd,"трейдеров сегодня "+s.today.traders)}</div>`:`<div class="mut">${esc(s.error)}</div>`}).catch(e=>{v.querySelector("#pstats").innerHTML=`<div class="mut">${esc(e.message)}</div>`})}
+
+// ─────────── Лиды ───────────
+let LQ={q:"",segment:"all",page:0};
+async function leads(v){const segs=[["all","Все"],["hot","🔥 Горячие"],["unreg","Без реги"],["reg","Рега без депа"],["dep","Задепали"]];
+ v.innerHTML=`<input id="q" placeholder="ID, email или имя" value="${esc(LQ.q)}" enterkeyhint="search"><div class="chips">${segs.map(([k,l])=>`<button class="chip ${LQ.segment===k?"on":""}" data-s="${k}">${l}</button>`).join("")}</div><div id="list"></div>`;
+ v.querySelector("#q").onkeydown=e=>{if(e.key==="Enter"){LQ.q=e.target.value;LQ.page=0;e.target.blur();loadLeads(v)}};
+ v.querySelectorAll(".chip").forEach(b=>b.onclick=()=>{LQ.segment=b.dataset.s;LQ.page=0;haptic();leads(v)});await loadLeads(v)}
+async function loadLeads(v){const d=await api("leads",LQ);const L=v.querySelector("#list");if(!L)return;
+ const stage=x=>x.dep?'<span class="tag ok">деп</span>':x.reg?'<span class="tag blue">рега</span>':'<span class="tag">лид</span>';
+ L.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;margin:2px 2px 6px"><span class="mut">Найдено: ${d.total}</span><button class="sm ghost" id="csv">⬇️ CSV в личку</button></div><div class="card">${d.items.length?d.items.map(x=>`<div class="row tap" data-id="${x.tg_id}"><div class="t"><div>${esc(x.first_name||x.email||x.tg_id)}${stage(x)}</div>
+ <div class="mut">${x.tg_id} · ${esc((x.country||"").toUpperCase())} · ${esc(x.lang||"")} · ${esc(x.funnel_step||"—")} · ${dt(x.created_at)}</div></div><span class="mut">›</span></div>`).join(""):'<div class="empty">Никого</div>'}</div>
+ <div class="chips" style="justify-content:center">${d.page>0?'<button class="chip" id="pv">← Назад</button>':""}<span class="mut" style="padding:6px">${d.pages?d.page+1:0} / ${d.pages}</span>${d.page+1<d.pages?'<button class="chip" id="nx">Дальше →</button>':""}</div>`;
+ L.querySelector("#csv").onclick=async()=>{const r=await api("export_csv",{segment:LQ.segment});if(r.ok)toast("Файл отправлен тебе в личку бота")};
+ L.querySelectorAll(".row[data-id]").forEach(r=>r.onclick=()=>openLead(r.dataset.id));
+ const pv=L.querySelector("#pv"),nx=L.querySelector("#nx");if(pv)pv.onclick=()=>{LQ.page--;loadLeads(v)};if(nx)nx.onclick=()=>{LQ.page++;loadLeads(v)}}
+async function openLead(id){const v=$("#view");v.innerHTML='<div class="empty">Загрузка…</div>';const d=await api("lead",{tg_id:id});if(d.error){render();return}
+ const f=(l,x)=>`<div class="row"><span class="mut">${l}</span><span>${esc(x==null||x===""?"—":x)}</span></div>`;
+ backBtn(()=>go("leads"));
+ v.innerHTML=`<button class="back" id="bk">← К списку</button><div class="card"><div style="font-size:16px;font-weight:700">${esc(d.first_name||d.email||d.tg_id)}</div>
+ <div class="mut">${d.live_unlocked?"💎 задепал":d.binodex_user_id?"🟡 зарегистрирован":"⚪️ не зарегистрирован"} · шаг ${esc(d.funnel_step||"—")} с ${dt(d.step_since)}</div></div>
+ <h2>Профиль</h2><div class="card">${f("Telegram ID",d.tg_id)}${f("Email",d.email)}${f("Страна / язык",(d.country||"—")+" / "+(d.lang||"—"))}${f("Источник",d.src)}
+ ${f("Binodex UID",d.binodex_user_id)}${f("Binodex подключён",d.oauth?"да":"нет")}${f("Режим",d.mode)}${f("Минты",d.tokens)}${f("Демо-сессий",d.demo_sessions)}${f("Пригласил лидов",d.referrals)}${f("Пришёл",dt(d.created_at))}</div>
+ <h2>Депозиты и события</h2><div class="card">${d.postbacks.length?d.postbacks.map(p=>`<div class="row"><span>${esc(p.event)}</span><span>${p.cents?usd(p.cents):""} <span class="mut">${dt(p.created_at)}</span></span></div>`).join(""):'<div class="mut">Постбэков нет</div>'}</div>
+ <h2>Минты</h2><div class="card"><div class="mut">Баланс: <b>${d.tokens}</b>. Начисление — число, списание — со знаком минус. Причина обязательна.</div>
+ <div class="line"><input id="md" placeholder="+50 / -20" inputmode="numeric" style="max-width:100px"><input id="mr" placeholder="Причина"><button class="sm" id="mb">OK</button></div>
+ ${d.mint_history.map(m=>`<div class="row"><span>${m.delta>0?"+":""}${m.delta} → ${m.balance_after}</span><span class="mut">${esc(m.reason)} · ${dt(m.created_at)}</span></div>`).join("")}</div>
+ <h2>Написать лиду от бота</h2><div class="card"><textarea id="lm" rows="3" placeholder="Текст сообщения"></textarea>
+ <button class="sm" id="lmb" style="margin-top:6px">Отправить</button></div>
+ <h2>Заметки</h2><div class="card"><div class="line" style="margin-top:0"><input id="nt" placeholder="Заметка для команды"><button class="sm" id="ntb">+</button></div>
+ ${d.notes.map(n=>`<div class="row"><div class="t"><div style="white-space:normal">${esc(n.text)}</div><div class="mut">${n.actor} · ${dt(n.created_at)}</div></div></div>`).join("")}</div>
+ <h2>Путь лида (последние ${d.journey.length})</h2><div class="card"><div class="tl">${d.journey.slice().reverse().map(j=>`<div class="${j.kind==="step"?"step":""}"><span class="mut">${dt(j.ts)}</span> ${esc(j.kind==="step"?"→ шаг "+j.action:j.action)}${j.detail?`<div class="mut">«${esc(j.detail)}»</div>`:""}</div>`).join("")||'<div class="mut">Действий нет</div>'}</div></div>
+ <div class="card" style="margin-top:10px;text-align:center"><button id="bn" class="${d.banned?"ghost":"red"} sm">${d.banned?"Разбанить":"Забанить"}</button></div>`;
+ $("#bk").onclick=()=>go("leads");window.scrollTo(0,0);
+ $("#mb").onclick=async()=>{const delta=parseInt($("#md").value,10);const reason=$("#mr").value.trim();if(!delta)return toast("Укажи сумму");if(!reason)return toast("Укажи причину");
+  if(!await ask(`${delta>0?"Начислить":"Списать"} ${Math.abs(delta)} Минтов лиду ${id}?`))return;const r=await api("mints_adjust",{tg_id:id,delta,reason});if(r.applied!==undefined)toast("Баланс: "+r.after);openLead(id)};
+ $("#lmb").onclick=async()=>{const text=$("#lm").value.trim();if(!text)return;if(!await ask("Отправить сообщение лиду?"))return;
+  const r=await api("lead_message",{tg_id:id,text});toast(r.result==="sent"?"Отправлено":r.result==="blocked"?"Лид заблокировал бота":"Не отправилось")};
+ $("#ntb").onclick=async()=>{const text=$("#nt").value.trim();if(!text)return;await api("note_add",{tg_id:id,text});openLead(id)};
+ $("#bn").onclick=async()=>{const on=!d.banned;if(!await ask(on?"Забанить лида? Он перестанет получать пуши и не откроет мини-аппы.":"Разбанить лида?"))return;await api("ban",{tg_id:id,on});openLead(id)}}
+
+// ─────────── Рассылки ───────────
+const SEGS=[["all","Все лиды"],["unreg","Без регистрации"],["reg","Рега без депозита"],["dep","Задепали"],["hot","Горячие (оплата за час)"]];
+async function push(v){const [b,f]=await Promise.all([api("bc_list"),api("flags")]);
+ if(f.halted)v.innerHTML=`<div class="alert bad">🛑 Стоп-кран включён: рассылки не уходят. Снять — в «Тумблерах».</div>`;drawBc(v,b)}
+function drawBc(v,b){let box=v.querySelector("#bc");if(!box){box=document.createElement("div");box.id="bc";v.appendChild(box)}
+ const st={sending:"идёт",done:"готово",cancelled:"отменена",stopped:"стоп-кран",interrupted:"прервана рестартом",failed:"ошибка"};
+ box.innerHTML=`<div class="card"><select id="bs">${SEGS.map(([k,l])=>`<option value="${k}">${l}</option>`).join("")}</select>
+ <div class="mut" id="bcnt" style="margin:5px 2px"></div><textarea id="bt" rows="4" placeholder="Текст (без разметки), до 3500 символов"></textarea>
+ <div class="line"><input id="bbt" placeholder="Кнопка: подпись (необяз.)"><input id="bbu" placeholder="https://…"></div>
+ <div class="line"><button class="sm ghost" id="btest">Тест себе</button><button class="sm" id="bgo">Отправить сегменту</button></div></div>
+ <h2>История</h2><div class="card">${b.items.map(x=>`<div class="row"><div class="t"><div>#${x.id} · ${esc((SEGS.find(s=>s[0]===x.segment)||[0,x.segment])[1])} <span class="tag ${x.status==="done"?"ok":x.status==="sending"?"blue":"warn"}">${esc(st[x.status]||x.status)}</span></div>
+ <div class="mut">${esc(x.preview)}</div><div class="mut">${dt(x.created_at)} · отправлено ${x.sent}/${x.total} · блок ${x.blocked} · ошибок ${x.failed}</div></div>${x.status==="sending"?`<button class="sm ghost" data-c="${x.id}">Стоп</button>`:""}</div>`).join("")||'<div class="mut">Рассылок ещё не было</div>'}</div>`;
+ const q=s=>box.querySelector(s);const body=()=>({segment:q("#bs").value,text:q("#bt").value,button_text:q("#bbt").value,button_url:q("#bbu").value});
+ const cnt=async()=>{const r=await api("bc_audience",{segment:q("#bs").value});q("#bcnt").textContent="Получателей: "+r.count};q("#bs").onchange=cnt;cnt();
+ q("#btest").onclick=async()=>{const r=await api("bc_test",body());if(r.result==="sent")toast("Тест отправлен тебе в личку бота")};
+ q("#bgo").onclick=async()=>{const n=(q("#bcnt").textContent.match(/\d+/)||[0])[0];if(!await ask(`Отправить рассылку ${n} лидам? Это нельзя отменить для уже отправленных.`))return;
+  const r=await api("bc_start",body());if(r.id){toast("Рассылка #"+r.id+" запущена");haptic();refreshAttention()}drawBc(v,r.items?r:await api("bc_list"))};
+ box.querySelectorAll("[data-c]").forEach(x=>x.onclick=async()=>drawBc(v,await api("bc_cancel",{id:x.dataset.c})));
+ clearTimeout(window._bcT);if(b.items.some(x=>x.status==="sending"))window._bcT=setTimeout(async()=>{if(TAB==="push"&&document.contains(box))drawBc(v,await api("bc_list"))},4000)}
+
+// ─────────── Тумблеры ───────────
+async function flags(v){drawFlags(v,await api("flags"))}
+function drawFlags(v,d){v.innerHTML=`<div class="card"><div class="row"><div class="t"><div><b>${d.halted?"🛑 Стоп-кран включён":"Стоп-кран"}</b></div><div class="mut">Мгновенно останавливает все автоматические пуши, не меняя тумблеры.</div></div>
+ <button id="halt" class="sm ${d.halted?"ghost":"red"}">${d.halted?"Снять":"Остановить"}</button></div></div>
+ <h2>Автоматические рассылки</h2><div class="card">${d.items.map(x=>`<div class="row"><div class="t"><div>${esc(x.title)}</div><div class="mut">${x.on?"включено":"выключено"}${d.halted&&x.on?" · на паузе стоп-краном":""}</div></div>
+ <label class="sw"><input type="checkbox" data-k="${x.key}" ${x.on?"checked":""}><span></span></label></div>`).join("")}</div>`;
+ v.querySelector("#halt").onclick=async()=>{const on=!d.halted;if(on&&!await ask("Остановить ВСЕ рассылки?"))return;haptic();drawFlags(v,await api("halt",{on}));toast(on?"Рассылки остановлены":"Рассылки возобновлены");refreshAttention()};
+ v.querySelectorAll(".sw input").forEach(i=>i.onchange=async()=>{const x=d.items.find(z=>z.key===i.dataset.k);
+  if(i.checked&&!await ask(`Включить «${x.title}»? Бот начнёт слать эти пуши лидам.`)){i.checked=false;return}haptic();drawFlags(v,await api("flag_set",{key:x.key,on:i.checked}));toast("Сохранено")})}
+
+// ─────────── Ссылки ───────────
+async function links(v){drawLinks(v,await api("links"))}
+function drawLinks(v,d){v.innerHTML=`<div class="mut" style="margin:0 2px 8px">«Сбросить» возвращает значение из переменных Railway.</div><div class="card">`+d.items.map(x=>`<div style="padding:8px 0;border-bottom:1px solid var(--line)">
+ <div style="display:flex;justify-content:space-between;align-items:center"><b>${esc(x.title)}</b><span class="tag ${x.source==="админка"?"blue":x.value?"":"warn"}">${esc(x.source)}</span></div>
+ <div class="mut" style="margin:2px 0 6px">${esc(x.hint)}</div><div class="line" style="margin-top:0"><input data-k="${x.key}" value="${esc(x.value)}" placeholder="не задана" autocomplete="off">
+ <button class="sm" data-save="${x.key}">✓</button>${x.source==="админка"?`<button class="sm ghost" data-reset="${x.key}" title="Сбросить">↺</button>`:""}</div></div>`).join("")+`</div>`;
+ v.querySelectorAll("[data-save]").forEach(b=>b.onclick=async()=>{const k=b.dataset.save;const r=await api("link_set",{key:k,value:v.querySelector(`input[data-k="${k}"]`).value});if(r.saved){toast("Сохранено");haptic();refreshAttention()}drawLinks(v,r)});
+ v.querySelectorAll("[data-reset]").forEach(b=>b.onclick=async()=>{drawLinks(v,await api("link_reset",{key:b.dataset.reset}));toast("Сброшено")})}
+
+// ─────────── Переменные ───────────
+let EF="all";
+async function envs(v){const d=await api("env");const show=x=>EF==="all"||(EF==="set")===!!x.set;
+ const val=x=>x.secret?(x.value?"задан":""):(x.value===""||x.value==null?"":String(x.value));
+ v.innerHTML=`<div class="chips" style="padding-top:0">${[["all","Все"],["set","Заданные"],["unset","Пустые"]].map(([k,l])=>`<button class="chip ${EF===k?"on":""}" data-f="${k}">${l}</button>`).join("")}</div>`+
+ d.groups.map(g=>{const it=g.items.filter(show);return it.length?`<h2>${esc(g.title)}</h2><div class="card">${it.map(x=>`<div class="row" style="align-items:flex-start"><div class="t"><div class="kv">${esc(x.name)}${x.secret?" 🔒":""}</div>
+ ${x.hint?`<div class="mut">${esc(x.hint)}</div>`:""}</div><div style="text-align:right;max-width:48%"><div class="kv" style="color:${val(x)?"var(--tx)":"var(--mut)"}">${esc(val(x)||"не задано")}</div>${x.set?`<span class="tag ${x.source==="Railway"?"blue":"ok"}" style="margin:2px 0 0">${esc(x.source)}</span>`:""}</div></div>`).join("")}</div>`:""}).join("")+
+ `<div class="mut" style="margin:10px 2px 0">${esc(d.note)}</div>`;
+ v.querySelectorAll("[data-f]").forEach(b=>b.onclick=()=>{EF=b.dataset.f;envs(v)})}
+
+// ─────────── Команда и журнал ───────────
+async function team(v){const [a,r]=await Promise.all([api("audit"),api("roles")]);
+ v.innerHTML=`<div class="card">${r.owners.map(o=>`<div class="row"><span>${o}</span><span class="tag ok">владелец</span></div>`).join("")}
+ ${r.items.filter(x=>!r.owners.includes(x.tg_id)).map(x=>`<div class="row"><span>${x.tg_id}</span><span><span class="tag blue">${esc(x.role)}</span> ${x.role!=="owner"?`<button class="sm ghost" data-rv="${x.tg_id}">Отозвать</button>`:""}</span></div>`).join("")}
+ <div class="line"><input id="nr" placeholder="Telegram ID нового редактора" inputmode="numeric"><button class="sm" id="ga">Выдать</button></div>
+ <div class="mut" style="margin-top:6px">Редактор видит «Главное» и «Канал». Остальное — только владельцу.</div></div>
+ <h2>Журнал действий</h2><div class="card">${a.items.map(x=>`<div class="row"><div class="t"><div>${esc(x.action)}${x.target?" → "+esc(x.target):""}</div><div class="mut">${x.actor} · ${dt(x.created_at)}</div></div></div>`).join("")||'<div class="mut">Пусто</div>'}</div>`;
+ v.querySelector("#ga").onclick=async()=>{const id=v.querySelector("#nr").value.trim();if(!/^\d+$/.test(id))return toast("Нужен числовой ID");await api("role_set",{tg_id:id,role:"editor"});team(v)};
+ v.querySelectorAll("[data-rv]").forEach(b=>b.onclick=async()=>{if(!await ask("Отозвать доступ у "+b.dataset.rv+"?"))return;await api("role_set",{tg_id:b.dataset.rv,role:"revoke"});team(v)})}
+
+// ─────────── Система ───────────
+async function sys(v){const s=await api("system");const up=s.uptime_s;
+ const f=(l,x,ok)=>`<div class="row"><span>${l}</span><span class="tag ${ok===true?"ok":ok===false?"warn":""}">${esc(x)}</span></div>`;
+ v.innerHTML=`<div class="card">${f("Версия",s.version+(s.branch?" · "+s.branch:""))}${f("Работает",Math.floor(up/3600)+" ч "+Math.floor(up%3600/60)+" мин")}
+ ${f("База данных",s.db+" · "+s.db_mb+" МБ",s.db==="ok")}${f("Broker OAuth",s.broker?"настроен":"нет",s.broker)}${f("Partner API",s.partner?"настроен":"нет",s.partner)}
+ ${f("Менеджер",s.manager_ok?"задан":"не задан",s.manager_ok)}${f("Рассылки",s.halted?"на паузе":"работают",!s.halted)}${f("Реальная торговля",s.live_trading?"включена":"выключена")}</div>
+ <div class="card" style="margin-top:8px;text-align:center"><button class="sm ghost" id="bkp">💾 Резервная копия БД в личку</button></div>`;
+ v.querySelector("#bkp").onclick=async()=>{if(!await ask("Отправить копию базы тебе в личку бота? В ней email лидов."))return;const r=await api("backup");if(r.ok)toast("Копия отправлена")}}
+
+// ─────────── Канал ───────────
+async function chan(v){const d=await api("channel");if(!d.connected){v.innerHTML='<div class="card empty">Канал не подключён. Подключи его в боте: /channel</div>';return}
+ v.innerHTML=`<div class="card"><div class="row"><div class="t"><div><b>${esc(d.title)}</b></div><div class="mut">${esc(d.hours)} · ${esc(d.timezone)}</div></div>
+ <label class="sw"><input type="checkbox" id="ce" ${d.enabled?"checked":""}><span></span></label></div></div>
+ <h2>Очередь публикаций</h2><div class="card">${d.posts.map(p=>`<div class="row"><div class="t"><div>#${p.id} <span class="tag ${p.status==="queued"?"blue":p.status==="draft"?"":p.status==="failed"||p.status==="uncertain"?"bad":"warn"}">${esc(p.status)}</span> <span class="mut">${dt(p.due_at)}</span></div>
+ <div class="mut">${esc(p.preview.replace(/<[^>]+>/g,""))}</div></div></div>`).join("")||'<div class="mut">Очередь пуста</div>'}</div>`;
+ v.querySelector("#ce").onchange=async e=>{haptic();await api("channel_toggle",{on:e.target.checked});toast(e.target.checked?"Публикации запущены":"Пауза");refreshAttention()}}
+
+(async()=>{if(!tg||!tg.initData){$("#view").innerHTML='<div class="alert bad">Открой панель из Telegram: /admin → «Открыть панель».</div>';$("#secL").textContent="Нет доступа";return}
+ try{ME=await api("me");head();render()}catch(e){$("#view").innerHTML=`<div class="alert bad">${esc(e.message)}</div>`;$("#secL").textContent="Нет доступа"}})();
