@@ -30,6 +30,7 @@ FLAGS: tuple[Flag, ...] = (
     Flag("wheel", "Колесо: «снова открыто»", attr="wheel_push_enabled"),
     Flag("wheel_announce", "Колесо: разовый анонс всем", attr="wheel_announce_enabled"),
     Flag("channel_posts", "Автопосты в канал", attr="channel_posts_enabled"),
+    Flag("channel_repost", "Репост из канала-источника", attr="channel_repost_enabled"),
     Flag("dispatch", "Диспетчер основы", file="push_dispatch.on"),
     Flag("silent", "Фидбек после 24ч тишины", file="silent_push.on"),
     Flag("relaunch", "Перезапуск на новую версию", file="relaunch.on"),

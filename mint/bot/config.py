@@ -43,6 +43,11 @@ class Settings(BaseSettings):
     # Binodex user id счёта(ов), чьи РЕАЛЬНЫЕ сделки показываем в канале («,»). Пусто → только утренние посты.
     channel_results_buids: str = Field(default="")
     channel_results_demo: bool = Field(default=False)   # true → брать демо-сделки этого счёта (подпись «демо»)
+    # Репост из канала-источника (бот — его админ) в наш канал с нашими ссылками и подписью источника.
+    channel_repost_enabled: bool = Field(default=False)
+    channel_repost_source: str = Field(default="")        # -100… или @username канала-источника
+    channel_repost_source_name: str = Field(default="")   # подпись «Trader: …» (имя трейдера); пусто → название канала из пересылки
+    channel_repost_replace: str = Field(default="")       # «чужое=>наше;…» — явные замены ссылок/@ников
     tgads_buyers: str = Field(default="")
     tgads_default_buyer: str = Field(default="")
     # Personal manager / support contact (@username). Single source of truth —
