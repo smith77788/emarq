@@ -198,8 +198,11 @@ async def _send(message: Message) -> None:
     # сообщение лида теряется молча (ШЕФ 09.12: «пишут в бота — я не вижу уведомления»).
     from bot.services import inbox
     if inbox.is_bound():
-        ok = await inbox.deliver(message, name=" ".join(x for x in (u.first_name, u.last_name) if x) or str(uid),
-                                 country=country, full_card=body, short_line=short, is_text=bool(text))
+        try:
+            ok = await inbox.deliver(message, name=" ".join(x for x in (u.first_name, u.last_name) if x) or str(uid),
+                                     country=country, full_card=body, short_line=short, is_text=bool(text))
+        except Exception:  # noqa: BLE001 — сбой инбокса не должен терять сообщение лида: ниже фолбэк в личку
+            ok = False
         if ok:
             return
         logger.warning("inbox delivery failed lead=%s — falling back to admin DMs", uid)
@@ -280,7 +283,9 @@ async def support_decision(cb: CallbackQuery) -> None:
 async def ask_reply(cb: CallbackQuery) -> None:
     """Кнопка «✍️ Ответить» под алертом → поле ввода сразу в режиме ответа (ForceReply).
     Что админ напишет — уходит лиду от имени бота через admin_reply_to_lead."""
-    if not is_staff(cb.from_user.id) or not cb.message:
+    # только в личке получателя алерта и только тем, кому алерты положены
+    if (not cb.message or cb.message.chat.type != "private" or cb.message.chat.id != cb.from_user.id
+            or cb.from_user.id not in alert_targets()):
         await cb.answer()
         return
     raw = (cb.data or "").rsplit(":", 1)[-1]
@@ -288,6 +293,9 @@ async def ask_reply(cb: CallbackQuery) -> None:
         await cb.answer()
         return
     uid = int(raw)
+    if _alert_uid.get((cb.message.chat.id, cb.message.message_id)) != uid:  # кнопка привязана к своему лиду
+        await cb.answer("Откройте свежий алерт.")
+        return
     lead = await get_lead(uid) or {}
     name = html.escape(str(lead.get("first_name") or "") or str(uid))
     await cb.answer()

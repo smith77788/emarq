@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import html
 import logging
+import secrets
+import time
 from dataclasses import dataclass
 
 from aiogram import F, Router
@@ -110,10 +112,10 @@ TEMPLATES: dict[str, list[Template]] = {
                  "The demo account refills to $10,000 on the Binodex platform: switch to the demo account and "
                  "tap ↻ next to the balance, then launch auto-trading again."),
         Template("bot4", "Убыточная сделка",
-                 "Отдельная сделка может уйти в минус — бот добирает серию умным догоном (Smart Scaling) и "
-                 "оценивает итог по циклу. Дождитесь закрытия цикла, итог придёт в чат.",
-                 "A single trade can close in the red — the bot recovers the series with Smart Scaling and "
-                 "the result counts per cycle. Wait for the cycle to close, the summary will arrive in the chat."),
+                 "Отдельная сделка или весь цикл могут закончиться убытком. "
+                 "Результат считается по завершённому циклу. Дождитесь закрытия цикла, итог придёт в чат.",
+                 "A single trade or a full cycle can close at a loss. "
+                 "Results are calculated per cycle. Wait for the cycle to close, the summary will arrive in the chat."),
     ],
     "mint": [
         Template("mint1", "Что такое Минты",
@@ -180,86 +182,144 @@ async def text_for_lead(uid: int, template: Template) -> str:
     return str(tr["text"]) if tr and tr.get("text") else template.en
 
 
-def _allowed(cb: CallbackQuery) -> bool:
-    """Личка — только staff; группа — только наша группа-инбокс (доступ = членство, как у тем)."""
-    if not cb.message:
+@dataclass
+class ReplySession:
+    actor: int
+    lead: int
+    deadline: float
+    revision: str = ""
+    pending: tuple[str, str, Template] | None = None
+
+
+_sessions: dict[tuple[int, int, int], ReplySession] = {}
+_TTL = 600
+_CAP = 256
+
+
+def _card_key(cb: CallbackQuery) -> tuple[int, int, int]:
+    return cb.bot.id, cb.message.chat.id, cb.message.message_id
+
+
+def _allowed(cb: CallbackQuery, lead: int) -> bool:
+    msg = cb.message
+    if not msg:
         return False
-    if cb.message.chat.type == "private":
-        from bot.services.lead_msg_alert import is_staff
-        return is_staff(cb.from_user.id)
-    from bot.services import inbox
-    return inbox.is_bound() and cb.message.chat.id == inbox.chat_id()
+    from bot.services import inbox, lead_msg_alert
+    actor = cb.from_user.id
+    if actor not in lead_msg_alert.alert_targets():
+        return False
+    if msg.chat.type == "private":
+        # личка: только свой чат; при привязанном инбоксе сюда попадает DM-фолбэк, когда тема не доставилась
+        return msg.chat.id == actor
+    tid = getattr(msg, "message_thread_id", None)
+    return (inbox.is_bound() and msg.chat.id == inbox.chat_id() and tid is not None
+            and inbox._by_thread.get(tid) == lead and lead not in inbox._closed)
+
+
+def _remember(key: tuple[int, int, int], session: ReplySession) -> None:
+    now = time.monotonic()
+    for old, value in list(_sessions.items()):
+        if value.deadline <= now:
+            _sessions.pop(old, None)
+    if len(_sessions) >= _CAP:
+        _sessions.pop(next(iter(_sessions)))
+    _sessions[key] = session
 
 
 @router.callback_query(F.data.startswith("lqr:"))
 async def on_quick_reply(cb: CallbackQuery) -> None:
-    if not _allowed(cb):
+    msg = cb.message
+    parts = (cb.data or "").split(":")
+    if not msg or len(parts) < 2:
         await cb.answer()
         return
-    parts = (cb.data or "").split(":")
-    action = parts[1] if len(parts) > 1 else ""
-    msg = cb.message
+    action = parts[1]
+    key = _card_key(cb)
+    session = _sessions.get(key)
+    if action == "m":
+        if len(parts) != 3 or not parts[2].isdigit():
+            await cb.answer()
+            return
+        uid = int(parts[2])
+        from bot.services import lead_msg_alert
+        if not _allowed(cb, uid) or (msg.chat.type == "private" and
+                lead_msg_alert._alert_uid.get((msg.chat.id, msg.message_id)) != uid):
+            await cb.answer("Откройте свежую карточку лида.")
+            return
+        await cb.answer()
+        menu = await cb.bot.send_message(msg.chat.id, _menu_text(uid), parse_mode="HTML",
+                                         message_thread_id=msg.message_thread_id if msg.is_topic_message else None,
+                                         reply_markup=_categories_kb(uid))
+        _remember((cb.bot.id, msg.chat.id, menu.message_id),
+                  ReplySession(cb.from_user.id, uid, time.monotonic() + _TTL))
+        return
+    if not session or session.actor != cb.from_user.id or session.deadline <= time.monotonic():
+        await cb.answer("Откройте новое меню из карточки лида.")
+        return
+    uid = session.lead
+    if not _allowed(cb, uid) or (action != "x" and (len(parts) < 3 or parts[2] != str(uid))):
+        await cb.answer()
+        return
+    arg = parts[3] if len(parts) > 3 else ""
+    if action == "s":
+        preview = session.pending
+        if preview is None or preview[0] != arg:
+            await cb.answer("Откройте новый предпросмотр.")
+            return
+        session.pending = None  # consume before the first await; don't retry ambiguous Telegram sends
+        await cb.answer("Отправляю…")
+        if (_sessions.get(key) is not session or session.revision != arg
+                or time.monotonic() >= session.deadline or not _allowed(cb, uid)):
+            return
+        await _send(cb, uid, preview[2], preview[1])
+        return
+    session.pending = None
+    revision = session.revision = secrets.token_urlsafe(9)
     if action == "x":
+        _sessions.pop(key, None)
         await cb.answer()
         try:
             await msg.delete()
-        except Exception:  # noqa: BLE001 — старое сообщение уже не удалить
+        except Exception:  # noqa: BLE001
             await msg.edit_reply_markup(reply_markup=None)
-        return
-    if len(parts) < 3 or not parts[2].isdigit():
-        await cb.answer()
-        return
-    uid = int(parts[2])
-    arg = parts[3] if len(parts) > 3 else ""
-    if action == "m":   # из алерта/закрепа — отдельное сообщение-меню рядом, алерт не трогаем
-        await cb.answer()
-        await cb.bot.send_message(msg.chat.id, _menu_text(uid), parse_mode="HTML",
-                                  message_thread_id=msg.message_thread_id if msg.is_topic_message else None,
-                                  reply_markup=_categories_kb(uid))
-        return
-    if action == "h":
+    elif action == "h":
         await cb.answer()
         await msg.edit_text(_menu_text(uid), parse_mode="HTML", reply_markup=_categories_kb(uid))
-        return
-    if action == "c" and arg in TEMPLATES:
+    elif action == "c" and arg in TEMPLATES:
         await cb.answer()
         await msg.edit_text(f"⚡ <b>{html.escape(CATEGORIES[arg])}</b> · лид <code>{uid}</code>\nВыберите ответ:",
                             parse_mode="HTML", reply_markup=_templates_kb(uid, arg))
-        return
-    if action in ("p", "s") and arg in _BY_KEY:
+    elif action == "p" and arg in _BY_KEY:
+        await cb.answer()
         cat, tpl = _BY_KEY[arg]
-        if action == "p":
-            await cb.answer()
-            await msg.edit_text(f"👁 <b>Предпросмотр</b> · лид <code>{uid}</code>\n\n"
-                                f"<blockquote>{html.escape(tpl.ru)}</blockquote>\n"
-                                f"<i>Уйдёт от имени бота, на языке лида.</i>",
-                                parse_mode="HTML", reply_markup=_preview_kb(uid, tpl.key, cat))
+        text = (await text_for_lead(uid, tpl))[:3500]
+        if (_sessions.get(key) is not session or session.revision != revision
+                or time.monotonic() >= session.deadline or not _allowed(cb, uid)):
             return
-        await cb.answer("Отправляю…")
-        await _send(cb, uid, tpl)
-        return
-    await cb.answer()
+        await msg.edit_text(f"👁 <b>Предпросмотр</b> · лид <code>{uid}</code>\n\n"
+                            f"<blockquote>{html.escape(text)}</blockquote>",
+                            parse_mode="HTML", reply_markup=_preview_kb(uid, revision, cat))
+        if _sessions.get(key) is session and session.revision == revision:
+            session.pending = (revision, text, tpl)
+    else:
+        await cb.answer()
 
 
-async def _send(cb: CallbackQuery, uid: int, tpl: Template) -> None:
+async def _send(cb: CallbackQuery, uid: int, tpl: Template, text: str) -> None:
     msg = cb.message
     again = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⚡ Ещё ответ",
                                                                         callback_data=f"lqr:h:{uid}")]])
     try:
-        text = await text_for_lead(uid, tpl)
         sent = await cb.bot.send_message(uid, text)
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("quick reply %s to lead %s failed: %s", tpl.key, uid, exc)
-        err = str(exc).lower()
-        reason = ("лид заблокировал бота" if "blocked by the user" in err
-                  else "аккаунт лида удалён" if "deactivated" in err else html.escape(str(exc))[:200])
-        await msg.edit_text(f"❌ Не доставилось лиду <code>{uid}</code>: {reason}", parse_mode="HTML",
+    except Exception:  # noqa: BLE001 — the request may have succeeded despite missing acknowledgement.
+        logger.warning("quick reply delivery not confirmed")
+        await msg.edit_text("⚠️ Не удалось подтвердить доставку. Проверьте переписку перед повтором.",
                             reply_markup=again)
         return
-    logger.info("quick reply %s by %s delivered to lead tg=%s", tpl.key, cb.from_user.id, uid)
-    if msg.chat.type != "private":   # в теме: «/del» реплаем на эту строку удалит ответ у лида
+    logger.info("quick reply delivered")
+    if msg.chat.type != "private":
         from bot.services import inbox
         inbox._remember_sent(msg.message_id, uid, sent.message_id)
     await msg.edit_text(f"✅ <b>Ушло лиду</b> <code>{uid}</code> ({html.escape(tpl.title)}):\n"
-                        f"<blockquote>{html.escape(text[:3500])}</blockquote>",
+                        f"<blockquote>{html.escape(text)}</blockquote>",
                         parse_mode="HTML", reply_markup=again)

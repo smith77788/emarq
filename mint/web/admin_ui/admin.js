@@ -2,6 +2,7 @@
 // Новый раздел = запись в SECTIONS + функция (view) => {...}. Права всё равно проверяет сервер на каждый запрос.
 const tg=window.Telegram&&Telegram.WebApp;try{tg.ready();tg.expand();tg.setHeaderColor("#0b0d12");tg.setBackgroundColor("#0b0d12")}catch(e){}
 const $=s=>document.querySelector(s);let ME=null,TAB="home",ATT={items:[],counts:{}};
+let VIEW_RUN=0,ATT_RUN=0;
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const usd=c=>"$"+(Math.round(c)/100).toLocaleString("ru-RU",{minimumFractionDigits:0,maximumFractionDigits:2});
 const dt=ts=>ts?new Date(ts*1000).toLocaleString("ru-RU",{timeZone:"Europe/Kyiv",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}):"—";
@@ -43,15 +44,25 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape")menu(false)});
 function go(id,opts){TAB=id;menu(false);haptic();if(opts&&opts.segment)LQ={q:"",segment:opts.segment,page:0};head();render();window.scrollTo(0,0)}
 function backBtn(fn){try{if(fn){tg.BackButton.onClick(window._bb=()=>{tg.BackButton.offClick(window._bb);tg.BackButton.hide();fn()});tg.BackButton.show()}
  else{if(window._bb)tg.BackButton.offClick(window._bb);tg.BackButton.hide()}}catch(e){}}
-async function refreshAttention(){try{ATT=await api("attention",{},true);head()}catch(e){}}
-async function render(){const v=$("#view");backBtn(null);v.innerHTML='<div class="empty">Загрузка…</div>';const s=cur();
- try{const box=document.createElement("div");await s.draw(box);v.innerHTML=`<div class="desc">${esc(s.desc)}</div>`;v.appendChild(box)}
- catch(e){v.innerHTML=`<div class="alert bad">${esc(e.message)}</div>`}}
+async function refreshAttention(active=()=>true){
+ const run=++ATT_RUN;let snapshot={items:[],counts:{},complete:false};
+ try{const d=await api("attention",{},true);
+  if(Array.isArray(d.items)&&d.counts&&typeof d.complete==="boolean")snapshot=d;
+ }catch(e){}
+ if(run===ATT_RUN&&active()){ATT=snapshot;head()}
+ return snapshot;
+}
+async function render(){const run=++VIEW_RUN,active=()=>run===VIEW_RUN;
+ const v=$("#view");backBtn(null);v.innerHTML='<div class="empty">Загрузка…</div>';const s=cur();
+ try{const box=document.createElement("div");await s.draw(box,active);if(!active())return;
+  v.innerHTML=`<div class="desc">${esc(s.desc)}</div>`;v.appendChild(box)}
+ catch(e){if(active())v.innerHTML=`<div class="alert bad">${esc(e.message)}</div>`}}
 function kpi(l,v,s){return `<div class="card kpi"><div class="l">${esc(l)}</div><div class="v">${esc(v)}</div>${s?`<div class="s">${esc(s)}</div>`:""}</div>`}
 
 // ─────────── Главное ───────────
-async function home(v){const [d]=await Promise.all([api("overview"),refreshAttention()]);const m=d.macro;let h="";
- const q=ATT.items;h+=`<h2 style="margin-top:0">Требует внимания</h2><div class="card q">${q.length?q.map((x,i)=>`<div class="row tap" data-i="${i}"><span class="dot ${x.level}"></span><div class="t"><div>${esc(x.text)}</div>${x.hint?`<div class="mut">${esc(x.hint)}</div>`:""}</div><span class="mut">›</span></div>`).join(""):'<div class="row"><span class="dot" style="background:var(--ok)"></span><div class="t">Всё спокойно</div></div>'}</div>`;
+async function home(v,active){const [d,snapshot]=await Promise.all([api("overview"),refreshAttention(active)]);const m=d.macro;let h="";
+ const q=snapshot.items;h+=`<h2 style="margin-top:0">Требует внимания</h2><div class="card q">${q.length?q.map((x,i)=>`<div class="row tap" data-i="${i}"><span class="dot ${x.level}"></span><div class="t"><div>${esc(x.text)}</div>${x.hint?`<div class="mut">${esc(x.hint)}</div>`:""}</div><span class="mut">›</span></div>`).join(""):snapshot.complete?'<div class="row"><span class="dot" style="background:var(--ok)"></span><div class="t">Всё спокойно</div></div>':""}
+ ${snapshot.complete?"":'<div class="row" role="status"><div class="t">Часть данных недоступна. Очередь не подтверждена.</div><button id="attRetry" type="button">Повторить</button></div>'}</div>`;
  h+=`<h2>Сегодня</h2><div class="grid g4">${kpi("Лиды",m.total,"+"+d.new_24h+" за сутки")}${kpi("Рега",m.registered,m.total?Math.round(m.registered*100/m.total)+"%":"")}
   ${kpi("Депы",m.deposited,m.registered?Math.round(m.deposited*100/m.registered)+"% от рег":"")}${d.deposits?kpi("Сумма 24ч",usd(d.deposits["24h"].cents),d.deposits["24h"].count+" деп."):kpi("Горячие",d.hot,"за час")}</div>`;
  if(ME.role==="owner"){h+=`<h2>Быстрые действия</h2><div class="acts">
@@ -60,6 +71,7 @@ async function home(v){const [d]=await Promise.all([api("overview"),refreshAtten
  v.innerHTML=h;
  v.querySelectorAll(".row[data-i]").forEach(r=>r.onclick=()=>{const x=q[+r.dataset.i];go(x.tab,{segment:x.segment})});
  v.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>go(b.dataset.go,{segment:b.dataset.seg}));
+ const retry=v.querySelector("#attRetry");if(retry)retry.onclick=()=>{if(active())render()};
  const qh=v.querySelector("#qh");if(qh)qh.onclick=async()=>{const on=!d.halted;if(on&&!await ask("Остановить ВСЕ автоматические рассылки?"))return;await api("halt",{on});toast(on?"Рассылки остановлены":"Рассылки возобновлены");render()}}
 
 // ─────────── Статистика ───────────
@@ -163,7 +175,7 @@ function drawLinks(v,d){v.innerHTML=`<div class="mut" style="margin:0 2px 8px">�
 // ─────────── Переменные ───────────
 let EF="all";
 async function envs(v){const d=await api("env");const show=x=>EF==="all"||(EF==="set")===!!x.set;
- const val=x=>x.secret?(x.value?"задан":""):(x.value===""||x.value==null?"":String(x.value));
+ const val=x=>x.secret?(x.configured?"задано":""):(x.value===""||x.value==null?"":String(x.value));
  v.innerHTML=`<div class="chips" style="padding-top:0">${[["all","Все"],["set","Заданные"],["unset","Пустые"]].map(([k,l])=>`<button class="chip ${EF===k?"on":""}" data-f="${k}">${l}</button>`).join("")}</div>`+
  d.groups.map(g=>{const it=g.items.filter(show);return it.length?`<h2>${esc(g.title)}</h2><div class="card">${it.map(x=>`<div class="row" style="align-items:flex-start"><div class="t"><div class="kv">${esc(x.name)}${x.secret?" 🔒":""}</div>
  ${x.hint?`<div class="mut">${esc(x.hint)}</div>`:""}</div><div style="text-align:right;max-width:48%"><div class="kv" style="color:${val(x)?"var(--tx)":"var(--mut)"}">${esc(val(x)||"не задано")}</div>${x.set?`<span class="tag ${x.source==="Railway"?"blue":"ok"}" style="margin:2px 0 0">${esc(x.source)}</span>`:""}</div></div>`).join("")}</div>`:""}).join("")+
