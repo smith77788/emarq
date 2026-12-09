@@ -103,7 +103,8 @@ def reply_kb(uid: int, username: str | None) -> InlineKeyboardMarkup:
     row = [InlineKeyboardButton(text="✍️ Ответить", callback_data=f"lmr:reply:{uid}")]
     if username and re.fullmatch(r"[A-Za-z0-9_]{4,32}", username):
         row.append(InlineKeyboardButton(text="💬 Открыть чат", url=f"https://t.me/{username}"))
-    return InlineKeyboardMarkup(inline_keyboard=[row])
+    from bot.services.quick_replies import entry_button
+    return InlineKeyboardMarkup(inline_keyboard=[row, [entry_button(uid)]])
 _UID_URL_RE = re.compile(r"tg://user\?id=(\d+)")
 reply_router = Router()
 
