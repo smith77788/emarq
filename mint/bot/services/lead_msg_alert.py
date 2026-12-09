@@ -15,7 +15,8 @@ from pathlib import Path
 
 from aiogram import F, Router
 from aiogram.dispatcher.event.bases import SkipHandler
-from aiogram.types import CallbackQuery, Message, ReactionTypeEmoji
+from aiogram.types import (CallbackQuery, ForceReply, InlineKeyboardButton, InlineKeyboardMarkup, Message,
+                           ReactionTypeEmoji)
 
 from bot.config import settings
 from bot.db.database import get_lead
@@ -83,6 +84,26 @@ def learn_support(message: Message) -> None:
 
 def is_staff(uid: int) -> bool:
     return uid in settings.admin_ids or uid in _support_ids_live()
+
+
+def alert_targets() -> list[int]:
+    """Кому в личку алерт «Лид пишет боту»: ВСЕ владельцы (ADMIN_TG_IDS + встроенный владелец) и
+    одобренные саппорты. Раньше — только admin_ids[0]: остальные админы не видели лидов вовсе."""
+    out: list[int] = []
+    for uid in (*settings.admin_ids, *_support_ids_live()):
+        if uid not in out:
+            out.append(uid)
+    return out
+
+
+def reply_kb(uid: int, username: str | None) -> InlineKeyboardMarkup:
+    """Под алертом: «Ответить» (бот шлёт текст админа лиду от своего имени) и, если у лида есть
+    @ник, «Открыть чат» — личка с лидом. tg://user?id= в кнопке не ставим: при закрытом профиле
+    Telegram отклоняет ВСЁ сообщение (BUTTON_USER_PRIVACY_RESTRICTED) и алерт бы не дошёл."""
+    row = [InlineKeyboardButton(text="✍️ Ответить", callback_data=f"lmr:reply:{uid}")]
+    if username and re.fullmatch(r"[A-Za-z0-9_]{4,32}", username):
+        row.append(InlineKeyboardButton(text="💬 Открыть чат", url=f"https://t.me/{username}"))
+    return InlineKeyboardMarkup(inline_keyboard=[row])
 _UID_URL_RE = re.compile(r"tg://user\?id=(\d+)")
 reply_router = Router()
 
@@ -161,7 +182,6 @@ async def _send(message: Message) -> None:
     if ctx:
         head += f"\n\n{ctx}"
     bot = message.bot
-    targets = [settings.admin_ids[0], *_support_ids_live()]
     kind = next((label for attr, label in _KIND.items() if getattr(message, attr, None)), "неизвестный тип")
     cap = f"\n\n{html.escape(message.caption[:1500])}" if message.caption else ""
     if text:
@@ -172,15 +192,21 @@ async def _send(message: Message) -> None:
     else:
         body = f"{head}\n\n━━━━━━━━━━━━━━\n📎 <b>ЛИД ПРИСЛАЛ:</b> {kind}{cap}"
         short = f"📎 <b>{name}</b> прислал {kind} · <i>шаг {html.escape(step)}</i>"
-    # инбокс-группа привязана → лид в своей теме, в личку не дублируем (ШЕФ 24.11: «каша в боте»)
+    # инбокс-группа привязана → лид в своей теме, в личку не дублируем (ШЕФ 24.11: «каша в боте»).
+    # Но если тема не доставилась (новый бот не в старой группе, группу удалили) — в личку, иначе
+    # сообщение лида теряется молча (ШЕФ 09.12: «пишут в бота — я не вижу уведомления»).
     from bot.services import inbox
-    if inbox.is_bound():   # ШЕФ 24.11: группа есть → в личку бота НЕ шлём вообще, даже при сбое
-        await inbox.deliver(message, name=" ".join(x for x in (u.first_name, u.last_name) if x) or str(uid),
-                            country=country, full_card=body, short_line=short, is_text=bool(text))
-        return
-    for chat in targets:
+    if inbox.is_bound():
+        ok = await inbox.deliver(message, name=" ".join(x for x in (u.first_name, u.last_name) if x) or str(uid),
+                                 country=country, full_card=body, short_line=short, is_text=bool(text))
+        if ok:
+            return
+        logger.warning("inbox delivery failed lead=%s — falling back to admin DMs", uid)
+    markup = reply_kb(uid, u.username)
+    for chat in alert_targets():
         try:
-            sent = await bot.send_message(chat, body, parse_mode="HTML", disable_web_page_preview=True)
+            sent = await bot.send_message(chat, body, parse_mode="HTML", disable_web_page_preview=True,
+                                          reply_markup=markup)
             _alert_uid[(chat, sent.message_id)] = uid
             if not text:
                 cp = await bot.copy_message(chat, message.chat.id, message.message_id)
@@ -247,6 +273,31 @@ async def support_decision(cb: CallbackQuery) -> None:
         await cb.message.edit_text(f"{cb.message.text}\n\n{note}")
     except Exception:  # noqa: BLE001
         pass
+
+
+@reply_router.callback_query(F.data.startswith("lmr:reply:"))
+async def ask_reply(cb: CallbackQuery) -> None:
+    """Кнопка «✍️ Ответить» под алертом → поле ввода сразу в режиме ответа (ForceReply).
+    Что админ напишет — уходит лиду от имени бота через admin_reply_to_lead."""
+    if not is_staff(cb.from_user.id) or not cb.message:
+        await cb.answer()
+        return
+    raw = (cb.data or "").rsplit(":", 1)[-1]
+    if not raw.isdigit():
+        await cb.answer()
+        return
+    uid = int(raw)
+    lead = await get_lead(uid) or {}
+    name = html.escape(str(lead.get("first_name") or "") or str(uid))
+    await cb.answer()
+    # tg://user?id= в тексте — _target_uid найдёт лида и после рестарта бота
+    prompt = await cb.bot.send_message(
+        cb.message.chat.id,
+        f"✍️ Ответ лиду <a href=\"tg://user?id={uid}\">{name}</a> · <code>{uid}</code>\n"
+        f"Напишите сообщение (текст, фото, голос) — бот отправит его лиду от своего имени.",
+        parse_mode="HTML",
+        reply_markup=ForceReply(input_field_placeholder="Сообщение лиду…"))
+    _alert_uid[(prompt.chat.id, prompt.message_id)] = uid
 
 
 @reply_router.message(F.chat.type == "private", F.reply_to_message)
