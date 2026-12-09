@@ -226,6 +226,8 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     from bot.admin_console import router as admin_router
     dp.include_router(admin_router)
     extras = settings.mint_extras_enabled  # ШЕФ 09.12: по умолчанию — ровно загруженный MINT, без надстроек
+    from bot.services.channel_repost import router as channel_repost_router
+    dp.include_router(channel_repost_router)  # посты канала-источника → наш канал (тумблер, выкл. по умолчанию)
     from bot.autopilot.sources import router as sources_router
     dp.include_router(sources_router)  # /sources — откуда пришли игроки (только владельцам, не рассылка)
     # ШЕФ 09.12: inline-меню остаётся всегда — в формате MINT (пары, выплаты, посты), без раундов/зала.
