@@ -225,29 +225,33 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     dp.include_router(lead_reply_router)  # ответ ШЕФА реплаем на алерт → лиду
     from bot.admin_console import router as admin_router
     dp.include_router(admin_router)
-    from bot.editor.handlers import router as editor_router
-    dp.include_router(editor_router)
+    extras = settings.mint_extras_enabled  # ШЕФ 09.12: по умолчанию — ровно загруженный MINT, без надстроек
+    from bot.autopilot.sources import router as sources_router
+    dp.include_router(sources_router)  # /sources — откуда пришли игроки (только владельцам, не рассылка)
+    # ШЕФ 09.12: inline-меню остаётся всегда — в формате MINT (пары, выплаты, посты), без раундов/зала.
     from bot.inline_menu.menu import router as inline_menu_router
     dp.include_router(inline_menu_router)  # inline-меню (@бот в любом чате) + ?start=cats — ДО registration
-    from bot.autopilot.handlers import router as autopilot_router
-    dp.include_router(autopilot_router)  # /autopilot — пульт владельца (только админы)
-    from bot.autopilot.retention import router as retention_router
-    dp.include_router(retention_router)  # 🔕 rt:off и /notify — отписка/возврат личных поводов
-    from bot.autopilot.challenge import router as challenge_router
-    dp.include_router(challenge_router)  # /challenge — личная цель недели
-    from bot.autopilot.chats import router as chats_router
-    dp.include_router(chats_router)  # /mint_quiet, /mint_loud — админ чата про итоги недели
-    from bot.autopilot.sources import router as sources_router
-    dp.include_router(sources_router)  # /sources — откуда пришли игроки (владельцы)
-    from bot.floor.handlers import router as hall_router
-    dp.include_router(hall_router)  # Живой зал: живое inline-сообщение, чат торгует командой
-    from bot.league.handlers import router as league_router
-    dp.include_router(league_router)  # Мировой раунд: /league, inline-карточки, лиги чатов
+    if extras:
+        from bot.editor.handlers import router as editor_router
+        dp.include_router(editor_router)
+        from bot.autopilot.handlers import router as autopilot_router
+        dp.include_router(autopilot_router)  # /autopilot — пульт владельца (только админы)
+        from bot.autopilot.retention import router as retention_router
+        dp.include_router(retention_router)  # 🔕 rt:off и /notify — отписка/возврат личных поводов
+        from bot.autopilot.challenge import router as challenge_router
+        dp.include_router(challenge_router)  # /challenge — личная цель недели
+        from bot.autopilot.chats import router as chats_router
+        dp.include_router(chats_router)  # /mint_quiet, /mint_loud — админ чата про итоги недели
+        from bot.floor.handlers import router as hall_router
+        dp.include_router(hall_router)  # Живой зал: живое inline-сообщение, чат торгует командой
+        from bot.league.handlers import router as league_router
+        dp.include_router(league_router)  # Мировой раунд: /league, inline-карточки, лиги чатов
     dp.include_router(warmup.router)  # разминка до регистрации (wu:*) — ДО registration
     dp.include_router(registration.router)
     dp.include_router(channel_join.router)  # канал: автоприём заявок + привет лиду
-    from bot.autopilot.community import router as community_router
-    dp.include_router(community_router)  # привет в новых группах + ответы в комментариях канала (после команд)
+    if extras:
+        from bot.autopilot.community import router as community_router
+        dp.include_router(community_router)  # привет в новых группах + ответы в комментариях канала
     dp.include_router(router)
     dp.include_router(warmup.fallback_router)  # ПОСЛЕДНИМ: свободный текст лида в разминке
     await init_db()
@@ -297,20 +301,21 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     except Exception as exc:  # noqa: BLE001
         logger.warning("default menu button set failed: %s", exc)
     background_before = set(asyncio.all_tasks())
-    from bot.editor.service import scheduler as editor_scheduler
-    asyncio.create_task(editor_scheduler(bot))
-    # Автопилот держит вирусный слой сам: сторожевой таймер перезапускает упавшие/зависшие сервисы.
-    from bot.league.service import scheduler as league_scheduler
-    from bot.floor.engine import loop as hall_loop
-    from bot.inline_menu.live_ai import loop as inline_ai_loop
-    autopilot.register("hall", lambda: hall_loop(bot), period=5)          # Живой зал: общий раунд, живые правки
-    autopilot.register("ai_cards", lambda: inline_ai_loop(bot), period=5)  # прогнозы MINT AI в чатах
-    autopilot.register("round", lambda: league_scheduler(bot), period=5)  # итоги прогнозов + недельные призы
-    autopilot.register("retention", lambda: autopilot_retention.loop(bot), period=600)  # личные поводы вернуться
-    autopilot.register("channel", lambda: autopilot_channel.loop(bot), period=60)       # канал: дайджест/вечер/итоги
-    autopilot.register("challenge", lambda: autopilot_challenge.loop(bot), period=300)  # личные цели недели + награды
-    autopilot.register("chats", lambda: autopilot_chats.loop(bot), period=120)          # итоги недели в чат-лигах
-    asyncio.create_task(autopilot.run(bot), name="autopilot")
+    if extras:  # без надстроек: никаких своих постов в канал и «поводов» лидам — только пуши MINT
+        from bot.editor.service import scheduler as editor_scheduler
+        asyncio.create_task(editor_scheduler(bot))
+        # Автопилот держит вирусный слой сам: сторожевой таймер перезапускает упавшие/зависшие сервисы.
+        from bot.league.service import scheduler as league_scheduler
+        from bot.floor.engine import loop as hall_loop
+        from bot.inline_menu.live_ai import loop as inline_ai_loop
+        autopilot.register("hall", lambda: hall_loop(bot), period=5)          # Живой зал: общий раунд, живые правки
+        autopilot.register("ai_cards", lambda: inline_ai_loop(bot), period=5)  # прогнозы MINT AI в чатах
+        autopilot.register("round", lambda: league_scheduler(bot), period=5)  # итоги прогнозов + недельные призы
+        autopilot.register("retention", lambda: autopilot_retention.loop(bot), period=600)  # личные поводы вернуться
+        autopilot.register("channel", lambda: autopilot_channel.loop(bot), period=60)       # канал: дайджест/вечер/итоги
+        autopilot.register("challenge", lambda: autopilot_challenge.loop(bot), period=300)  # личные цели недели + награды
+        autopilot.register("chats", lambda: autopilot_chats.loop(bot), period=120)          # итоги недели в чат-лигах
+        asyncio.create_task(autopilot.run(bot), name="autopilot")
     asyncio.create_task(_daily_stats_loop(bot))  # daily summary, no startup spam
     asyncio.create_task(result_push.scheduler_loop(bot))  # сквозной result-пуш 2×/день
     asyncio.create_task(warm_push.scheduler_loop(bot))    # прогрев по подучасткам воронки

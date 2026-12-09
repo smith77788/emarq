@@ -1247,22 +1247,22 @@ async def _tg_send_registered(chat_id: int, text: str, reply_markup=None, after=
         await bot.session.close()
 
 
-# TG-Ads buyer by label (click_id = the part of the deep-link after "tgads_"),
-# 1:1 with phantom: k_olegovych owns the listed labels AND any label containing
-# "kol" (his code in future links); everything else tgads → default venger.
-# New k_olegovych link → add its label here (or just keep "kol" in it).
-_TGADS_KOL_LABELS = frozenset({
-    "kol_bothunt_test", "kol_tier1_test", "kol_tier3_test",
-    "kol_ru_test", "kol_arab_testen", "kol_arab_testar",
-})
-_TGADS_KOL_BUYER = "@k_olegovych"
-_TGADS_DEFAULT_BUYER = "venger"
+# TG-Ads buyer by label (click_id = the part of the deep-link after "tgads_").
+# Our buyers come from settings (TGADS_BUYERS «label:@buyer,…», TGADS_DEFAULT_BUYER);
+# the upstream archive hard-coded another team's buyers here — never ours.
+def _tgads_buyers() -> dict[str, str]:
+    out: dict[str, str] = {}
+    for part in (settings.tgads_buyers or "").split(","):
+        label, sep, buyer = part.partition(":")
+        if sep and label.strip() and buyer.strip():
+            out[label.strip().lower()] = buyer.strip()
+    return out
 
 
 def _parse_buyer_tag(src: str | None) -> tuple[str | None, str | None]:
     """Start deep-link tag → (buyer, метка).
-    - "tgads_<label>" → TG-Ads: k_olegovych if the label is his / contains "kol",
-      else default venger (phantom attribution); метка = the label after tgads_.
+    - "tgads_<label>" → TG-Ads: buyer from TGADS_BUYERS by exact label, else
+      TGADS_DEFAULT_BUYER (or unknown); метка = the label after tgads_.
     - "<buyer>-<label>" → split on the first dash.
     - no dash → the whole tag is the метка, buyer unknown."""
     src = (src or "").strip()
@@ -1271,8 +1271,8 @@ def _parse_buyer_tag(src: str | None) -> tuple[str | None, str | None]:
     low = src.lower()
     if low.startswith("tgads_"):
         tag = src[len("tgads_"):]
-        is_kol = tag.lower() in _TGADS_KOL_LABELS or "kol" in tag.lower()
-        return (_TGADS_KOL_BUYER if is_kol else _TGADS_DEFAULT_BUYER), (tag or None)
+        buyer = _tgads_buyers().get(tag.lower()) or (settings.tgads_default_buyer or None)
+        return buyer, (tag or None)
     if "-" in src:
         b, lbl = src.split("-", 1)
         return (b.strip() or None), (lbl.strip() or None)

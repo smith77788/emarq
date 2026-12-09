@@ -181,6 +181,6 @@ class InlineMenu(unittest.IsolatedAsyncioTestCase):
 
 unittest.main(verbosity=1)
 '''
-    env = {**os.environ, 'PYTHONPATH': str(Path(__file__).resolve().parents[1] / 'mint'), 'DB_PATH': str(tmp_path / 'inline.db')}
+    env = {**os.environ, 'PYTHONPATH': str(Path(__file__).resolve().parents[1] / 'mint'), 'DB_PATH': str(tmp_path / 'inline.db'), 'MINT_EXTRAS_ENABLED': '1'}  # rounds/hall/AI contract
     result = subprocess.run([sys.executable, '-c', script], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=90)
     assert result.returncode == 0, result.stdout + result.stderr

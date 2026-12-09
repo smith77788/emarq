@@ -201,8 +201,12 @@ async def digest_card(x, pairs: list[dict[str, Any]], now: float | None = None):
     ranked = await movers(pairs)
     moves = "\n".join(_move_line(p, s) for p, s in (ranked[:2] + ranked[-1:] if len(ranked) > 2 else ranked)) \
         or tr("dg_nomoves", x.lang)
-    w, n = await store.ai_accuracy(store_day(now))
-    ai = tr("ai_acc", x.lang, w=w, n=n) if n else tr("ai_acc_none", x.lang)
+    from bot.inline_menu.menu import games
+    if games():
+        w, n = await store.ai_accuracy(store_day(now))
+        ai = (tr("ai_acc", x.lang, w=w, n=n) if n else tr("ai_acc_none", x.lang)) + "\n\n"
+    else:
+        ai = ""   # прогнозы MINT AI — надстройка; без неё строки точности нет
     hm = datetime.fromtimestamp(now, KYIV).strftime("%H:%M")
     return card("x:digest", tr("dg_t", x.lang), tr("dg_d", x.lang),
                 tr("dg_card", x.lang, hm=hm, top=top, moves=moves, ai=ai),
