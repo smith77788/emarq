@@ -1,0 +1,76 @@
+name: tests
+
+# Release barrier for the deploy branch. Runs the same gate as the pre-push hook:
+#   python tools/release_gate.py
+# Railway can be set to "Wait for CI" so a deploy only happens after this is green (docs/DEVOPS.md).
+on:
+  push:
+    branches: [railway, main, master]
+  pull_request:
+  schedule:
+    - cron: "17 4 * * 1"   # weekly: newly published CVEs in pinned deps
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guards:
+    name: guards (secrets, danger, layers, money-floats, config, lint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CI: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version   # same interpreter as Railway
+      - name: Engineering guard (stdlib only)
+        run: python tools/guard.py
+      - name: Deploy config invariants (stdlib only)
+        run: python tools/check_config.py
+      - name: Ruff (bug rules from ruff.toml)
+        run: |
+          pip install "$(grep '^ruff==' requirements-ci.txt)"
+          ruff check .
+
+  release-gate:
+    name: release gate (invariants, security, full tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CI: "1"
+      ALLOW_OFFLINE_FEED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-ci.txt
+      - name: Install exact pins (fails if any pin is not installable, as on Railway)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-ci.txt
+      - name: Full release gate
+        run: python tools/release_gate.py
+
+  dependency-audit:
+    name: dependency audit (pip-audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
+      - run: pip install "$(grep '^pip-audit==' requirements-ci.txt)"
+      - name: Known vulnerabilities in pinned runtime deps
+        run: pip-audit -r requirements.txt --progress-spinner off

@@ -1,0 +1,974 @@
+{
+ "ru": {
+  "bodies": [
+   "{h3} <b>+${t} за серию. {c} из {c} в плюс — {p}.</b>\nБот сам нашёл пару, открыл сделку и забрал профит.\nАлгоритм работает прямо сейчас, 24/7.",
+   "{h3} <b>+${t} на {p}. {c} из {c} в плюс.</b>\nЭти деньги сегодня забрал алгоритм. Не ты.\nОн не спал, не сомневался, не ждал «знака» — просто торговал.",
+   "{h3} <b>{p} · {c} из {c} · +${t}</b>\nПока ты искал идеальный вход — бот сделал {c} сделок и не ошибся.\nОн не боится, не жадничает, не отыгрывается. Поэтому он в плюсе.",
+   "{h3} <b>+${t}, пока ты занимался своими делами.</b>\n{p}, {c} циклов, все в плюс — бот отработал сам.\nЕму не нужен твой опыт, графики и бессонные ночи.",
+   "{h3} <b>{c} из {c} в плюс. +${t} на {p}.</b>\nОдни читают про трейдинг годами и сливают.\nДругие просто включили бота — и он торгует за них 24/7.",
+   "{h3} <b>Бот снова закрыл серию в плюс: {p}, +${t}.</b>\nПока одни сомневаются — другие уже сняли свой профит.\nЭто не везение, это алгоритм по системе.",
+   "{h3} <b>Ещё одна золотая серия: {p}, {c} из {c}, +${t}.</b>\nБот входит, добирает, закрывает — без эмоций и ошибок.\nКаждый день без него — профит, который забрал кто-то другой.",
+   "{h3} <b>+${t} за {c} циклов. {p}. Ни одного минуса.</b>\nТебе не нужно уметь торговать.\nБот сам находит вход и ведёт сделку до профита.",
+   "{h3} <b>{p}: {c} входов, {c} в плюс, +${t}.</b>\nЭто не картинка из интернета — это серия автотрейда за сегодня.\nРынок открыт — значит, бот уже ищет следующую сделку.",
+   "{h3} <b>+${t} сегодня. Завтра будет новая серия.</b>\n{p}, {c} из {c} — бот не делает пауз.\nПредставь, что весь этот профит капал бы на твой счёт.",
+   "{h3} <b>{p} · +${t} · {c} из {c} в плюс.</b>\nЭтот алгоритм не раздают в каждом канале.\nОн крутится 24/7 и приносит профит тем, кто уже внутри.",
+   "{h3} <b>+${t}. {c} сделок. Ноль ошибок.</b>\nБот зарабатывал, пока ты листал ленту.\nСерию собрал сам — от входа до закрытия."
+  ],
+  "tails": {
+   "unreg": "\n\nСегодня эту серию забрали <b>{n}</b> человек. Ты мог быть среди них.\n{dn} Создай аккаунт — и завтра профит твой.",
+   "reg_no_ftd": "\n\n<b>{n}</b> человек уже торгуют на реале, пока ты сидишь на демо.\n{dn} Пополни счёт — и бот начнёт зарабатывать для тебя.",
+   "dormant": "\n\nБот не останавливался — сегодня <b>{n}</b> человек снова в плюсе.\n{dn} Вернись, рынок двигается без тебя.",
+   "unreg_wu": "\n\nСегодня эту серию забрали <b>{n}</b> человек. Ты мог быть среди них.\n{dn} Пройди тестовый прогон — и завтра профит твой."
+  },
+  "buttons": {
+   "unreg": "Создать аккаунт",
+   "reg_no_ftd": "Внести депозит",
+   "dormant": "Вернуться в автотрейд"
+  }
+ },
+ "uk": {
+  "bodies": [
+   "{h3} <b>+${t} за серію. {c} з {c} у плюс — {p}.</b>\nБот сам знайшов пару, відкрив угоду й забрав профіт.\nАлгоритм працює прямо зараз, 24/7.",
+   "{h3} <b>+${t} на {p}. {c} з {c} у плюс.</b>\nЦі гроші сьогодні забрав алгоритм. Не ти.\nВін не спав, не сумнівався, не чекав «знаку» — просто торгував.",
+   "{h3} <b>{p} · {c} з {c} · +${t}</b>\nПоки ти шукав ідеальний вхід — бот зробив {c} угод і не схибив.\nВін не боїться, не жадібний, не відіграється. Тому він у плюсі.",
+   "{h3} <b>+${t}, поки ти займався своїми справами.</b>\n{p}, {c} циклів, усі в плюс — бот відпрацював сам.\nЙому не потрібні твій досвід, графіки й безсонні ночі.",
+   "{h3} <b>{c} з {c} у плюс. +${t} на {p}.</b>\nОдні роками читають про трейдинг і зливають.\nІнші просто ввімкнули бота — і він торгує за них 24/7.",
+   "{h3} <b>Бот знову закрив серію в плюс: {p}, +${t}.</b>\nПоки одні сумніваються — інші вже зняли свій профіт.\nЦе не везіння, це алгоритм за системою.",
+   "{h3} <b>Ще одна золота серія: {p}, {c} з {c}, +${t}.</b>\nБот входить, добирає, закриває — без емоцій і помилок.\nКожен день без нього — профіт, який забрав хтось інший.",
+   "{h3} <b>+${t} за {c} циклів. {p}. Жодного мінуса.</b>\nТобі не треба вміти торгувати.\nБот сам знаходить вхід і веде угоду до профіту.",
+   "{h3} <b>{p}: {c} входів, {c} у плюс, +${t}.</b>\nЦе не картинка з інтернету — це серія автотрейду за сьогодні.\nРинок відкритий — отже, бот уже шукає наступну угоду.",
+   "{h3} <b>+${t} сьогодні. Завтра буде нова серія.</b>\n{p}, {c} з {c} — бот не робить пауз.\nУяви, що весь цей профіт капав би на твій рахунок.",
+   "{h3} <b>{p} · +${t} · {c} з {c} у плюс.</b>\nЦей алгоритм не роздають у кожному каналі.\nВін крутиться 24/7 і приносить профіт тим, хто вже всередині.",
+   "{h3} <b>+${t}. {c} угод. Нуль помилок.</b>\nБот заробляв, поки ти гортав стрічку.\nСерію зібрав сам — від входу до закриття."
+  ],
+  "tails": {
+   "unreg": "\n\nСьогодні цю серію забрали <b>{n}</b> людей. Ти міг бути серед них.\n{dn} Створи акаунт — і завтра профіт твій.",
+   "reg_no_ftd": "\n\n<b>{n}</b> людей уже торгують на реалі, поки ти сидиш на демо.\n{dn} Поповни рахунок — і бот почне заробляти для тебе.",
+   "dormant": "\n\nБот не зупинявся — сьогодні <b>{n}</b> людей знову в плюсі.\n{dn} Повертайся, ринок рухається без тебе.",
+   "unreg_wu": "\n\nСьогодні цю серію забрали <b>{n}</b> людей. Ти міг бути серед них.\n{dn} Пройди тестовий прогін — і завтра профіт твій."
+  },
+  "buttons": {
+   "unreg": "Створити акаунт",
+   "reg_no_ftd": "Внести депозит",
+   "dormant": "Повернутись в автотрейд"
+  }
+ },
+ "en": {
+  "bodies": [
+   "{h3} <b>+${t} this run. {c} of {c} in profit — {p}.</b>\nThe bot found the pair itself, opened the trade and banked the profit.\nThe algorithm is running right now, 24/7.",
+   "{h3} <b>+${t} on {p}. {c} of {c} in profit.</b>\nThe algorithm took this money today. Not you.\nIt didn't sleep, didn't hesitate, didn't wait for a «sign» — it just traded.",
+   "{h3} <b>{p} · {c} of {c} · +${t}</b>\nWhile you hunted for the perfect entry — the bot made {c} trades and never missed.\nIt isn't scared, isn't greedy, doesn't chase losses. That's why it's up.",
+   "{h3} <b>+${t} while you were busy with your own things.</b>\n{p}, {c} cycles, all in profit — the bot did it on its own.\nIt doesn't need your experience, charts or sleepless nights.",
+   "{h3} <b>{c} of {c} in profit. +${t} on {p}.</b>\nSome read about trading for years and still blow their accounts.\nOthers just switched the bot on — and it trades for them 24/7.",
+   "{h3} <b>The bot closed another run in profit: {p}, +${t}.</b>\nWhile some keep doubting — others have already cashed out their profit.\nThis isn't luck, it's an algorithm running a system.",
+   "{h3} <b>Another golden run: {p}, {c} of {c}, +${t}.</b>\nThe bot enters, adds, closes — no emotions, no mistakes.\nEvery day without it is profit someone else took.",
+   "{h3} <b>+${t} over {c} cycles. {p}. Not a single loss.</b>\nYou don't need to know how to trade.\nThe bot finds the entry itself and runs the trade to profit.",
+   "{h3} <b>{p}: {c} entries, {c} in profit, +${t}.</b>\nThis isn't a picture off the internet — it's today's autotrade run.\nThe market is open — so the bot is already hunting the next trade.",
+   "{h3} <b>+${t} today. Tomorrow there'll be a new run.</b>\n{p}, {c} of {c} — the bot never pauses.\nImagine all that profit dripping into your account.",
+   "{h3} <b>{p} · +${t} · {c} of {c} in profit.</b>\nThis algorithm isn't handed out in every channel.\nIt runs 24/7 and brings profit to those already inside.",
+   "{h3} <b>+${t}. {c} trades. Zero mistakes.</b>\nThe bot was earning while you scrolled your feed.\nIt built the run itself — from entry to close."
+  ],
+  "tails": {
+   "unreg": "\n\n<b>{n}</b> people grabbed this run today. You could've been one of them.\n{dn} Create an account — and tomorrow the profit is yours.",
+   "reg_no_ftd": "\n\n<b>{n}</b> people are already trading live while you sit on demo.\n{dn} Top up your account — and the bot starts earning for you.",
+   "dormant": "\n\nThe bot never stopped — today <b>{n}</b> people are in profit again.\n{dn} Come back, the market is moving without you.",
+   "unreg_wu": "\n\n<b>{n}</b> people grabbed this run today. You could've been one of them.\n{dn} Do the test run — and tomorrow the profit is yours."
+  },
+  "buttons": {
+   "unreg": "Create account",
+   "reg_no_ftd": "Make a deposit",
+   "dormant": "Back to autotrade"
+  }
+ },
+ "es": {
+  "bodies": [
+   "{h3} <b>+${t} esta serie. {c} de {c} en positivo — {p}.</b>\nEl bot encontró el par solo, abrió la operación y se llevó el beneficio.\nEl algoritmo está funcionando ahora mismo, 24/7.",
+   "{h3} <b>+${t} en {p}. {c} de {c} en positivo.</b>\nEse dinero hoy se lo llevó el algoritmo. No tú.\nNo durmió, no dudó, no esperó una «señal» — simplemente operó.",
+   "{h3} <b>{p} · {c} de {c} · +${t}</b>\nMientras buscabas la entrada perfecta — el bot hizo {c} operaciones sin fallar.\nNo tiene miedo, no es codicioso, no se revancha. Por eso va en verde.",
+   "{h3} <b>+${t} mientras estabas en tus cosas.</b>\n{p}, {c} ciclos, todos en positivo — el bot lo hizo solo.\nNo necesita tu experiencia, gráficos ni noches sin dormir.",
+   "{h3} <b>{c} de {c} en positivo. +${t} en {p}.</b>\nUnos llevan años leyendo sobre trading y revientan su cuenta.\nOtros solo encendieron el bot — y opera por ellos 24/7.",
+   "{h3} <b>El bot cerró otra serie en positivo: {p}, +${t}.</b>\nMientras unos dudan — otros ya retiraron su beneficio.\nNo es suerte, es un algoritmo con sistema.",
+   "{h3} <b>Otra serie dorada: {p}, {c} de {c}, +${t}.</b>\nEl bot entra, acumula, cierra — sin emociones ni errores.\nCada día sin él es beneficio que se llevó otro.",
+   "{h3} <b>+${t} en {c} ciclos. {p}. Ni un solo negativo.</b>\nNo necesitas saber operar.\nEl bot encuentra la entrada solo y lleva la operación hasta el beneficio.",
+   "{h3} <b>{p}: {c} entradas, {c} en positivo, +${t}.</b>\nNo es una imagen de internet — es la serie de autotrading de hoy.\nEl mercado está abierto — así que el bot ya busca la próxima operación.",
+   "{h3} <b>+${t} hoy. Mañana habrá una nueva serie.</b>\n{p}, {c} de {c} — el bot no hace pausas.\nImagina que todo ese beneficio cayera en tu cuenta.",
+   "{h3} <b>{p} · +${t} · {c} de {c} en positivo.</b>\nEste algoritmo no se reparte en cada canal.\nGira 24/7 y da beneficio a quienes ya están dentro.",
+   "{h3} <b>+${t}. {c} operaciones. Cero errores.</b>\nEl bot ganaba mientras tú mirabas el feed.\nArmó la serie solo — de la entrada al cierre."
+  ],
+  "tails": {
+   "unreg": "\n\nHoy esta serie se la llevaron <b>{n}</b> personas. Podrías haber sido una de ellas.\n{dn} Crea una cuenta — y mañana el beneficio es tuyo.",
+   "reg_no_ftd": "\n\n<b>{n}</b> personas ya operan en real mientras tú sigues en demo.\n{dn} Recarga tu cuenta — y el bot empezará a ganar para ti.",
+   "dormant": "\n\nEl bot no se detuvo — hoy <b>{n}</b> personas vuelven a estar en positivo.\n{dn} Vuelve, el mercado se mueve sin ti.",
+   "unreg_wu": "\n\nHoy esta serie se la llevaron <b>{n}</b> personas. Podrías haber sido una de ellas.\n{dn} Haz la prueba — y mañana el profit es tuyo."
+  },
+  "buttons": {
+   "unreg": "Crear cuenta",
+   "reg_no_ftd": "Hacer un depósito",
+   "dormant": "Volver al autotrading"
+  }
+ },
+ "pt": {
+  "bodies": [
+   "{h3} <b>+${t} nesta série. {c} de {c} no lucro — {p}.</b>\nO bot achou o par sozinho, abriu a operação e levou o lucro.\nO algoritmo está rodando agora mesmo, 24/7.",
+   "{h3} <b>+${t} em {p}. {c} de {c} no lucro.</b>\nEsse dinheiro hoje foi do algoritmo. Não seu.\nEle não dormiu, não hesitou, não esperou um «sinal» — só operou.",
+   "{h3} <b>{p} · {c} de {c} · +${t}</b>\nEnquanto você caçava a entrada perfeita — o bot fez {c} operações e não errou.\nEle não tem medo, não é ganancioso, não se vinga. Por isso está no lucro.",
+   "{h3} <b>+${t} enquanto você cuidava das suas coisas.</b>\n{p}, {c} ciclos, todos no lucro — o bot fez sozinho.\nEle não precisa da sua experiência, gráficos nem noites sem dormir.",
+   "{h3} <b>{c} de {c} no lucro. +${t} em {p}.</b>\nUns leem sobre trading por anos e estouram a conta.\nOutros só ligaram o bot — e ele opera por eles 24/7.",
+   "{h3} <b>O bot fechou mais uma série no lucro: {p}, +${t}.</b>\nEnquanto uns duvidam — outros já sacaram o lucro.\nNão é sorte, é um algoritmo com sistema.",
+   "{h3} <b>Mais uma série de ouro: {p}, {c} de {c}, +${t}.</b>\nO bot entra, reforça, fecha — sem emoção e sem erro.\nCada dia sem ele é lucro que outro levou.",
+   "{h3} <b>+${t} em {c} ciclos. {p}. Nenhum negativo.</b>\nVocê não precisa saber operar.\nO bot acha a entrada sozinho e leva a operação até o lucro.",
+   "{h3} <b>{p}: {c} entradas, {c} no lucro, +${t}.</b>\nNão é imagem da internet — é a série de autotrade de hoje.\nO mercado está aberto — então o bot já busca a próxima operação.",
+   "{h3} <b>+${t} hoje. Amanhã vem uma nova série.</b>\n{p}, {c} de {c} — o bot não faz pausas.\nImagina todo esse lucro pingando na sua conta.",
+   "{h3} <b>{p} · +${t} · {c} de {c} no lucro.</b>\nEsse algoritmo não é distribuído em todo canal.\nEle roda 24/7 e dá lucro para quem já está dentro.",
+   "{h3} <b>+${t}. {c} operações. Zero erros.</b>\nO bot lucrava enquanto você rolava o feed.\nMontou a série sozinho — da entrada ao fechamento."
+  ],
+  "tails": {
+   "unreg": "\n\nHoje essa série foi de <b>{n}</b> pessoas. Você podia ser uma delas.\n{dn} Crie uma conta — e amanhã o lucro é seu.",
+   "reg_no_ftd": "\n\n<b>{n}</b> pessoas já operam no real enquanto você fica no demo.\n{dn} Deposite — e o bot começa a lucrar para você.",
+   "dormant": "\n\nO bot não parou — hoje <b>{n}</b> pessoas estão no lucro de novo.\n{dn} Volte, o mercado se move sem você.",
+   "unreg_wu": "\n\nHoje essa série foi de <b>{n}</b> pessoas. Você podia ser uma delas.\n{dn} Faz o teste — e amanhã o lucro é seu."
+  },
+  "buttons": {
+   "unreg": "Criar conta",
+   "reg_no_ftd": "Fazer um depósito",
+   "dormant": "Voltar ao autotrade"
+  }
+ },
+ "de": {
+  "bodies": [
+   "{h3} <b>+${t} in dieser Serie. {c} von {c} im Plus — {p}.</b>\nDer Bot hat das Paar selbst gefunden, den Trade eröffnet und den Profit geholt.\nDer Algorithmus läuft genau jetzt, 24/7.",
+   "{h3} <b>+${t} auf {p}. {c} von {c} im Plus.</b>\nDieses Geld hat heute der Algorithmus geholt. Nicht du.\nEr hat nicht geschlafen, nicht gezweifelt, nicht auf ein «Zeichen» gewartet — er hat einfach getradet.",
+   "{h3} <b>{p} · {c} von {c} · +${t}</b>\nWährend du den perfekten Einstieg gesucht hast — machte der Bot {c} Trades ohne Fehler.\nEr hat keine Angst, keine Gier, rächt sich nicht. Darum ist er im Plus.",
+   "{h3} <b>+${t}, während du mit deinen Dingen beschäftigt warst.</b>\n{p}, {c} Zyklen, alle im Plus — der Bot hat es allein geschafft.\nEr braucht weder deine Erfahrung noch Charts noch schlaflose Nächte.",
+   "{h3} <b>{c} von {c} im Plus. +${t} auf {p}.</b>\nDie einen lesen jahrelang über Trading und blasen ihr Konto.\nDie anderen haben den Bot einfach eingeschaltet — und er tradet für sie 24/7.",
+   "{h3} <b>Der Bot hat wieder eine Serie im Plus geschlossen: {p}, +${t}.</b>\nWährend die einen zweifeln — haben die anderen ihren Profit schon kassiert.\nDas ist kein Glück, das ist ein Algorithmus nach System.",
+   "{h3} <b>Noch eine goldene Serie: {p}, {c} von {c}, +${t}.</b>\nDer Bot steigt ein, stockt auf, schließt — ohne Emotionen und Fehler.\nJeder Tag ohne ihn ist Profit, den ein anderer geholt hat.",
+   "{h3} <b>+${t} in {c} Zyklen. {p}. Kein einziges Minus.</b>\nDu musst nicht traden können.\nDer Bot findet den Einstieg selbst und führt den Trade bis zum Profit.",
+   "{h3} <b>{p}: {c} Einstiege, {c} im Plus, +${t}.</b>\nDas ist kein Bild aus dem Internet — das ist die heutige Autotrade-Serie.\nDer Markt ist offen — also sucht der Bot schon den nächsten Trade.",
+   "{h3} <b>+${t} heute. Morgen kommt eine neue Serie.</b>\n{p}, {c} von {c} — der Bot macht keine Pausen.\nStell dir vor, all dieser Profit würde auf dein Konto tropfen.",
+   "{h3} <b>{p} · +${t} · {c} von {c} im Plus.</b>\nDiesen Algorithmus gibt es nicht in jedem Kanal.\nEr läuft 24/7 und bringt Profit denen, die schon drin sind.",
+   "{h3} <b>+${t}. {c} Trades. Null Fehler.</b>\nDer Bot hat verdient, während du durch den Feed gescrollt hast.\nDie Serie hat er selbst gebaut — vom Einstieg bis zum Schluss."
+  ],
+  "tails": {
+   "unreg": "\n\nHeute haben <b>{n}</b> Leute diese Serie geholt. Du hättest dabei sein können.\n{dn} Erstelle ein Konto — und morgen gehört der Profit dir.",
+   "reg_no_ftd": "\n\n<b>{n}</b> Leute traden schon live, während du auf dem Demo sitzt.\n{dn} Zahl ein — und der Bot fängt an, für dich zu verdienen.",
+   "dormant": "\n\nDer Bot hat nicht gestoppt — heute sind <b>{n}</b> Leute wieder im Plus.\n{dn} Komm zurück, der Markt bewegt sich ohne dich.",
+   "unreg_wu": "\n\nHeute haben <b>{n}</b> Leute diese Serie geholt. Du hättest dabei sein können.\n{dn} Mach den Testlauf — und morgen gehört der Profit dir."
+  },
+  "buttons": {
+   "unreg": "Konto erstellen",
+   "reg_no_ftd": "Einzahlen",
+   "dormant": "Zurück zum Autotrade"
+  }
+ },
+ "fr": {
+  "bodies": [
+   "{h3} <b>+${t} sur cette série. {c} sur {c} en positif — {p}.</b>\nLe bot a trouvé la paire lui-même, ouvert le trade et empoché le profit.\nL'algorithme tourne en ce moment même, 24/7.",
+   "{h3} <b>+${t} sur {p}. {c} sur {c} en positif.</b>\nCet argent, aujourd'hui c'est l'algorithme qui l'a pris. Pas toi.\nIl n'a pas dormi, pas douté, pas attendu de « signe » — il a juste tradé.",
+   "{h3} <b>{p} · {c} sur {c} · +${t}</b>\nPendant que tu cherchais l'entrée parfaite — le bot a fait {c} trades sans se tromper.\nIl n'a pas peur, pas d'avidité, ne se venge pas. C'est pour ça qu'il est en vert.",
+   "{h3} <b>+${t} pendant que tu vaquais à tes affaires.</b>\n{p}, {c} cycles, tous en positif — le bot a tout fait seul.\nIl n'a besoin ni de ton expérience, ni de graphiques, ni de nuits blanches.",
+   "{h3} <b>{c} sur {c} en positif. +${t} sur {p}.</b>\nLes uns lisent sur le trading pendant des années et explosent leur compte.\nLes autres ont juste lancé le bot — et il trade pour eux 24/7.",
+   "{h3} <b>Le bot a encore clôturé une série en positif : {p}, +${t}.</b>\nPendant que les uns doutent — les autres ont déjà retiré leur profit.\nCe n'est pas de la chance, c'est un algorithme avec un système.",
+   "{h3} <b>Encore une série en or : {p}, {c} sur {c}, +${t}.</b>\nLe bot entre, renforce, clôture — sans émotions ni erreurs.\nChaque jour sans lui, c'est du profit qu'un autre a pris.",
+   "{h3} <b>+${t} sur {c} cycles. {p}. Pas un seul moins.</b>\nTu n'as pas besoin de savoir trader.\nLe bot trouve l'entrée lui-même et mène le trade jusqu'au profit.",
+   "{h3} <b>{p} : {c} entrées, {c} en positif, +${t}.</b>\nCe n'est pas une image d'internet — c'est la série d'autotrade d'aujourd'hui.\nLe marché est ouvert — donc le bot cherche déjà le prochain trade.",
+   "{h3} <b>+${t} aujourd'hui. Demain il y aura une nouvelle série.</b>\n{p}, {c} sur {c} — le bot ne fait pas de pauses.\nImagine tout ce profit couler sur ton compte.",
+   "{h3} <b>{p} · +${t} · {c} sur {c} en positif.</b>\nCet algorithme ne se distribue pas dans chaque canal.\nIl tourne 24/7 et rapporte du profit à ceux qui sont déjà dedans.",
+   "{h3} <b>+${t}. {c} trades. Zéro erreur.</b>\nLe bot gagnait pendant que tu faisais défiler ton fil.\nIl a monté la série tout seul — de l'entrée à la clôture."
+  ],
+  "tails": {
+   "unreg": "\n\nAujourd'hui <b>{n}</b> personnes ont pris cette série. Tu aurais pu en faire partie.\n{dn} Crée un compte — et demain le profit est à toi.",
+   "reg_no_ftd": "\n\n<b>{n}</b> personnes tradent déjà en réel pendant que tu restes en démo.\n{dn} Recharge ton compte — et le bot commence à gagner pour toi.",
+   "dormant": "\n\nLe bot ne s'est pas arrêté — aujourd'hui <b>{n}</b> personnes sont de nouveau en positif.\n{dn} Reviens, le marché bouge sans toi.",
+   "unreg_wu": "\n\nAujourd'hui <b>{n}</b> personnes ont pris cette série. Tu aurais pu en faire partie.\n{dn} Fais le test — et demain le profit est à toi."
+  },
+  "buttons": {
+   "unreg": "Créer un compte",
+   "reg_no_ftd": "Déposer",
+   "dormant": "Retour à l'autotrade"
+  }
+ },
+ "ar": {
+  "bodies": [
+   "{h3} <b>+${t} في هذه السلسلة. {c} من {c} في الربح — {p}.</b>\nالبوت وجد الزوج بنفسه، فتح الصفقة وأخذ الربح.\nالخوارزمية تعمل الآن، 24/7.",
+   "{h3} <b>+${t} على {p}. {c} من {c} في الربح.</b>\nهذه الأموال أخذتها اليوم الخوارزمية. ليس أنت.\nلم تنم، لم تتردد، لم تنتظر «إشارة» — فقط تداولت.",
+   "{h3} <b>{p} · {c} من {c} · +${t}</b>\nبينما كنت تبحث عن الدخول المثالي — نفّذ البوت {c} صفقات دون خطأ.\nلا يخاف، لا يطمع، لا ينتقم. لهذا هو في الربح.",
+   "{h3} <b>+${t} بينما كنت مشغولاً بأمورك.</b>\n{p}، {c} دورات، كلها في الربح — البوت أنجزها وحده.\nلا يحتاج خبرتك ولا الرسوم البيانية ولا ليالي السهر.",
+   "{h3} <b>{c} من {c} في الربح. +${t} على {p}.</b>\nالبعض يقرأ عن التداول سنوات ثم يخسر حسابه.\nوآخرون شغّلوا البوت فقط — وهو يتداول عنهم 24/7.",
+   "{h3} <b>أغلق البوت سلسلة أخرى في الربح: {p}، +${t}.</b>\nبينما يتردد البعض — سحب آخرون ربحهم بالفعل.\nهذا ليس حظاً، إنها خوارزمية وفق نظام.",
+   "{h3} <b>سلسلة ذهبية أخرى: {p}، {c} من {c}، +${t}.</b>\nالبوت يدخل، يعزّز، يغلق — بلا مشاعر ولا أخطاء.\nكل يوم بدونه هو ربح أخذه غيرك.",
+   "{h3} <b>+${t} خلال {c} دورات. {p}. ولا خسارة واحدة.</b>\nلست بحاجة لأن تعرف التداول.\nالبوت يجد الدخول بنفسه ويقود الصفقة حتى الربح.",
+   "{h3} <b>{p}: {c} دخول، {c} في الربح، +${t}.</b>\nهذه ليست صورة من الإنترنت — إنها سلسلة التداول الآلي لليوم.\nالسوق مفتوح — إذن البوت يبحث بالفعل عن الصفقة التالية.",
+   "{h3} <b>+${t} اليوم. وغداً ستكون هناك سلسلة جديدة.</b>\n{p}، {c} من {c} — البوت لا يتوقف.\nتخيّل أن كل هذا الربح يتساقط في حسابك.",
+   "{h3} <b>{p} · +${t} · {c} من {c} في الربح.</b>\nهذه الخوارزمية لا تُوزَّع في كل قناة.\nتعمل 24/7 وتجلب الربح لمن هم بالداخل بالفعل.",
+   "{h3} <b>+${t}. {c} صفقة. صفر أخطاء.</b>\nالبوت كان يربح بينما كنت تتصفّح الخلاصة.\nبنى السلسلة بنفسه — من الدخول حتى الإغلاق."
+  ],
+  "tails": {
+   "unreg": "\n\nاليوم أخذ هذه السلسلة <b>{n}</b> شخصاً. كان يمكن أن تكون بينهم.\n{dn} أنشئ حساباً — وغداً يكون الربح لك.",
+   "reg_no_ftd": "\n\n<b>{n}</b> شخصاً يتداولون على الحقيقي بينما تجلس أنت على التجريبي.\n{dn} اشحن حسابك — وسيبدأ البوت بالربح من أجلك.",
+   "dormant": "\n\nالبوت لم يتوقف — اليوم <b>{n}</b> شخصاً في الربح من جديد.\n{dn} عُد، السوق يتحرك بدونك.",
+   "unreg_wu": "\n\nاليوم أخذ هذه السلسلة <b>{n}</b> شخصاً. كان يمكن أن تكون بينهم.\n{dn} أكمل التجربة — وغدًا الربح لك."
+  },
+  "buttons": {
+   "unreg": "إنشاء حساب",
+   "reg_no_ftd": "إيداع",
+   "dormant": "العودة للتداول الآلي"
+  }
+ },
+ "hi": {
+  "bodies": [
+   "{h3} <b>+${t} इस सीरीज़ में। {c} में से {c} मुनाफ़े में — {p}.</b>\nबॉट ने ख़ुद जोड़ी ढूँढी, ट्रेड खोला और मुनाफ़ा ले लिया।\nएल्गोरिदम अभी, इसी वक़्त चल रहा है, 24/7.",
+   "{h3} <b>+${t} {p} पर। {c} में से {c} मुनाफ़े में।</b>\nयह पैसा आज एल्गोरिदम ले गया। तुम नहीं।\nन सोया, न झिझका, न किसी «संकेत» का इंतज़ार किया — बस ट्रेड किया।",
+   "{h3} <b>{p} · {c} में से {c} · +${t}</b>\nजब तुम परफेक्ट एंट्री ढूँढ रहे थे — बॉट ने {c} ट्रेड किए और चूका नहीं।\nन डरता है, न लालच करता है, न बदला लेता है। इसीलिए मुनाफ़े में है।",
+   "{h3} <b>+${t}, जब तुम अपने कामों में लगे थे।</b>\n{p}, {c} साइकिल, सब मुनाफ़े में — बॉट ने ख़ुद कर दिखाया।\nउसे तुम्हारा अनुभव, चार्ट या बेख़्वाब रातें नहीं चाहिए।",
+   "{h3} <b>{c} में से {c} मुनाफ़े में। +${t} {p} पर।</b>\nकुछ लोग सालों ट्रेडिंग पढ़ते हैं और अकाउंट उड़ा देते हैं।\nबाक़ी ने बस बॉट चालू किया — और वह उनके लिए 24/7 ट्रेड करता है।",
+   "{h3} <b>बॉट ने फिर एक सीरीज़ मुनाफ़े में बंद की: {p}, +${t}.</b>\nजब कुछ लोग शक करते हैं — बाक़ी अपना मुनाफ़ा निकाल भी चुके हैं।\nयह क़िस्मत नहीं, यह सिस्टम से चलता एल्गोरिदम है।",
+   "{h3} <b>एक और सुनहरी सीरीज़: {p}, {c} में से {c}, +${t}.</b>\nबॉट एंट्री लेता है, जोड़ता है, बंद करता है — बिना भावना, बिना ग़लती।\nउसके बिना हर दिन वह मुनाफ़ा है जो किसी और ने ले लिया।",
+   "{h3} <b>+${t} {c} साइकिल में। {p}. एक भी घाटा नहीं।</b>\nतुम्हें ट्रेड करना आना ज़रूरी नहीं।\nबॉट ख़ुद एंट्री ढूँढता है और ट्रेड को मुनाफ़े तक ले जाता है।",
+   "{h3} <b>{p}: {c} एंट्री, {c} मुनाफ़े में, +${t}.</b>\nयह इंटरनेट की तस्वीर नहीं — यह आज की ऑटोट्रेड सीरीज़ है।\nमार्केट खुला है — यानी बॉट पहले से अगला ट्रेड ढूँढ रहा है।",
+   "{h3} <b>+${t} आज। कल एक नई सीरीज़ होगी।</b>\n{p}, {c} में से {c} — बॉट रुकता नहीं।\nसोचो यह सारा मुनाफ़ा तुम्हारे अकाउंट में टपक रहा होता।",
+   "{h3} <b>{p} · +${t} · {c} में से {c} मुनाफ़े में।</b>\nयह एल्गोरिदम हर चैनल में नहीं बाँटा जाता।\nयह 24/7 चलता है और मुनाफ़ा उन्हें देता है जो पहले से अंदर हैं।",
+   "{h3} <b>+${t}. {c} ट्रेड। शून्य ग़लतियाँ।</b>\nबॉट कमा रहा था जब तुम फ़ीड स्क्रॉल कर रहे थे।\nसीरीज़ ख़ुद बनाई — एंट्री से क्लोज़ तक।"
+  ],
+  "tails": {
+   "unreg": "\n\nआज यह सीरीज़ <b>{n}</b> लोगों ने ले ली। तुम भी उनमें हो सकते थे।\n{dn} अकाउंट बनाओ — और कल मुनाफ़ा तुम्हारा।",
+   "reg_no_ftd": "\n\n<b>{n}</b> लोग पहले से रियल पर ट्रेड कर रहे हैं, जबकि तुम डेमो पर बैठे हो।\n{dn} अकाउंट भरो — और बॉट तुम्हारे लिए कमाना शुरू कर देगा।",
+   "dormant": "\n\nबॉट रुका नहीं — आज <b>{n}</b> लोग फिर मुनाफ़े में हैं।\n{dn} लौट आओ, मार्केट तुम्हारे बिना चल रहा है।",
+   "unreg_wu": "\n\nआज यह सीरीज़ <b>{n}</b> लोगों ने ले ली। तुम भी उनमें हो सकते थे।\n{dn} टेस्ट रन पूरा करो — और कल मुनाफ़ा तुम्हारा।"
+  },
+  "buttons": {
+   "unreg": "अकाउंट बनाएँ",
+   "reg_no_ftd": "डिपॉज़िट करें",
+   "dormant": "ऑटोट्रेड पर लौटें"
+  }
+ },
+ "id": {
+  "bodies": [
+   "{h3} <b>+${t} per seri ini. {c} dari {c} profit — {p}.</b>\nBot menemukan pair sendiri, membuka posisi dan mengambil profit.\nAlgoritma berjalan sekarang juga, 24/7.",
+   "{h3} <b>+${t} di {p}. {c} dari {c} profit.</b>\nUang ini hari ini diambil algoritma. Bukan kamu.\nIa tak tidur, tak ragu, tak menunggu «sinyal» — ia hanya trading.",
+   "{h3} <b>{p} · {c} dari {c} · +${t}</b>\nSaat kamu mencari entry sempurna — bot membuat {c} posisi tanpa meleset.\nIa tak takut, tak serakah, tak balas dendam. Makanya ia profit.",
+   "{h3} <b>+${t} saat kamu sibuk dengan urusanmu.</b>\n{p}, {c} siklus, semua profit — bot mengerjakannya sendiri.\nIa tak butuh pengalamanmu, chart, atau malam tanpa tidur.",
+   "{h3} <b>{c} dari {c} profit. +${t} di {p}.</b>\nSebagian belajar trading bertahun-tahun lalu akunnya hangus.\nSebagian lagi cukup menyalakan bot — dan ia trading untuk mereka 24/7.",
+   "{h3} <b>Bot kembali menutup seri dengan profit: {p}, +${t}.</b>\nSaat sebagian masih ragu — yang lain sudah menarik profitnya.\nIni bukan keberuntungan, ini algoritma dengan sistem.",
+   "{h3} <b>Satu lagi seri emas: {p}, {c} dari {c}, +${t}.</b>\nBot masuk, menambah, menutup — tanpa emosi dan tanpa salah.\nSetiap hari tanpa dia adalah profit yang diambil orang lain.",
+   "{h3} <b>+${t} dalam {c} siklus. {p}. Tanpa satu pun minus.</b>\nKamu tak perlu bisa trading.\nBot menemukan entry sendiri dan membawa posisi sampai profit.",
+   "{h3} <b>{p}: {c} entry, {c} profit, +${t}.</b>\nIni bukan gambar dari internet — ini seri autotrade hari ini.\nPasar terbuka — jadi bot sudah mencari posisi berikutnya.",
+   "{h3} <b>+${t} hari ini. Besok ada seri baru.</b>\n{p}, {c} dari {c} — bot tak pernah berhenti.\nBayangkan semua profit itu menetes ke akunmu.",
+   "{h3} <b>{p} · +${t} · {c} dari {c} profit.</b>\nAlgoritma ini tak dibagikan di setiap channel.\nIa berputar 24/7 dan memberi profit pada mereka yang sudah di dalam.",
+   "{h3} <b>+${t}. {c} posisi. Nol kesalahan.</b>\nBot menghasilkan saat kamu scroll feed.\nSeri disusunnya sendiri — dari entry sampai close."
+  ],
+  "tails": {
+   "unreg": "\n\nHari ini seri ini diambil <b>{n}</b> orang. Kamu bisa jadi salah satunya.\n{dn} Buat akun — dan besok profitnya milikmu.",
+   "reg_no_ftd": "\n\n<b>{n}</b> orang sudah trading di real saat kamu masih di demo.\n{dn} Isi akunmu — dan bot mulai menghasilkan untukmu.",
+   "dormant": "\n\nBot tak berhenti — hari ini <b>{n}</b> orang kembali profit.\n{dn} Kembalilah, pasar bergerak tanpamu.",
+   "unreg_wu": "\n\nHari ini seri ini diambil <b>{n}</b> orang. Kamu bisa jadi salah satunya.\n{dn} Coba test run-nya — dan besok cuannya punyamu."
+  },
+  "buttons": {
+   "unreg": "Buat akun",
+   "reg_no_ftd": "Deposit",
+   "dormant": "Kembali ke autotrade"
+  }
+ },
+ "it": {
+  "bodies": [
+   "{h3} <b>+${t} in questa serie. {c} su {c} in positivo — {p}.</b>\nIl bot ha trovato la coppia da solo, aperto l'operazione e preso il profitto.\nL'algoritmo sta girando proprio ora, 24/7.",
+   "{h3} <b>+${t} su {p}. {c} su {c} in positivo.</b>\nQuesti soldi oggi li ha presi l'algoritmo. Non tu.\nNon ha dormito, non ha esitato, non ha aspettato un «segnale» — ha solo tradato.",
+   "{h3} <b>{p} · {c} su {c} · +${t}</b>\nMentre cercavi l'ingresso perfetto — il bot ha fatto {c} operazioni senza sbagliare.\nNon ha paura, non è avido, non si vendica. Per questo è in positivo.",
+   "{h3} <b>+${t} mentre eri preso dalle tue cose.</b>\n{p}, {c} cicli, tutti in positivo — il bot ha fatto da solo.\nNon gli servono la tua esperienza, i grafici o le notti insonni.",
+   "{h3} <b>{c} su {c} in positivo. +${t} su {p}.</b>\nAlcuni leggono di trading per anni e bruciano il conto.\nAltri hanno solo acceso il bot — e lui trada per loro 24/7.",
+   "{h3} <b>Il bot ha chiuso un'altra serie in positivo: {p}, +${t}.</b>\nMentre alcuni dubitano — altri hanno già prelevato il profitto.\nNon è fortuna, è un algoritmo con un sistema.",
+   "{h3} <b>Un'altra serie d'oro: {p}, {c} su {c}, +${t}.</b>\nIl bot entra, rinforza, chiude — senza emozioni né errori.\nOgni giorno senza di lui è profitto che ha preso qualcun altro.",
+   "{h3} <b>+${t} in {c} cicli. {p}. Nemmeno un negativo.</b>\nNon devi saper tradare.\nIl bot trova l'ingresso da solo e porta l'operazione fino al profitto.",
+   "{h3} <b>{p}: {c} ingressi, {c} in positivo, +${t}.</b>\nNon è un'immagine da internet — è la serie di autotrade di oggi.\nIl mercato è aperto — quindi il bot cerca già la prossima operazione.",
+   "{h3} <b>+${t} oggi. Domani ci sarà una nuova serie.</b>\n{p}, {c} su {c} — il bot non fa pause.\nImmagina tutto questo profitto gocciolare sul tuo conto.",
+   "{h3} <b>{p} · +${t} · {c} su {c} in positivo.</b>\nQuesto algoritmo non si distribuisce in ogni canale.\nGira 24/7 e porta profitto a chi è già dentro.",
+   "{h3} <b>+${t}. {c} operazioni. Zero errori.</b>\nIl bot guadagnava mentre scorrevi il feed.\nLa serie l'ha costruita da solo — dall'ingresso alla chiusura."
+  ],
+  "tails": {
+   "unreg": "\n\nOggi questa serie se la sono presa <b>{n}</b> persone. Potevi essere tra loro.\n{dn} Crea un account — e domani il profitto è tuo.",
+   "reg_no_ftd": "\n\n<b>{n}</b> persone tradano già sul reale mentre tu sei sul demo.\n{dn} Ricarica il conto — e il bot inizia a guadagnare per te.",
+   "dormant": "\n\nIl bot non si è fermato — oggi <b>{n}</b> persone sono di nuovo in positivo.\n{dn} Torna, il mercato si muove senza di te.",
+   "unreg_wu": "\n\nOggi questa serie se la sono presa <b>{n}</b> persone. Potevi essere tra loro.\n{dn} Fai il test — e domani il profitto è tuo."
+  },
+  "buttons": {
+   "unreg": "Crea account",
+   "reg_no_ftd": "Deposita",
+   "dormant": "Torna all'autotrade"
+  }
+ },
+ "pl": {
+  "bodies": [
+   "{h3} <b>+${t} w tej serii. {c} z {c} na plusie — {p}.</b>\nBot sam znalazł parę, otworzył transakcję i zgarnął zysk.\nAlgorytm działa właśnie teraz, 24/7.",
+   "{h3} <b>+${t} na {p}. {c} z {c} na plusie.</b>\nTe pieniądze dziś zgarnął algorytm. Nie ty.\nNie spał, nie wahał się, nie czekał na «znak» — po prostu handlował.",
+   "{h3} <b>{p} · {c} z {c} · +${t}</b>\nGdy ty szukałeś idealnego wejścia — bot zrobił {c} transakcji i nie pomylił się.\nNie boi się, nie jest chciwy, nie odgrywa się. Dlatego jest na plusie.",
+   "{h3} <b>+${t}, gdy zajmowałeś się swoimi sprawami.</b>\n{p}, {c} cykli, wszystkie na plusie — bot zrobił to sam.\nNie potrzebuje twojego doświadczenia, wykresów ani nieprzespanych nocy.",
+   "{h3} <b>{c} z {c} na plusie. +${t} na {p}.</b>\nJedni latami czytają o tradingu i tracą konto.\nInni po prostu włączyli bota — a on handluje za nich 24/7.",
+   "{h3} <b>Bot znów zamknął serię na plusie: {p}, +${t}.</b>\nGdy jedni wątpią — inni już wypłacili swój zysk.\nTo nie szczęście, to algorytm według systemu.",
+   "{h3} <b>Kolejna złota seria: {p}, {c} z {c}, +${t}.</b>\nBot wchodzi, dokłada, zamyka — bez emocji i błędów.\nKażdy dzień bez niego to zysk, który zgarnął ktoś inny.",
+   "{h3} <b>+${t} w {c} cykli. {p}. Ani jednego minusa.</b>\nNie musisz umieć handlować.\nBot sam znajduje wejście i prowadzi transakcję do zysku.",
+   "{h3} <b>{p}: {c} wejść, {c} na plusie, +${t}.</b>\nTo nie obrazek z internetu — to dzisiejsza seria autotradingu.\nRynek jest otwarty — więc bot już szuka kolejnej transakcji.",
+   "{h3} <b>+${t} dziś. Jutro będzie nowa seria.</b>\n{p}, {c} z {c} — bot nie robi przerw.\nWyobraź sobie, że cały ten zysk kapałby na twoje konto.",
+   "{h3} <b>{p} · +${t} · {c} z {c} na plusie.</b>\nTego algorytmu nie rozdają na każdym kanale.\nDziała 24/7 i przynosi zysk tym, którzy już są w środku.",
+   "{h3} <b>+${t}. {c} transakcji. Zero błędów.</b>\nBot zarabiał, gdy ty przewijałeś feed.\nSerię złożył sam — od wejścia do zamknięcia."
+  ],
+  "tails": {
+   "unreg": "\n\nDziś tę serię zgarnęło <b>{n}</b> osób. Mogłeś być wśród nich.\n{dn} Załóż konto — a jutro zysk jest twój.",
+   "reg_no_ftd": "\n\n<b>{n}</b> osób już handluje na realu, gdy ty siedzisz na demo.\n{dn} Zasil konto — a bot zacznie zarabiać dla ciebie.",
+   "dormant": "\n\nBot się nie zatrzymał — dziś <b>{n}</b> osób znów jest na plusie.\n{dn} Wróć, rynek rusza się bez ciebie.",
+   "unreg_wu": "\n\nDziś tę serię zgarnęło <b>{n}</b> osób. Mogłeś być wśród nich.\n{dn} Przejdź próbny przebieg — a jutro zysk jest twój."
+  },
+  "buttons": {
+   "unreg": "Załóż konto",
+   "reg_no_ftd": "Wpłać depozyt",
+   "dormant": "Wróć do autotradingu"
+  }
+ },
+ "cs": {
+  "bodies": [
+   "{h3} <b>+${t} za tuto sérii. {c} z {c} v plusu — {p}.</b>\nBot si sám našel pár, otevřel obchod a vzal si zisk.\nAlgoritmus běží právě teď, 24/7.",
+   "{h3} <b>+${t} na {p}. {c} z {c} v plusu.</b>\nTyhle peníze si dnes vzal algoritmus. Ne ty.\nNespal, neváhal, nečekal na «znamení» — prostě obchodoval.",
+   "{h3} <b>{p} · {c} z {c} · +${t}</b>\nZatímco jsi hledal ideální vstup — bot udělal {c} obchodů a nespletl se.\nNebojí se, není chamtivý, nemstí se. Proto je v plusu.",
+   "{h3} <b>+${t}, zatímco ses věnoval svým věcem.</b>\n{p}, {c} cyklů, všechny v plusu — bot to zvládl sám.\nNepotřebuje tvé zkušenosti, grafy ani probdělé noci.",
+   "{h3} <b>{c} z {c} v plusu. +${t} na {p}.</b>\nJedni čtou o tradingu roky a spálí účet.\nDruzí jen zapnuli bota — a ten obchoduje za ně 24/7.",
+   "{h3} <b>Bot zase uzavřel sérii v plusu: {p}, +${t}.</b>\nZatímco jedni pochybují — druzí už si vybrali svůj zisk.\nTo není štěstí, je to algoritmus podle systému.",
+   "{h3} <b>Další zlatá série: {p}, {c} z {c}, +${t}.</b>\nBot vstupuje, přidává, zavírá — bez emocí a chyb.\nKaždý den bez něj je zisk, který si vzal někdo jiný.",
+   "{h3} <b>+${t} za {c} cyklů. {p}. Ani jeden mínus.</b>\nNemusíš umět obchodovat.\nBot si sám najde vstup a vede obchod až k zisku.",
+   "{h3} <b>{p}: {c} vstupů, {c} v plusu, +${t}.</b>\nTohle není obrázek z internetu — je to dnešní série autotradingu.\nTrh je otevřený — takže bot už hledá další obchod.",
+   "{h3} <b>+${t} dnes. Zítra bude nová série.</b>\n{p}, {c} z {c} — bot nedělá pauzy.\nPředstav si, že by ti celý tenhle zisk kapal na účet.",
+   "{h3} <b>{p} · +${t} · {c} z {c} v plusu.</b>\nTenhle algoritmus se nerozdává na každém kanálu.\nBěží 24/7 a nese zisk těm, kdo už jsou uvnitř.",
+   "{h3} <b>+${t}. {c} obchodů. Nula chyb.</b>\nBot vydělával, zatímco jsi scrolloval feed.\nSérii postavil sám — od vstupu po uzavření."
+  ],
+  "tails": {
+   "unreg": "\n\nDnes si tuhle sérii vzalo <b>{n}</b> lidí. Mohl jsi být mezi nimi.\n{dn} Vytvoř účet — a zítra je zisk tvůj.",
+   "reg_no_ftd": "\n\n<b>{n}</b> lidí už obchoduje na reálu, zatímco ty sedíš na demu.\n{dn} Dobij účet — a bot začne vydělávat pro tebe.",
+   "dormant": "\n\nBot se nezastavil — dnes je <b>{n}</b> lidí zase v plusu.\n{dn} Vrať se, trh se hýbe bez tebe.",
+   "unreg_wu": "\n\nDnes si tuhle sérii vzalo <b>{n}</b> lidí. Mohl jsi být mezi nimi.\n{dn} Projdi zkušební jízdu — a zítra je zisk tvůj."
+  },
+  "buttons": {
+   "unreg": "Vytvořit účet",
+   "reg_no_ftd": "Vložit vklad",
+   "dormant": "Zpět k autotradingu"
+  }
+ },
+ "sv": {
+  "bodies": [
+   "{h3} <b>+${t} den här serien. {c} av {c} i plus — {p}.</b>\nBotten hittade paret själv, öppnade affären och tog vinsten.\nAlgoritmen kör just nu, 24/7.",
+   "{h3} <b>+${t} på {p}. {c} av {c} i plus.</b>\nDe här pengarna tog algoritmen i dag. Inte du.\nDen sov inte, tvekade inte, väntade inte på ett «tecken» — den bara handlade.",
+   "{h3} <b>{p} · {c} av {c} · +${t}</b>\nMedan du letade efter den perfekta ingången — gjorde botten {c} affärer utan miss.\nDen är inte rädd, inte girig, hämnas inte. Därför ligger den i plus.",
+   "{h3} <b>+${t} medan du höll på med ditt.</b>\n{p}, {c} cykler, alla i plus — botten fixade det själv.\nDen behöver inte din erfarenhet, diagram eller sömnlösa nätter.",
+   "{h3} <b>{c} av {c} i plus. +${t} på {p}.</b>\nVissa läser om trading i åratal och bränner kontot.\nAndra satte bara på botten — och den handlar åt dem 24/7.",
+   "{h3} <b>Botten stängde en serie i plus igen: {p}, +${t}.</b>\nMedan vissa tvivlar — har andra redan tagit ut sin vinst.\nDet är inte tur, det är en algoritm med ett system.",
+   "{h3} <b>Ännu en gyllene serie: {p}, {c} av {c}, +${t}.</b>\nBotten går in, fyller på, stänger — utan känslor och misstag.\nVarje dag utan den är vinst som någon annan tog.",
+   "{h3} <b>+${t} på {c} cykler. {p}. Inte ett enda minus.</b>\nDu behöver inte kunna handla.\nBotten hittar ingången själv och för affären ända till vinst.",
+   "{h3} <b>{p}: {c} ingångar, {c} i plus, +${t}.</b>\nDet här är ingen bild från nätet — det är dagens autotrade-serie.\nMarknaden är öppen — så botten letar redan efter nästa affär.",
+   "{h3} <b>+${t} i dag. I morgon blir det en ny serie.</b>\n{p}, {c} av {c} — botten tar inga pauser.\nTänk dig att hela den vinsten droppade in på ditt konto.",
+   "{h3} <b>{p} · +${t} · {c} av {c} i plus.</b>\nDen här algoritmen delas inte ut i varje kanal.\nDen kör 24/7 och ger vinst till dem som redan är inne.",
+   "{h3} <b>+${t}. {c} affärer. Noll misstag.</b>\nBotten tjänade medan du scrollade flödet.\nSerien byggde den själv — från ingång till stängning."
+  ],
+  "tails": {
+   "unreg": "\n\nI dag tog <b>{n}</b> personer den här serien. Du kunde ha varit en av dem.\n{dn} Skapa ett konto — och i morgon är vinsten din.",
+   "reg_no_ftd": "\n\n<b>{n}</b> personer handlar redan på riktigt medan du sitter på demo.\n{dn} Fyll på kontot — och botten börjar tjäna åt dig.",
+   "dormant": "\n\nBotten stannade aldrig — i dag är <b>{n}</b> personer i plus igen.\n{dn} Kom tillbaka, marknaden rör sig utan dig.",
+   "unreg_wu": "\n\nI dag tog <b>{n}</b> personer den här serien. Du kunde ha varit en av dem.\n{dn} Kör testrundan — och i morgon är vinsten din."
+  },
+  "buttons": {
+   "unreg": "Skapa konto",
+   "reg_no_ftd": "Sätt in pengar",
+   "dormant": "Tillbaka till autotrade"
+  }
+ },
+ "fi": {
+  "bodies": [
+   "{h3} <b>+${t} tällä sarjalla. {c}/{c} voitolla — {p}.</b>\nBotti löysi parin itse, avasi kaupan ja otti voiton.\nAlgoritmi on käynnissä juuri nyt, 24/7.",
+   "{h3} <b>+${t} parilla {p}. {c}/{c} voitolla.</b>\nNämä rahat otti tänään algoritmi. Et sinä.\nSe ei nukkunut, ei epäröinyt, ei odottanut «merkkiä» — se vain treidasi.",
+   "{h3} <b>{p} · {c}/{c} · +${t}</b>\nKun etsit täydellistä sisääntuloa — botti teki {c} kauppaa eikä erehtynyt.\nSe ei pelkää, ei ahnehdi, ei kosta. Siksi se on voitolla.",
+   "{h3} <b>+${t} samalla kun hoidit omia asioitasi.</b>\n{p}, {c} sykliä, kaikki voitolla — botti hoiti sen itse.\nSe ei tarvitse kokemustasi, kaavioita eikä valvottuja öitä.",
+   "{h3} <b>{c}/{c} voitolla. +${t} parilla {p}.</b>\nToiset lukevat treidauksesta vuosia ja polttavat tilinsä.\nToiset vain laittoivat botin päälle — ja se treidaa heidän puolestaan 24/7.",
+   "{h3} <b>Botti sulki taas sarjan voitolle: {p}, +${t}.</b>\nKun toiset epäröivät — toiset ovat jo nostaneet voittonsa.\nTämä ei ole tuuria, tämä on algoritmi järjestelmän mukaan.",
+   "{h3} <b>Taas kultainen sarja: {p}, {c}/{c}, +${t}.</b>\nBotti menee sisään, lisää, sulkee — ilman tunteita ja virheitä.\nJokainen päivä ilman sitä on voittoa, jonka joku muu otti.",
+   "{h3} <b>+${t} {c} syklillä. {p}. Ei yhtäkään miinusta.</b>\nSinun ei tarvitse osata treidata.\nBotti löytää sisääntulon itse ja vie kaupan voittoon asti.",
+   "{h3} <b>{p}: {c} sisääntuloa, {c} voitolla, +${t}.</b>\nTämä ei ole kuva netistä — tämä on tämän päivän autotrade-sarja.\nMarkkina on auki — eli botti etsii jo seuraavaa kauppaa.",
+   "{h3} <b>+${t} tänään. Huomenna on uusi sarja.</b>\n{p}, {c}/{c} — botti ei pidä taukoja.\nKuvittele, että koko tuo voitto tippuisi tilillesi.",
+   "{h3} <b>{p} · +${t} · {c}/{c} voitolla.</b>\nTätä algoritmia ei jaeta joka kanavalla.\nSe pyörii 24/7 ja tuo voittoa niille, jotka ovat jo sisällä.",
+   "{h3} <b>+${t}. {c} kauppaa. Nolla virhettä.</b>\nBotti tienasi, kun sinä selasit syötettä.\nSe kokosi sarjan itse — sisääntulosta sulkuun."
+  ],
+  "tails": {
+   "unreg": "\n\nTänään tämän sarjan otti <b>{n}</b> ihmistä. Olisit voinut olla yksi heistä.\n{dn} Luo tili — ja huomenna voitto on sinun.",
+   "reg_no_ftd": "\n\n<b>{n}</b> ihmistä treidaa jo oikealla, kun sinä istut demossa.\n{dn} Täytä tili — ja botti alkaa tienata sinulle.",
+   "dormant": "\n\nBotti ei pysähtynyt — tänään <b>{n}</b> ihmistä on taas voitolla.\n{dn} Palaa, markkina liikkuu ilman sinua.",
+   "unreg_wu": "\n\nTänään tämän sarjan otti <b>{n}</b> ihmistä. Olisit voinut olla yksi heistä.\n{dn} Tee testikierros — ja huomenna voitto on sinun."
+  },
+  "buttons": {
+   "unreg": "Luo tili",
+   "reg_no_ftd": "Tee talletus",
+   "dormant": "Takaisin autotradeen"
+  }
+ },
+ "da": {
+  "bodies": [
+   "{h3} <b>+${t} på denne serie. {c} af {c} i plus — {p}.</b>\nBotten fandt selv parret, åbnede handlen og tog profitten.\nAlgoritmen kører lige nu, 24/7.",
+   "{h3} <b>+${t} på {p}. {c} af {c} i plus.</b>\nDe penge tog algoritmen i dag. Ikke dig.\nDen sov ikke, tvivlede ikke, ventede ikke på et «tegn» — den handlede bare.",
+   "{h3} <b>{p} · {c} af {c} · +${t}</b>\nMens du ledte efter det perfekte indstig — lavede botten {c} handler uden fejl.\nDen er ikke bange, ikke grådig, hævner sig ikke. Derfor er den i plus.",
+   "{h3} <b>+${t}, mens du var optaget af dit eget.</b>\n{p}, {c} cyklusser, alle i plus — botten klarede det selv.\nDen behøver ikke din erfaring, grafer eller søvnløse nætter.",
+   "{h3} <b>{c} af {c} i plus. +${t} på {p}.</b>\nNogle læser om trading i årevis og brænder kontoen.\nAndre tændte bare botten — og den handler for dem 24/7.",
+   "{h3} <b>Botten lukkede endnu en serie i plus: {p}, +${t}.</b>\nMens nogle tvivler — har andre allerede hævet deres profit.\nDet er ikke held, det er en algoritme efter et system.",
+   "{h3} <b>Endnu en gylden serie: {p}, {c} af {c}, +${t}.</b>\nBotten går ind, lægger til, lukker — uden følelser og fejl.\nHver dag uden den er profit, som en anden tog.",
+   "{h3} <b>+${t} på {c} cyklusser. {p}. Ikke et eneste minus.</b>\nDu behøver ikke at kunne handle.\nBotten finder selv indstiget og fører handlen helt til profit.",
+   "{h3} <b>{p}: {c} indstig, {c} i plus, +${t}.</b>\nDet er ikke et billede fra nettet — det er dagens autotrade-serie.\nMarkedet er åbent — så botten søger allerede den næste handel.",
+   "{h3} <b>+${t} i dag. I morgen kommer en ny serie.</b>\n{p}, {c} af {c} — botten holder ikke pauser.\nForestil dig al den profit dryppe ind på din konto.",
+   "{h3} <b>{p} · +${t} · {c} af {c} i plus.</b>\nDenne algoritme deles ikke ud i hver kanal.\nDen kører 24/7 og giver profit til dem, der allerede er inde.",
+   "{h3} <b>+${t}. {c} handler. Nul fejl.</b>\nBotten tjente, mens du scrollede i feedet.\nSerien byggede den selv — fra indstig til lukning."
+  ],
+  "tails": {
+   "unreg": "\n\nI dag tog <b>{n}</b> personer denne serie. Du kunne have været en af dem.\n{dn} Opret en konto — og i morgen er profitten din.",
+   "reg_no_ftd": "\n\n<b>{n}</b> personer handler allerede på rigtigt, mens du sidder på demo.\n{dn} Sæt ind på kontoen — og botten begynder at tjene for dig.",
+   "dormant": "\n\nBotten stoppede aldrig — i dag er <b>{n}</b> personer i plus igen.\n{dn} Kom tilbage, markedet bevæger sig uden dig.",
+   "unreg_wu": "\n\nI dag tog <b>{n}</b> personer denne serie. Du kunne have været en af dem.\n{dn} Tag testkørslen — og i morgen er profitten din."
+  },
+  "buttons": {
+   "unreg": "Opret konto",
+   "reg_no_ftd": "Indbetal",
+   "dormant": "Tilbage til autotrade"
+  }
+ },
+ "nl": {
+  "bodies": [
+   "{h3} <b>+${t} deze reeks. {c} van {c} in de plus — {p}.</b>\nDe bot vond het paar zelf, opende de trade en pakte de winst.\nHet algoritme draait nu, 24/7.",
+   "{h3} <b>+${t} op {p}. {c} van {c} in de plus.</b>\nDit geld pakte vandaag het algoritme. Niet jij.\nHet sliep niet, twijfelde niet, wachtte niet op een «teken» — het handelde gewoon.",
+   "{h3} <b>{p} · {c} van {c} · +${t}</b>\nTerwijl jij de perfecte entry zocht — deed de bot {c} trades zonder fout.\nHet is niet bang, niet hebberig, neemt geen wraak. Daarom staat het in de plus.",
+   "{h3} <b>+${t} terwijl jij met je eigen dingen bezig was.</b>\n{p}, {c} cycli, allemaal in de plus — de bot deed het zelf.\nHet heeft jouw ervaring, grafieken of slapeloze nachten niet nodig.",
+   "{h3} <b>{c} van {c} in de plus. +${t} op {p}.</b>\nSommigen lezen jaren over traden en blazen hun account op.\nAnderen zetten gewoon de bot aan — en die handelt voor hen 24/7.",
+   "{h3} <b>De bot sloot weer een reeks in de plus: {p}, +${t}.</b>\nTerwijl sommigen twijfelen — hebben anderen hun winst al opgenomen.\nDit is geen geluk, het is een algoritme met een systeem.",
+   "{h3} <b>Nog een gouden reeks: {p}, {c} van {c}, +${t}.</b>\nDe bot stapt in, voegt bij, sluit — zonder emoties en fouten.\nElke dag zonder hem is winst die iemand anders pakte.",
+   "{h3} <b>+${t} in {c} cycli. {p}. Geen enkele min.</b>\nJe hoeft niet te kunnen traden.\nDe bot vindt de entry zelf en voert de trade tot winst.",
+   "{h3} <b>{p}: {c} entries, {c} in de plus, +${t}.</b>\nDit is geen plaatje van internet — het is de autotrade-reeks van vandaag.\nDe markt is open — dus de bot zoekt al de volgende trade.",
+   "{h3} <b>+${t} vandaag. Morgen komt er een nieuwe reeks.</b>\n{p}, {c} van {c} — de bot pauzeert nooit.\nStel je voor dat al die winst op jouw rekening druppelde.",
+   "{h3} <b>{p} · +${t} · {c} van {c} in de plus.</b>\nDit algoritme wordt niet in elk kanaal uitgedeeld.\nHet draait 24/7 en levert winst aan wie al binnen is.",
+   "{h3} <b>+${t}. {c} trades. Nul fouten.</b>\nDe bot verdiende terwijl jij door je feed scrolde.\nDe reeks bouwde hij zelf — van entry tot sluiting."
+  ],
+  "tails": {
+   "unreg": "\n\nVandaag pakten <b>{n}</b> mensen deze reeks. Jij had erbij kunnen zijn.\n{dn} Maak een account — en morgen is de winst van jou.",
+   "reg_no_ftd": "\n\n<b>{n}</b> mensen traden al live terwijl jij op demo zit.\n{dn} Stort geld — en de bot begint voor jou te verdienen.",
+   "dormant": "\n\nDe bot stopte nooit — vandaag staan <b>{n}</b> mensen weer in de plus.\n{dn} Kom terug, de markt beweegt zonder jou.",
+   "unreg_wu": "\n\nVandaag pakten <b>{n}</b> mensen deze reeks. Jij had erbij kunnen zijn.\n{dn} Doe de testrun — en morgen is de winst van jou."
+  },
+  "buttons": {
+   "unreg": "Account aanmaken",
+   "reg_no_ftd": "Storten",
+   "dormant": "Terug naar autotrade"
+  }
+ },
+ "ja": {
+  "bodies": [
+   "{h3} <b>+${t} の連勝。{c} 戦中 {c} 勝で利益 — {p}。</b>\nボットが自分でペアを見つけ、取引を開き、利益を回収した。\nアルゴリズムは今この瞬間も、24/7で稼働中。",
+   "{h3} <b>{p} で +${t}。{c} 戦中 {c} 勝。</b>\nこのお金を今日取ったのはアルゴリズム。あなたじゃない。\n眠らず、迷わず、「サイン」も待たず — ただ取引しただけ。",
+   "{h3} <b>{p} · {c} 戦中 {c} 勝 · +${t}</b>\nあなたが完璧なエントリーを探している間に — ボットは {c} 回取引して外さなかった。\n怖がらず、欲張らず、ムキにならない。だから勝っている。",
+   "{h3} <b>+${t}、あなたが自分の用事をしている間に。</b>\n{p}、{c} サイクル、すべて利益 — ボットが自分でやり切った。\nあなたの経験も、チャートも、徹夜も必要ない。",
+   "{h3} <b>{c} 戦中 {c} 勝。{p} で +${t}。</b>\n何年もトレードを学んで口座を飛ばす人がいる。\n一方でただボットをオンにしただけ — それが24/7で代わりに取引する。",
+   "{h3} <b>ボットがまた連勝を利益で締めた：{p}、+${t}。</b>\n迷っている人がいる一方で — すでに利益を出金した人もいる。\nこれは運じゃない、システムに沿ったアルゴリズムだ。",
+   "{h3} <b>またゴールデンな連勝：{p}、{c} 戦中 {c} 勝、+${t}。</b>\nボットは入り、積み増し、閉じる — 感情もミスもなく。\nそれなしの一日は、誰か別の人が取った利益だ。",
+   "{h3} <b>{c} サイクルで +${t}。{p}。マイナスは一つもなし。</b>\nトレードができる必要はない。\nボットが自分でエントリーを見つけ、利益まで取引を導く。",
+   "{h3} <b>{p}：{c} 回エントリー、{c} 勝、+${t}。</b>\nこれはネットの画像じゃない — 今日のオートトレードの連勝だ。\n相場は開いている — つまりボットはもう次の取引を探している。",
+   "{h3} <b>今日 +${t}。明日はまた新しい連勝。</b>\n{p}、{c} 戦中 {c} 勝 — ボットは止まらない。\nこの利益が全部あなたの口座に滴り落ちていたら、と想像してみて。",
+   "{h3} <b>{p} · +${t} · {c} 戦中 {c} 勝。</b>\nこのアルゴリズムはどのチャンネルでも配られているわけじゃない。\n24/7で回り、すでに中にいる人へ利益を運ぶ。",
+   "{h3} <b>+${t}。{c} 回の取引。ミスはゼロ。</b>\nあなたがフィードをスクロールしている間、ボットは稼いでいた。\n連勝は自分で組み立てた — エントリーから決済まで。"
+  ],
+  "tails": {
+   "unreg": "\n\n今日この連勝を取ったのは <b>{n}</b> 人。あなたもその一人になれた。\n{dn} アカウントを作れば — 明日の利益はあなたのもの。",
+   "reg_no_ftd": "\n\n<b>{n}</b> 人がもうリアルで取引している、あなたがデモにいる間に。\n{dn} 入金すれば — ボットがあなたのために稼ぎ始める。",
+   "dormant": "\n\nボットは止まらなかった — 今日また <b>{n}</b> 人が利益に。\n{dn} 戻っておいで、相場はあなた抜きで動いている。",
+   "unreg_wu": "\n\n今日この連勝を取ったのは <b>{n}</b> 人。あなたもその一人になれた。\n{dn} テストランをやってみて — 明日の利益は君のもの。"
+  },
+  "buttons": {
+   "unreg": "アカウント作成",
+   "reg_no_ftd": "入金する",
+   "dormant": "オートトレードに戻る"
+  }
+ },
+ "ko": {
+  "bodies": [
+   "{h3} <b>이번 연승 +${t}. {c}건 중 {c}건 수익 — {p}.</b>\n봇이 스스로 페어를 찾아 거래를 열고 수익을 챙겼다.\n알고리즘은 바로 지금도 24/7 돌아간다.",
+   "{h3} <b>{p}에서 +${t}. {c}건 중 {c}건 수익.</b>\n이 돈을 오늘 가져간 건 알고리즘이다. 당신이 아니라.\n잠도 안 자고, 망설이지도, 「신호」를 기다리지도 않고 — 그냥 거래했다.",
+   "{h3} <b>{p} · {c}건 중 {c}건 · +${t}</b>\n당신이 완벽한 진입을 찾는 동안 — 봇은 {c}번 거래하고 틀리지 않았다.\n겁내지 않고, 욕심내지 않고, 복수하지 않는다. 그래서 수익이다.",
+   "{h3} <b>+${t}, 당신이 당신 일에 바쁜 동안.</b>\n{p}, {c} 사이클, 전부 수익 — 봇이 혼자 해냈다.\n당신의 경험도, 차트도, 밤샘도 필요 없다.",
+   "{h3} <b>{c}건 중 {c}건 수익. {p}에서 +${t}.</b>\n누구는 몇 년씩 트레이딩을 공부하다 계좌를 날린다.\n누구는 그냥 봇을 켰고 — 그게 24/7 대신 거래한다.",
+   "{h3} <b>봇이 또 연승을 수익으로 마감했다: {p}, +${t}.</b>\n누군가 의심하는 동안 — 다른 사람은 이미 수익을 출금했다.\n이건 운이 아니라 시스템에 따른 알고리즘이다.",
+   "{h3} <b>또 하나의 황금 연승: {p}, {c}건 중 {c}건, +${t}.</b>\n봇은 진입하고, 추가하고, 마감한다 — 감정도 실수도 없이.\n봇 없는 하루하루는 다른 사람이 가져간 수익이다.",
+   "{h3} <b>{c} 사이클 동안 +${t}. {p}. 마이너스 단 하나도 없음.</b>\n당신이 트레이딩을 할 줄 알 필요는 없다.\n봇이 스스로 진입을 찾아 거래를 수익까지 이끈다.",
+   "{h3} <b>{p}: {c}번 진입, {c}건 수익, +${t}.</b>\n이건 인터넷 사진이 아니다 — 오늘의 자동매매 연승이다.\n시장은 열려 있다 — 그러니 봇은 이미 다음 거래를 찾는 중이다.",
+   "{h3} <b>오늘 +${t}. 내일은 새로운 연승.</b>\n{p}, {c}건 중 {c}건 — 봇은 쉬지 않는다.\n이 수익이 전부 당신 계좌로 떨어진다고 상상해 보라.",
+   "{h3} <b>{p} · +${t} · {c}건 중 {c}건 수익.</b>\n이 알고리즘은 아무 채널에서나 나눠주지 않는다.\n24/7 돌며 이미 안에 있는 사람에게 수익을 가져다준다.",
+   "{h3} <b>+${t}. 거래 {c}건. 실수 제로.</b>\n당신이 피드를 넘기는 동안 봇은 벌고 있었다.\n연승을 스스로 만들었다 — 진입부터 청산까지."
+  ],
+  "tails": {
+   "unreg": "\n\n오늘 이 연승을 가져간 사람은 <b>{n}</b>명. 당신도 그중 하나일 수 있었다.\n{dn} 계정을 만들면 — 내일 수익은 당신 것.",
+   "reg_no_ftd": "\n\n<b>{n}</b>명이 이미 실계좌로 거래 중인데 당신은 데모에 앉아 있다.\n{dn} 입금하면 — 봇이 당신을 위해 벌기 시작한다.",
+   "dormant": "\n\n봇은 멈추지 않았다 — 오늘 <b>{n}</b>명이 다시 수익이다.\n{dn} 돌아와라, 시장은 당신 없이 움직인다.",
+   "unreg_wu": "\n\n오늘 이 연승을 가져간 사람은 <b>{n}</b>명. 당신도 그중 하나일 수 있었다.\n{dn} 테스트 런을 해봐 — 내일 수익은 네 거야."
+  },
+  "buttons": {
+   "unreg": "계정 만들기",
+   "reg_no_ftd": "입금하기",
+   "dormant": "자동매매로 돌아가기"
+  }
+ },
+ "tr": {
+  "bodies": [
+   "{h3} <b>Bu seride +${t}. {c} işlemin {c} tanesi artıda — {p}.</b>\nBot pariteyi kendi buldu, işlemi açtı ve kârı aldı.\nAlgoritma tam şu an çalışıyor, 24/7.",
+   "{h3} <b>{p} üzerinde +${t}. {c} işlemin {c} tanesi artıda.</b>\nBu parayı bugün algoritma aldı. Sen değil.\nUyumadı, tereddüt etmedi, bir «işaret» beklemedi — sadece işlem yaptı.",
+   "{h3} <b>{p} · {c}/{c} · +${t}</b>\nSen mükemmel girişi ararken — bot {c} işlem yaptı ve şaşmadı.\nKorkmaz, açgözlü değildir, intikam almaz. Bu yüzden artıda.",
+   "{h3} <b>+${t}, sen kendi işinle uğraşırken.</b>\n{p}, {c} döngü, hepsi artıda — botu kendi başına halletti.\nSenin tecrübene, grafiklere ya da uykusuz gecelere ihtiyacı yok.",
+   "{h3} <b>{c}/{c} artıda. {p} üzerinde +${t}.</b>\nKimi yıllarca trading okur ve hesabını yakar.\nKimi sadece botu açtı — ve o onların yerine 24/7 işlem yapıyor.",
+   "{h3} <b>Bot yine bir seriyi artıda kapattı: {p}, +${t}.</b>\nKimi şüphe ederken — kimi kârını çoktan çekti.\nBu şans değil, sistemle çalışan bir algoritma.",
+   "{h3} <b>Bir altın seri daha: {p}, {c}/{c}, +${t}.</b>\nBot girer, ekler, kapatır — duygusuz ve hatasız.\nOnsuz geçen her gün, başkasının aldığı kârdır.",
+   "{h3} <b>{c} döngüde +${t}. {p}. Tek bir eksi yok.</b>\nİşlem yapmayı bilmene gerek yok.\nBot girişi kendi bulur ve işlemi kâra kadar götürür.",
+   "{h3} <b>{p}: {c} giriş, {c} artıda, +${t}.</b>\nBu internetten bir resim değil — bugünün otomatik işlem serisi.\nPiyasa açık — yani bot çoktan bir sonraki işlemi arıyor.",
+   "{h3} <b>Bugün +${t}. Yarın yeni bir seri olacak.</b>\n{p}, {c}/{c} — bot ara vermez.\nTüm bu kârın hesabına damladığını hayal et.",
+   "{h3} <b>{p} · +${t} · {c}/{c} artıda.</b>\nBu algoritma her kanalda dağıtılmaz.\n24/7 döner ve kârı çoktan içeride olanlara getirir.",
+   "{h3} <b>+${t}. {c} işlem. Sıfır hata.</b>\nSen akışı kaydırırken bot kazanıyordu.\nSeriyi kendi kurdu — girişten kapanışa."
+  ],
+  "tails": {
+   "unreg": "\n\nBugün bu seriyi <b>{n}</b> kişi aldı. Sen de onlardan biri olabilirdin.\n{dn} Hesap aç — ve yarın kâr senin.",
+   "reg_no_ftd": "\n\n<b>{n}</b> kişi sen demoda otururken çoktan gerçek hesapta işlem yapıyor.\n{dn} Hesabını yükle — ve bot senin için kazanmaya başlasın.",
+   "dormant": "\n\nBot hiç durmadı — bugün <b>{n}</b> kişi yine artıda.\n{dn} Geri dön, piyasa sensiz hareket ediyor.",
+   "unreg_wu": "\n\nBugün bu seriyi <b>{n}</b> kişi aldı. Sen de onlardan biri olabilirdin.\n{dn} Test turunu tamamla — yarın kâr senin."
+  },
+  "buttons": {
+   "unreg": "Hesap aç",
+   "reg_no_ftd": "Para yatır",
+   "dormant": "Otomatik işleme dön"
+  }
+ },
+ "vi": {
+  "bodies": [
+   "{h3} <b>+${t} chuỗi này. {c}/{c} có lãi — {p}.</b>\nBot tự tìm cặp, mở lệnh và lấy lợi nhuận.\nThuật toán đang chạy ngay lúc này, 24/7.",
+   "{h3} <b>+${t} trên {p}. {c}/{c} có lãi.</b>\nSố tiền này hôm nay thuật toán lấy. Không phải bạn.\nNó không ngủ, không do dự, không chờ «tín hiệu» — chỉ giao dịch.",
+   "{h3} <b>{p} · {c}/{c} · +${t}</b>\nTrong lúc bạn tìm điểm vào hoàn hảo — bot đã vào {c} lệnh và không sai.\nNó không sợ, không tham, không gỡ gạc. Nên nó có lãi.",
+   "{h3} <b>+${t} trong khi bạn bận việc của mình.</b>\n{p}, {c} chu kỳ, tất cả đều lãi — bot tự làm hết.\nNó không cần kinh nghiệm, biểu đồ hay những đêm mất ngủ của bạn.",
+   "{h3} <b>{c}/{c} có lãi. +${t} trên {p}.</b>\nCó người đọc về trading nhiều năm rồi cháy tài khoản.\nNgười khác chỉ bật bot lên — và nó giao dịch thay họ 24/7.",
+   "{h3} <b>Bot lại đóng một chuỗi có lãi: {p}, +${t}.</b>\nTrong khi người ta còn nghi ngờ — người khác đã rút lãi.\nĐây không phải may mắn, đây là thuật toán theo hệ thống.",
+   "{h3} <b>Thêm một chuỗi vàng: {p}, {c}/{c}, +${t}.</b>\nBot vào, gia tăng, đóng — không cảm xúc, không sai sót.\nMỗi ngày thiếu nó là lợi nhuận mà người khác đã lấy.",
+   "{h3} <b>+${t} qua {c} chu kỳ. {p}. Không một lệnh âm.</b>\nBạn không cần biết giao dịch.\nBot tự tìm điểm vào và dẫn lệnh tới lợi nhuận.",
+   "{h3} <b>{p}: {c} điểm vào, {c} có lãi, +${t}.</b>\nĐây không phải ảnh trên mạng — đây là chuỗi auto-trade hôm nay.\nThị trường đang mở — tức là bot đã đi tìm lệnh tiếp theo.",
+   "{h3} <b>+${t} hôm nay. Ngày mai sẽ có chuỗi mới.</b>\n{p}, {c}/{c} — bot không nghỉ.\nTưởng tượng toàn bộ lợi nhuận đó nhỏ giọt vào tài khoản của bạn.",
+   "{h3} <b>{p} · +${t} · {c}/{c} có lãi.</b>\nThuật toán này không được phát ở mọi kênh.\nNó chạy 24/7 và mang lợi nhuận cho những ai đã ở trong.",
+   "{h3} <b>+${t}. {c} lệnh. Không một sai sót.</b>\nBot kiếm tiền trong khi bạn lướt bảng tin.\nNó tự dựng cả chuỗi — từ lúc vào đến lúc đóng."
+  ],
+  "tails": {
+   "unreg": "\n\nHôm nay chuỗi này đã về tay <b>{n}</b> người. Bạn đã có thể là một trong số đó.\n{dn} Tạo tài khoản — và ngày mai lợi nhuận là của bạn.",
+   "reg_no_ftd": "\n\n<b>{n}</b> người đã giao dịch thật trong khi bạn ngồi demo.\n{dn} Nạp tiền — và bot bắt đầu kiếm cho bạn.",
+   "dormant": "\n\nBot không dừng lại — hôm nay <b>{n}</b> người lại có lãi.\n{dn} Quay lại đi, thị trường đang chạy mà không có bạn.",
+   "unreg_wu": "\n\nHôm nay chuỗi này đã về tay <b>{n}</b> người. Bạn đã có thể là một trong số đó.\n{dn} Chạy thử ngay — và ngày mai lợi nhuận là của bạn."
+  },
+  "buttons": {
+   "unreg": "Tạo tài khoản",
+   "reg_no_ftd": "Nạp tiền",
+   "dormant": "Quay lại auto-trade"
+  }
+ },
+ "th": {
+  "bodies": [
+   "{h3} <b>+${t} ในซีรีส์นี้ {c} จาก {c} เป็นบวก — {p}</b>\nบอทหาคู่เงินเอง เปิดออเดอร์เอง และเก็บกำไรไป\nอัลกอริทึมกำลังทำงานอยู่ตอนนี้ 24/7",
+   "{h3} <b>+${t} บน {p} {c} จาก {c} เป็นบวก</b>\nเงินก้อนนี้วันนี้อัลกอริทึมเก็บไป ไม่ใช่คุณ\nมันไม่หลับ ไม่ลังเล ไม่รอ «สัญญาณ» — แค่เทรด",
+   "{h3} <b>{p} · {c} จาก {c} · +${t}</b>\nระหว่างที่คุณหาจุดเข้าที่สมบูรณ์แบบ — บอทเทรด {c} ครั้งและไม่พลาด\nมันไม่กลัว ไม่โลภ ไม่แก้แค้น เพราะงั้นมันถึงได้กำไร",
+   "{h3} <b>+${t} ระหว่างที่คุณยุ่งกับเรื่องของตัวเอง</b>\n{p}, {c} รอบ ทุกไม้เป็นบวก — บอททำเองทั้งหมด\nมันไม่ต้องใช้ประสบการณ์ กราฟ หรือคืนที่นอนไม่หลับของคุณ",
+   "{h3} <b>{c} จาก {c} เป็นบวก +${t} บน {p}</b>\nบางคนอ่านเรื่องเทรดมาหลายปีแล้วล้างพอร์ต\nอีกคนแค่เปิดบอท — แล้วมันเทรดแทนเขา 24/7",
+   "{h3} <b>บอทปิดอีกซีรีส์เป็นบวก: {p}, +${t}</b>\nระหว่างที่บางคนยังลังเล — คนอื่นถอนกำไรไปแล้ว\nนี่ไม่ใช่โชค นี่คืออัลกอริทึมที่ทำตามระบบ",
+   "{h3} <b>อีกหนึ่งซีรีส์ทองคำ: {p}, {c} จาก {c}, +${t}</b>\nบอทเข้า เติม ปิด — ไร้อารมณ์และไร้ความผิดพลาด\nทุกวันที่ไม่มีมันคือกำไรที่คนอื่นเก็บไป",
+   "{h3} <b>+${t} ใน {c} รอบ {p} ไม่มีไม้ลบเลยสักไม้</b>\nคุณไม่จำเป็นต้องเทรดเป็น\nบอทหาจุดเข้าเองและพาออเดอร์ไปจนถึงกำไร",
+   "{h3} <b>{p}: เข้า {c} ครั้ง, {c} เป็นบวก, +${t}</b>\nนี่ไม่ใช่รูปจากอินเทอร์เน็ต — นี่คือซีรีส์ออโต้เทรดของวันนี้\nตลาดเปิดอยู่ — แปลว่าบอทกำลังหาออเดอร์ถัดไปแล้ว",
+   "{h3} <b>+${t} วันนี้ พรุ่งนี้จะมีซีรีส์ใหม่</b>\n{p}, {c} จาก {c} — บอทไม่เคยหยุดพัก\nลองนึกภาพกำไรทั้งหมดนี้หยดเข้าบัญชีของคุณ",
+   "{h3} <b>{p} · +${t} · {c} จาก {c} เป็นบวก</b>\nอัลกอริทึมนี้ไม่ได้แจกกันในทุกช่อง\nมันหมุน 24/7 และนำกำไรมาให้คนที่อยู่ข้างในแล้ว",
+   "{h3} <b>+${t} เทรด {c} ครั้ง ศูนย์ความผิดพลาด</b>\nบอทกำลังทำเงินตอนที่คุณไถฟีด\nมันประกอบซีรีส์เอง — ตั้งแต่เข้าจนปิด"
+  ],
+  "tails": {
+   "unreg": "\n\nวันนี้ซีรีส์นี้มี <b>{n}</b> คนเก็บไป คุณก็เป็นหนึ่งในนั้นได้\n{dn} สร้างบัญชี — แล้วพรุ่งนี้กำไรเป็นของคุณ",
+   "reg_no_ftd": "\n\n<b>{n}</b> คนเทรดจริงไปแล้วในขณะที่คุณยังอยู่เดโม\n{dn} เติมเงินเข้าบัญชี — แล้วบอทจะเริ่มทำเงินให้คุณ",
+   "dormant": "\n\nบอทไม่เคยหยุด — วันนี้ <b>{n}</b> คนกลับมาเป็นบวกอีกครั้ง\n{dn} กลับมาเถอะ ตลาดเดินหน้าไปโดยไม่มีคุณ",
+   "unreg_wu": "\n\nวันนี้ซีรีส์นี้มี <b>{n}</b> คนเก็บไป คุณก็เป็นหนึ่งในนั้นได้\n{dn} ลองรอบทดสอบเลย — แล้วพรุ่งนี้กำไรเป็นของคุณ"
+  },
+  "buttons": {
+   "unreg": "สร้างบัญชี",
+   "reg_no_ftd": "ฝากเงิน",
+   "dormant": "กลับไปออโต้เทรด"
+  }
+ },
+ "bn": {
+  "bodies": [
+   "{h3} <b>এই সিরিজে +${t}। {c} এর {c} লাভে — {p}।</b>\nবট নিজেই পেয়ার খুঁজে বের করল, ট্রেড খুলল আর লাভ তুলে নিল।\nঅ্যালগরিদম এই মুহূর্তেই চলছে, 24/7।",
+   "{h3} <b>{p}-তে +${t}। {c} এর {c} লাভে।</b>\nএই টাকা আজ নিল অ্যালগরিদম। তুমি নও।\nসে ঘুমায়নি, দ্বিধা করেনি, «সংকেত» এর অপেক্ষা করেনি — শুধু ট্রেড করেছে।",
+   "{h3} <b>{p} · {c} এর {c} · +${t}</b>\nতুমি যখন নিখুঁত এন্ট্রি খুঁজছিলে — বট {c} টা ট্রেড করল আর ভুল করল না।\nসে ভয় পায় না, লোভ করে না, প্রতিশোধ নেয় না। তাই সে লাভে।",
+   "{h3} <b>+${t}, তুমি যখন নিজের কাজে ব্যস্ত ছিলে।</b>\n{p}, {c} সাইকেল, সব লাভে — বট নিজেই করে ফেলল।\nতার তোমার অভিজ্ঞতা, চার্ট বা নির্ঘুম রাত লাগে না।",
+   "{h3} <b>{c} এর {c} লাভে। {p}-তে +${t}।</b>\nকেউ বছরের পর বছর ট্রেডিং পড়ে আর অ্যাকাউন্ট উড়িয়ে দেয়।\nআবার কেউ শুধু বট চালু করল — আর সে তাদের হয়ে 24/7 ট্রেড করে।",
+   "{h3} <b>বট আবার একটা সিরিজ লাভে বন্ধ করল: {p}, +${t}।</b>\nকেউ যখন সন্দেহ করছে — অন্যরা ততক্ষণে লাভ তুলেও নিয়েছে।\nএটা ভাগ্য নয়, এটা সিস্টেম মেনে চলা অ্যালগরিদম।",
+   "{h3} <b>আরেকটা সোনালি সিরিজ: {p}, {c} এর {c}, +${t}।</b>\nবট ঢোকে, যোগ করে, বন্ধ করে — আবেগ আর ভুল ছাড়াই।\nতাকে ছাড়া প্রতিটা দিন মানে অন্য কেউ নিয়ে নেওয়া লাভ।",
+   "{h3} <b>{c} সাইকেলে +${t}। {p}। একটাও লস নেই।</b>\nতোমার ট্রেড করতে জানার দরকার নেই।\nবট নিজেই এন্ট্রি খোঁজে আর ট্রেডকে লাভ পর্যন্ত নিয়ে যায়।",
+   "{h3} <b>{p}: {c} এন্ট্রি, {c} লাভে, +${t}।</b>\nএটা ইন্টারনেটের ছবি নয় — এটা আজকের অটোট্রেড সিরিজ।\nমার্কেট খোলা — মানে বট এখনই পরের ট্রেড খুঁজছে।",
+   "{h3} <b>আজ +${t}। কাল আবার নতুন সিরিজ হবে।</b>\n{p}, {c} এর {c} — বট থামে না।\nভাবো, এই পুরো লাভটা তোমার অ্যাকাউন্টে টপটপ করে পড়ছে।",
+   "{h3} <b>{p} · +${t} · {c} এর {c} লাভে।</b>\nএই অ্যালগরিদম প্রতিটা চ্যানেলে বিলি করা হয় না।\nএটা 24/7 চলে আর লাভ এনে দেয় যারা আগে থেকেই ভেতরে আছে তাদের।",
+   "{h3} <b>+${t}। {c} ট্রেড। শূন্য ভুল।</b>\nতুমি যখন ফিড স্ক্রল করছিলে, বট তখন কামাচ্ছিল।\nসিরিজটা নিজেই সাজিয়েছে — এন্ট্রি থেকে ক্লোজ পর্যন্ত।"
+  ],
+  "tails": {
+   "unreg": "\n\nআজ এই সিরিজ নিল <b>{n}</b> জন। তুমিও তাদের একজন হতে পারতে।\n{dn} অ্যাকাউন্ট খোলো — আর কাল লাভটা তোমার।",
+   "reg_no_ftd": "\n\n<b>{n}</b> জন এরই মধ্যে রিয়েলে ট্রেড করছে, আর তুমি বসে আছ ডেমোতে।\n{dn} অ্যাকাউন্টে টাকা দাও — আর বট তোমার জন্য কামানো শুরু করবে।",
+   "dormant": "\n\nবট থামেনি — আজ <b>{n}</b> জন আবার লাভে।\n{dn} ফিরে এসো, মার্কেট তোমাকে ছাড়াই এগোচ্ছে।",
+   "unreg_wu": "\n\nআজ এই সিরিজ নিল <b>{n}</b> জন। তুমিও তাদের একজন হতে পারতে।\n{dn} টেস্ট রান শেষ করো — আর কাল লাভ তোমার।"
+  },
+  "buttons": {
+   "unreg": "অ্যাকাউন্ট খুলুন",
+   "reg_no_ftd": "ডিপোজিট করুন",
+   "dormant": "অটোট্রেডে ফিরুন"
+  }
+ },
+ "ur": {
+  "bodies": [
+   "{h3} <b>اس سیریز میں +${t}۔ {c} میں سے {c} منافع میں — {p}۔</b>\nبوٹ نے خود جوڑا ڈھونڈا، ٹریڈ کھولا اور منافع لے لیا۔\nالگورتھم ابھی اسی وقت چل رہا ہے، 24/7۔",
+   "{h3} <b>{p} پر +${t}۔ {c} میں سے {c} منافع میں۔</b>\nیہ پیسہ آج الگورتھم لے گیا۔ تم نہیں۔\nنہ سویا، نہ ہچکچایا، نہ کسی «اشارے» کا انتظار کیا — بس ٹریڈ کیا۔",
+   "{h3} <b>{p} · {c} میں سے {c} · +${t}</b>\nجب تم بہترین انٹری ڈھونڈ رہے تھے — بوٹ نے {c} ٹریڈ کیے اور نہ چوکا۔\nنہ ڈرتا ہے، نہ لالچ کرتا ہے، نہ بدلہ لیتا ہے۔ اسی لیے منافع میں ہے۔",
+   "{h3} <b>+${t}، جب تم اپنے کاموں میں مصروف تھے۔</b>\n{p}، {c} سائیکل، سب منافع میں — بوٹ نے خود کر دکھایا۔\nاسے تمہارے تجربے، چارٹ یا بے خواب راتوں کی ضرورت نہیں۔",
+   "{h3} <b>{c} میں سے {c} منافع میں۔ {p} پر +${t}۔</b>\nکچھ لوگ سالوں ٹریڈنگ پڑھتے ہیں اور اکاؤنٹ اُڑا دیتے ہیں۔\nکچھ نے بس بوٹ آن کیا — اور وہ ان کے لیے 24/7 ٹریڈ کرتا ہے۔",
+   "{h3} <b>بوٹ نے پھر ایک سیریز منافع میں بند کی: {p}، +${t}۔</b>\nجب کچھ لوگ شک کرتے ہیں — دوسرے اپنا منافع نکال بھی چکے۔\nیہ قسمت نہیں، یہ نظام کے مطابق الگورتھم ہے۔",
+   "{h3} <b>ایک اور سنہری سیریز: {p}، {c} میں سے {c}، +${t}۔</b>\nبوٹ داخل ہوتا ہے، بڑھاتا ہے، بند کرتا ہے — بغیر جذبات اور غلطی کے۔\nاس کے بغیر ہر دن وہ منافع ہے جو کسی اور نے لے لیا۔",
+   "{h3} <b>{c} سائیکل میں +${t}۔ {p}۔ ایک بھی نقصان نہیں۔</b>\nتمہیں ٹریڈ کرنا آنا ضروری نہیں۔\nبوٹ خود انٹری ڈھونڈتا ہے اور ٹریڈ کو منافع تک لے جاتا ہے۔",
+   "{h3} <b>{p}: {c} انٹری، {c} منافع میں، +${t}۔</b>\nیہ انٹرنیٹ کی تصویر نہیں — یہ آج کی آٹو ٹریڈ سیریز ہے۔\nمارکیٹ کھلی ہے — یعنی بوٹ پہلے ہی اگلی ٹریڈ ڈھونڈ رہا ہے۔",
+   "{h3} <b>آج +${t}۔ کل نئی سیریز ہوگی۔</b>\n{p}، {c} میں سے {c} — بوٹ رکتا نہیں۔\nتصور کرو یہ سارا منافع تمہارے اکاؤنٹ میں ٹپک رہا ہوتا۔",
+   "{h3} <b>{p} · +${t} · {c} میں سے {c} منافع میں۔</b>\nیہ الگورتھم ہر چینل میں نہیں بانٹا جاتا۔\nیہ 24/7 چلتا ہے اور منافع انہیں دیتا ہے جو پہلے سے اندر ہیں۔",
+   "{h3} <b>+${t}۔ {c} ٹریڈ۔ صفر غلطیاں۔</b>\nبوٹ کما رہا تھا جب تم فیڈ اسکرول کر رہے تھے۔\nسیریز خود بنائی — انٹری سے کلوز تک۔"
+  ],
+  "tails": {
+   "unreg": "\n\nآج یہ سیریز <b>{n}</b> لوگوں نے لی۔ تم بھی ان میں ہو سکتے تھے۔\n{dn} اکاؤنٹ بناؤ — اور کل منافع تمہارا۔",
+   "reg_no_ftd": "\n\n<b>{n}</b> لوگ پہلے ہی ریئل پر ٹریڈ کر رہے ہیں جبکہ تم ڈیمو پر بیٹھے ہو۔\n{dn} اکاؤنٹ میں رقم ڈالو — اور بوٹ تمہارے لیے کمانا شروع کر دے گا۔",
+   "dormant": "\n\nبوٹ رکا نہیں — آج <b>{n}</b> لوگ پھر منافع میں ہیں۔\n{dn} واپس آؤ، مارکیٹ تمہارے بغیر چل رہی ہے۔",
+   "unreg_wu": "\n\nآج یہ سیریز <b>{n}</b> لوگوں نے لی۔ تم بھی ان میں ہو سکتے تھے۔\n{dn} ٹیسٹ رن مکمل کریں — اور کل منافع آپ کا۔"
+  },
+  "buttons": {
+   "unreg": "اکاؤنٹ بنائیں",
+   "reg_no_ftd": "ڈپازٹ کریں",
+   "dormant": "آٹو ٹریڈ پر واپس جائیں"
+  }
+ },
+ "sw": {
+  "bodies": [
+   "{h3} <b>+${t} msururu huu. {c} kati ya {c} kwa faida — {p}.</b>\nBot ilijitafutia jozi yenyewe, ikafungua biashara na kuchukua faida.\nAlgorithimu inafanya kazi sasa hivi, 24/7.",
+   "{h3} <b>+${t} kwenye {p}. {c} kati ya {c} kwa faida.</b>\nPesa hizi leo zilichukuliwa na algorithimu. Si wewe.\nHaikulala, haikusita, haikusubiri «ishara» — ilifanya biashara tu.",
+   "{h3} <b>{p} · {c} kati ya {c} · +${t}</b>\nUlipokuwa unatafuta pa kuingilia pazuri — bot ilifanya biashara {c} bila kukosea.\nHaiogopi, haina tamaa, hailipizi kisasi. Ndiyo maana iko kwa faida.",
+   "{h3} <b>+${t} ulipokuwa unashughulika na mambo yako.</b>\n{p}, mizunguko {c}, yote kwa faida — bot ilifanya yenyewe.\nHaihitaji uzoefu wako, chati wala usiku wa kukosa usingizi.",
+   "{h3} <b>{c} kati ya {c} kwa faida. +${t} kwenye {p}.</b>\nWengine husoma kuhusu biashara kwa miaka na kuteketeza akaunti zao.\nWengine waliwasha bot tu — nayo inawafanyia biashara 24/7.",
+   "{h3} <b>Bot imefunga msururu mwingine kwa faida: {p}, +${t}.</b>\nWakati wengine wanasitasita — wengine tayari wameshatoa faida yao.\nHii si bahati, ni algorithimu inayofuata mfumo.",
+   "{h3} <b>Msururu mwingine wa dhahabu: {p}, {c} kati ya {c}, +${t}.</b>\nBot inaingia, inaongeza, inafunga — bila hisia na makosa.\nKila siku bila yao ni faida ambayo mtu mwingine ameichukua.",
+   "{h3} <b>+${t} kwa mizunguko {c}. {p}. Hakuna hasara hata moja.</b>\nHuhitaji kujua kufanya biashara.\nBot hujipatia pa kuingilia yenyewe na kuendesha biashara hadi faida.",
+   "{h3} <b>{p}: kuingia {c}, {c} kwa faida, +${t}.</b>\nHii si picha kutoka mtandaoni — ni msururu wa biashara otomatiki wa leo.\nSoko liko wazi — yaani bot tayari inatafuta biashara inayofuata.",
+   "{h3} <b>+${t} leo. Kesho kutakuwa na msururu mpya.</b>\n{p}, {c} kati ya {c} — bot haipumziki.\nFikiria faida hii yote ikidondoka kwenye akaunti yako.",
+   "{h3} <b>{p} · +${t} · {c} kati ya {c} kwa faida.</b>\nAlgorithimu hii haigawiwi kila chaneli.\nInazunguka 24/7 na kuleta faida kwa wale walio ndani tayari.",
+   "{h3} <b>+${t}. Biashara {c}. Makosa sifuri.</b>\nBot ilikuwa inachuma wakati wewe unapitisha feed.\nMsururu iliujenga yenyewe — kutoka kuingia hadi kufunga."
+  ],
+  "tails": {
+   "unreg": "\n\nLeo msururu huu umechukuliwa na watu <b>{n}</b>. Ungeweza kuwa mmoja wao.\n{dn} Fungua akaunti — na kesho faida ni yako.",
+   "reg_no_ftd": "\n\nWatu <b>{n}</b> tayari wanafanya biashara halisi wakati wewe umekaa kwenye demo.\n{dn} Weka pesa kwenye akaunti — na bot itaanza kukuchumia.",
+   "dormant": "\n\nBot haikusimama — leo watu <b>{n}</b> wako kwa faida tena.\n{dn} Rudi, soko linasonga bila wewe.",
+   "unreg_wu": "\n\nLeo msururu huu umechukuliwa na watu <b>{n}</b>. Ungeweza kuwa mmoja wao.\n{dn} Fanya majaribio — na kesho faida ni yako."
+  },
+  "buttons": {
+   "unreg": "Fungua akaunti",
+   "reg_no_ftd": "Weka amana",
+   "dormant": "Rudi kwenye biashara otomatiki"
+  }
+ },
+ "fa": {
+  "bodies": [
+   "{h3} <b>+${t} در این سری. {c} از {c} در سود — {p}.</b>\nربات خودش جفت‌ارز را پیدا کرد، معامله را باز کرد و سود را برداشت.\nالگوریتم همین الان در حال اجراست، ۲۴/۷.",
+   "{h3} <b>+${t} روی {p}. {c} از {c} در سود.</b>\nاین پول را امروز الگوریتم برداشت. نه تو.\nنخوابید، تردید نکرد، منتظر «نشانه» نماند — فقط معامله کرد.",
+   "{h3} <b>{p} · {c} از {c} · +${t}</b>\nوقتی تو دنبال ورود بی‌نقص بودی — ربات {c} معامله کرد و اشتباه نکرد.\nنمی‌ترسد، طمع نمی‌کند، تلافی نمی‌کند. برای همین در سود است.",
+   "{h3} <b>+${t}، وقتی تو سرگرم کارهای خودت بودی.</b>\n{p}، {c} چرخه، همه در سود — ربات خودش انجامش داد.\nبه تجربه‌ات، نمودارها یا شب‌های بی‌خوابی‌ات نیازی ندارد.",
+   "{h3} <b>{c} از {c} در سود. +${t} روی {p}.</b>\nبعضی‌ها سال‌ها درباره ترید می‌خوانند و حسابشان را می‌سوزانند.\nبعضی‌ها فقط ربات را روشن کردند — و او به‌جای آن‌ها ۲۴/۷ ترید می‌کند.",
+   "{h3} <b>ربات باز یک سری را در سود بست: {p}، +${t}.</b>\nوقتی بعضی‌ها تردید می‌کنند — دیگران سودشان را برداشت کرده‌اند.\nاین شانس نیست، این یک الگوریتم طبق سیستم است.",
+   "{h3} <b>یک سری طلایی دیگر: {p}، {c} از {c}، +${t}.</b>\nربات وارد می‌شود، اضافه می‌کند، می‌بندد — بدون احساس و خطا.\nهر روز بدون او سودی است که کسِ دیگری برداشته.",
+   "{h3} <b>+${t} در {c} چرخه. {p}. حتی یک ضرر هم نه.</b>\nلازم نیست بلد باشی ترید کنی.\nربات خودش ورود را پیدا می‌کند و معامله را تا سود پیش می‌برد.",
+   "{h3} <b>{p}: {c} ورود، {c} در سود، +${t}.</b>\nاین عکس از اینترنت نیست — این سری اتوترید امروز است.\nبازار باز است — یعنی ربات همین حالا دنبال معامله بعدی است.",
+   "{h3} <b>امروز +${t}. فردا یک سری تازه خواهد بود.</b>\n{p}، {c} از {c} — ربات مکث نمی‌کند.\nتصور کن تمام این سود قطره‌قطره به حساب تو می‌ریخت.",
+   "{h3} <b>{p} · +${t} · {c} از {c} در سود.</b>\nاین الگوریتم در هر کانالی پخش نمی‌شود.\nشبانه‌روز می‌چرخد و سود را به کسانی می‌رساند که همین حالا داخل‌اند.",
+   "{h3} <b>+${t}. {c} معامله. صفر خطا.</b>\nربات داشت درمی‌آورد وقتی تو فید را بالا و پایین می‌کردی.\nسری را خودش ساخت — از ورود تا بسته‌شدن."
+  ],
+  "tails": {
+   "unreg": "\n\nامروز این سری را <b>{n}</b> نفر برداشتند. تو هم می‌توانستی یکی از آن‌ها باشی.\n{dn} حساب بساز — و فردا سود مال توست.",
+   "reg_no_ftd": "\n\n<b>{n}</b> نفر همین حالا روی حساب واقعی ترید می‌کنند و تو روی دمو نشسته‌ای.\n{dn} حسابت را شارژ کن — و ربات برایت درآوردن را شروع می‌کند.",
+   "dormant": "\n\nربات متوقف نشد — امروز <b>{n}</b> نفر دوباره در سودند.\n{dn} برگرد، بازار بدون تو حرکت می‌کند.",
+   "unreg_wu": "\n\nامروز این سری را <b>{n}</b> نفر برداشتند. تو هم می‌توانستی یکی از آن‌ها باشی.\n{dn} دور آزمایشی را برو — و فردا سود مال توست."
+  },
+  "buttons": {
+   "unreg": "ساخت حساب",
+   "reg_no_ftd": "واریز وجه",
+   "dormant": "بازگشت به اتوترید"
+  }
+ },
+ "am": {
+  "bodies": [
+   "{h3} <b>በዚህ ተከታታይ +${t}። ከ{c} {c} ትርፍ ላይ — {p}።</b>\nቦቱ ጥንዶቹን ራሱ አገኘ፣ ንግዱን ከፈተ ትርፉንም ወሰደ።\nአልጎሪዝሙ አሁኑኑ እየሰራ ነው፣ 24/7።",
+   "{h3} <b>በ{p} ላይ +${t}። ከ{c} {c} ትርፍ ላይ።</b>\nይህን ገንዘብ ዛሬ አልጎሪዝሙ ወሰደው። አንተ አይደለህም።\nአልተኛም፣ አላመነታም፣ «ምልክት» አልጠበቀም — በቀላሉ ነገደ።",
+   "{h3} <b>{p} · ከ{c} {c} · +${t}</b>\nአንተ ፍጹሙን መግቢያ ስትፈልግ — ቦቱ {c} ንግዶችን ሰራ አልሳተም።\nአይፈራም፣ አይስገበገብም፣ አይበቀልም። ለዛ ነው ትርፍ ላይ ያለው።",
+   "{h3} <b>+${t}፣ አንተ የራስህን ጉዳይ ስትሰራ።</b>\n{p}፣ {c} ዙሮች፣ ሁሉም ትርፍ ላይ — ቦቱ ራሱ ሰራው።\nየአንተ ልምድ፣ ቻርቶች ወይም እንቅልፍ-አልባ ሌሊቶች አያስፈልጉትም።",
+   "{h3} <b>ከ{c} {c} ትርፍ ላይ። በ{p} ላይ +${t}።</b>\nአንዳንዶች ስለ ንግድ ዓመታት ያነባሉ ሒሳባቸውንም ያቃጥላሉ።\nሌሎች ቦቱን አበሩት ብቻ — እሱም ለነሱ 24/7 ይነግዳል።",
+   "{h3} <b>ቦቱ እንደገና ተከታታዩን ትርፍ ላይ ዘጋው: {p}፣ +${t}።</b>\nአንዳንዶች ሲጠራጠሩ — ሌሎች ትርፋቸውን አውጥተዋል።\nይህ ዕድል አይደለም፣ በስርዓት የሚሰራ አልጎሪዝም ነው።",
+   "{h3} <b>ሌላ ወርቃማ ተከታታይ: {p}፣ ከ{c} {c}፣ +${t}።</b>\nቦቱ ይገባል፣ ይጨምራል፣ ይዘጋል — ያለ ስሜትና ስህተት።\nያለሱ ያለፈ እያንዳንዱ ቀን ሌላ ሰው የወሰደው ትርፍ ነው።",
+   "{h3} <b>በ{c} ዙሮች +${t}። {p}። አንድም ኪሳራ የለም።</b>\nመነገድ ማወቅ አያስፈልግህም።\nቦቱ መግቢያውን ራሱ ያገኛል ንግዱንም እስከ ትርፍ ይመራዋል።",
+   "{h3} <b>{p}: {c} መግቢያ፣ {c} ትርፍ ላይ፣ +${t}።</b>\nይህ ከኢንተርኔት የተወሰደ ምስል አይደለም — የዛሬው አውቶ-ትሬድ ተከታታይ ነው።\nገበያው ክፍት ነው — ስለዚህ ቦቱ ቀጣዩን ንግድ አሁኑኑ እየፈለገ ነው።",
+   "{h3} <b>ዛሬ +${t}። ነገ አዲስ ተከታታይ ይኖራል።</b>\n{p}፣ ከ{c} {c} — ቦቱ አይቆምም።\nይህ ሁሉ ትርፍ ወደ ሒሳብህ ሲንጠባጠብ አስበው።",
+   "{h3} <b>{p} · +${t} · ከ{c} {c} ትርፍ ላይ።</b>\nይህ አልጎሪዝም በያንዳንዱ ቻናል አይታደልም።\n24/7 ይሽከረከራል ትርፍንም አስቀድመው ለገቡት ያመጣል።",
+   "{h3} <b>+${t}። {c} ንግዶች። ዜሮ ስህተት።</b>\nአንተ ፊድ ስታሸብልል ቦቱ ገንዘብ እያተረፈ ነበር።\nተከታታዩን ራሱ ገነባው — ከመግቢያ እስከ መዘጋት።"
+  ],
+  "tails": {
+   "unreg": "\n\nዛሬ ይህን ተከታታይ <b>{n}</b> ሰዎች ወሰዱት። አንተም ከነሱ አንዱ መሆን ትችል ነበር።\n{dn} ሒሳብ ፍጠር — ነገም ትርፉ ያንተ ነው።",
+   "reg_no_ftd": "\n\n<b>{n}</b> ሰዎች አንተ በዴሞ ተቀምጠህ ሳለ አስቀድመው በእውነተኛ እየነገዱ ነው።\n{dn} ሒሳብህን ሙላ — ቦቱም ለአንተ ማትረፍ ይጀምራል።",
+   "dormant": "\n\nቦቱ አልቆመም — ዛሬ <b>{n}</b> ሰዎች እንደገና ትርፍ ላይ ናቸው።\n{dn} ተመለስ፣ ገበያው ያለአንተ እየተንቀሳቀሰ ነው።",
+   "unreg_wu": "\n\nዛሬ ይህን ተከታታይ <b>{n}</b> ሰዎች ወሰዱት። አንተም ከነሱ አንዱ መሆን ትችል ነበር።\n{dn} የሙከራ ሩጫውን ጨርስ — ነገ ትርፉ ያንተ ነው።"
+  },
+  "buttons": {
+   "unreg": "ሒሳብ ፍጠር",
+   "reg_no_ftd": "ገንዘብ አስገባ",
+   "dormant": "ወደ አውቶ-ትሬድ ተመለስ"
+  }
+ },
+ "mk": {
+  "bodies": [
+   "{h3} <b>+${t} за оваа серија. {c} од {c} во плус — {p}.</b>\nБотот сам ја најде паруката, ја отвори трговијата и го зеде профитот.\nАлгоритмот работи токму сега, 24/7.",
+   "{h3} <b>+${t} на {p}. {c} од {c} во плус.</b>\nОвие пари денес ги зеде алгоритмот. Не ти.\nНе спиеше, не се двоумеше, не чекаше «знак» — само тргуваше.",
+   "{h3} <b>{p} · {c} од {c} · +${t}</b>\nДодека ти бараше совршен влез — ботот направи {c} трговии и не промаши.\nНе се плаши, не е алчен, не се одмаздува. Затоа е во плус.",
+   "{h3} <b>+${t} додека ти се занимаваше со своите работи.</b>\n{p}, {c} циклуси, сите во плус — ботот го заврши сам.\nНе му треба твоето искуство, графиконите ни неспиените ноќи.",
+   "{h3} <b>{c} од {c} во плус. +${t} на {p}.</b>\nЕдни со години читаат за тргување и ја горат сметката.\nДруги само го вклучија ботот — и тој тргува за нив 24/7.",
+   "{h3} <b>Ботот пак затвори серија во плус: {p}, +${t}.</b>\nДодека едни се сомневаат — други веќе го подигнаа профитот.\nОва не е среќа, ова е алгоритам по систем.",
+   "{h3} <b>Уште една златна серија: {p}, {c} од {c}, +${t}.</b>\nБотот влегува, додава, затвора — без емоции и грешки.\nСекој ден без него е профит што го зеде некој друг.",
+   "{h3} <b>+${t} за {c} циклуси. {p}. Ниту еден минус.</b>\nНе мораш да знаеш да тргуваш.\nБотот сам го наоѓа влезот и ја води трговијата до профит.",
+   "{h3} <b>{p}: {c} влезови, {c} во плус, +${t}.</b>\nОва не е слика од интернет — ова е денешната серија на автотрговија.\nПазарот е отворен — значи ботот веќе ја бара следната трговија.",
+   "{h3} <b>+${t} денес. Утре ќе има нова серија.</b>\n{p}, {c} од {c} — ботот не прави паузи.\nЗамисли сиот тој профит да капеше на твојата сметка.",
+   "{h3} <b>{p} · +${t} · {c} од {c} во плус.</b>\nОвој алгоритам не се дели на секој канал.\nСе врти 24/7 и носи профит на оние што се веќе внатре.",
+   "{h3} <b>+${t}. {c} трговии. Нула грешки.</b>\nБотот заработуваше додека ти го листаше фидот.\nСеријата ја состави сам — од влез до затворање."
+  ],
+  "tails": {
+   "unreg": "\n\nДенес оваа серија ја зедоа <b>{n}</b> луѓе. Можеше да бидеш меѓу нив.\n{dn} Создај сметка — и утре профитот е твој.",
+   "reg_no_ftd": "\n\n<b>{n}</b> луѓе веќе тргуваат на реал додека ти седиш на демо.\n{dn} Наполни ја сметката — и ботот ќе почне да заработува за тебе.",
+   "dormant": "\n\nБотот не застана — денес <b>{n}</b> луѓе се пак во плус.\n{dn} Врати се, пазарот се движи без тебе.",
+   "unreg_wu": "\n\nДенес оваа серија ја зедоа <b>{n}</b> луѓе. Можеше да бидеш меѓу нив.\n{dn} Помини го тестот — и утре профитот е твој."
+  },
+  "buttons": {
+   "unreg": "Создај сметка",
+   "reg_no_ftd": "Депонирај",
+   "dormant": "Назад на автотрговија"
+  }
+ },
+ "sr": {
+  "bodies": [
+   "{h3} <b>+${t} за ову серију. {c} од {c} у плусу — {p}.</b>\nБот је сам нашао пар, отворио трговину и узео профит.\nАлгоритам ради управо сада, 24/7.",
+   "{h3} <b>+${t} на {p}. {c} од {c} у плусу.</b>\nОвај новац је данас узео алгоритам. Не ти.\nНије спавао, није оклевао, није чекао «знак» — само је трговао.",
+   "{h3} <b>{p} · {c} од {c} · +${t}</b>\nДок си ти тражио савршен улаз — бот је направио {c} трговина и није промашио.\nНе боји се, није похлепан, не свети се. Зато је у плусу.",
+   "{h3} <b>+${t} док си се бавио својим стварима.</b>\n{p}, {c} циклуса, сви у плусу — бот је све одрадио сам.\nНе треба му твоје искуство, графикони ни неспаване ноћи.",
+   "{h3} <b>{c} од {c} у плусу. +${t} на {p}.</b>\nЈедни годинама читају о трговању и спале налог.\nДруги су само укључили бота — и он тргује за њих 24/7.",
+   "{h3} <b>Бот је опет затворио серију у плусу: {p}, +${t}.</b>\nДок једни сумњају — други су већ подигли свој профит.\nОво није срећа, ово је алгоритам по систему.",
+   "{h3} <b>Још једна златна серија: {p}, {c} од {c}, +${t}.</b>\nБот улази, додаје, затвара — без емоција и грешака.\nСваки дан без њега је профит који је узео неко други.",
+   "{h3} <b>+${t} за {c} циклуса. {p}. Ниједан минус.</b>\nНе мораш да знаш да тргујеш.\nБот сам налази улаз и води трговину до профита.",
+   "{h3} <b>{p}: {c} улаза, {c} у плусу, +${t}.</b>\nОво није слика с интернета — ово је данашња серија аутотрговине.\nТржиште је отворено — значи бот већ тражи следећу трговину.",
+   "{h3} <b>+${t} данас. Сутра ће бити нова серија.</b>\n{p}, {c} од {c} — бот не прави паузе.\nЗамисли да ти сав тај профит капље на рачун.",
+   "{h3} <b>{p} · +${t} · {c} од {c} у плусу.</b>\nОвај алгоритам се не дели на сваком каналу.\nРади 24/7 и доноси профит онима који су већ унутра.",
+   "{h3} <b>+${t}. {c} трговина. Нула грешака.</b>\nБот је зарађивао док си ти скроловао фид.\nСерију је саставио сам — од улаза до затварања."
+  ],
+  "tails": {
+   "unreg": "\n\nДанас је ову серију узело <b>{n}</b> људи. Могао си бити међу њима.\n{dn} Направи налог — и сутра је профит твој.",
+   "reg_no_ftd": "\n\n<b>{n}</b> људи већ тргује на реалу док ти седиш на демоу.\n{dn} Уплати на налог — и бот ће почети да зарађује за тебе.",
+   "dormant": "\n\nБот се није зауставио — данас је <b>{n}</b> људи опет у плусу.\n{dn} Врати се, тржиште се креће без тебе.",
+   "unreg_wu": "\n\nДанас је ову серију узело <b>{n}</b> људи. Могао си бити међу њима.\n{dn} Prođi probni krug — i sutra je profit tvoj."
+  },
+  "buttons": {
+   "unreg": "Направи налог",
+   "reg_no_ftd": "Уплати депозит",
+   "dormant": "Назад на аутотрговину"
+  }
+ },
+ "he": {
+  "bodies": [
+   "{h3} <b>+${t} בסדרה הזו. {c} מתוך {c} ברווח — {p}.</b>\nהבוט מצא את הצמד בעצמו, פתח את העסקה ולקח את הרווח.\nהאלגוריתם פועל ברגע זה, 24/7.",
+   "{h3} <b>+${t} על {p}. {c} מתוך {c} ברווח.</b>\nאת הכסף הזה היום לקח האלגוריתם. לא אתה.\nהוא לא ישן, לא היסס, לא חיכה ל«סימן» — פשוט סחר.",
+   "{h3} <b>{p} · {c} מתוך {c} · +${t}</b>\nבזמן שחיפשת את הכניסה המושלמת — הבוט עשה {c} עסקאות ולא פספס.\nהוא לא פוחד, לא חמדן, לא מתנקם. בגלל זה הוא ברווח.",
+   "{h3} <b>+${t} בזמן שהיית עסוק בענייניך.</b>\n{p}, {c} מחזורים, כולם ברווח — הבוט עשה הכול בעצמו.\nהוא לא צריך את הניסיון שלך, גרפים או לילות ללא שינה.",
+   "{h3} <b>{c} מתוך {c} ברווח. +${t} על {p}.</b>\nיש מי שקורא על מסחר שנים ושורף את החשבון.\nויש מי שפשוט הדליק את הבוט — והוא סוחר בשבילם 24/7.",
+   "{h3} <b>הבוט סגר עוד סדרה ברווח: {p}, +${t}.</b>\nבזמן שיש מי שמהסס — אחרים כבר משכו את הרווח שלהם.\nזה לא מזל, זה אלגוריתם לפי שיטה.",
+   "{h3} <b>עוד סדרת זהב: {p}, {c} מתוך {c}, +${t}.</b>\nהבוט נכנס, מוסיף, סוגר — בלי רגשות ובלי טעויות.\nכל יום בלעדיו הוא רווח שמישהו אחר לקח.",
+   "{h3} <b>+${t} ב-{c} מחזורים. {p}. אף מינוס אחד.</b>\nאתה לא צריך לדעת לסחור.\nהבוט מוצא את הכניסה בעצמו ומוביל את העסקה עד לרווח.",
+   "{h3} <b>{p}: {c} כניסות, {c} ברווח, +${t}.</b>\nזו לא תמונה מהאינטרנט — זו סדרת המסחר האוטומטי של היום.\nהשוק פתוח — כלומר הבוט כבר מחפש את העסקה הבאה.",
+   "{h3} <b>+${t} היום. מחר תהיה סדרה חדשה.</b>\n{p}, {c} מתוך {c} — הבוט לא עוצר.\nתאר לעצמך שכל הרווח הזה היה מטפטף לחשבון שלך.",
+   "{h3} <b>{p} · +${t} · {c} מתוך {c} ברווח.</b>\nאת האלגוריתם הזה לא מחלקים בכל ערוץ.\nהוא רץ 24/7 ומביא רווח למי שכבר בפנים.",
+   "{h3} <b>+${t}. {c} עסקאות. אפס טעויות.</b>\nהבוט הרוויח בזמן שגללת את הפיד.\nאת הסדרה הוא בנה בעצמו — מהכניסה ועד הסגירה."
+  ],
+  "tails": {
+   "unreg": "\n\nהיום את הסדרה הזו לקחו <b>{n}</b> אנשים. יכולת להיות אחד מהם.\n{dn} פתח חשבון — ומחר הרווח שלך.",
+   "reg_no_ftd": "\n\n<b>{n}</b> אנשים כבר סוחרים באמת בזמן שאתה יושב על דמו.\n{dn} טען את החשבון — והבוט יתחיל להרוויח בשבילך.",
+   "dormant": "\n\nהבוט לא נעצר — היום <b>{n}</b> אנשים שוב ברווח.\n{dn} חזור, השוק זז בלעדיך.",
+   "unreg_wu": "\n\nהיום את הסדרה הזו לקחו <b>{n}</b> אנשים. יכולת להיות אחד מהם.\n{dn} תעבור את סבב הניסיון — ומחר הרווח שלך."
+  },
+  "buttons": {
+   "unreg": "פתח חשבון",
+   "reg_no_ftd": "הפקד כסף",
+   "dormant": "חזרה למסחר אוטומטי"
+  }
+ },
+ "hu": {
+  "bodies": [
+   "{h3} <b>+${t} ebben a sorozatban. {c}-ből {c} pluszban — {p}.</b>\nA bot maga találta meg a párt, nyitotta a kötést és vitte a profitot.\nAz algoritmus épp most fut, 24/7.",
+   "{h3} <b>+${t} a(z) {p} páron. {c}-ből {c} pluszban.</b>\nEzt a pénzt ma az algoritmus vitte el. Nem te.\nNem aludt, nem habozott, nem várt «jelre» — csak kereskedett.",
+   "{h3} <b>{p} · {c}/{c} · +${t}</b>\nMíg te a tökéletes belépőt kerested — a bot {c} kötést csinált és nem hibázott.\nNem fél, nem mohó, nem áll bosszút. Ezért van pluszban.",
+   "{h3} <b>+${t}, míg te a saját dolgaiddal voltál elfoglalva.</b>\n{p}, {c} ciklus, mind pluszban — a bot egyedül csinálta.\nNincs szüksége a tapasztalatodra, grafikonokra vagy átvirrasztott éjszakákra.",
+   "{h3} <b>{c}-ből {c} pluszban. +${t} a(z) {p} páron.</b>\nVannak, akik évekig olvasnak a kereskedésről és elégetik a számlájukat.\nMások csak bekapcsolták a botot — és az kereskedik helyettük 24/7.",
+   "{h3} <b>A bot megint pluszban zárt egy sorozatot: {p}, +${t}.</b>\nMíg egyesek kételkednek — mások már felvették a profitjukat.\nEz nem szerencse, ez egy rendszer szerint futó algoritmus.",
+   "{h3} <b>Még egy aranysorozat: {p}, {c}/{c}, +${t}.</b>\nA bot belép, ráteszi, zár — érzelmek és hibák nélkül.\nMinden nap nélküle olyan profit, amit más vitt el.",
+   "{h3} <b>+${t} {c} ciklus alatt. {p}. Egyetlen mínusz sincs.</b>\nNem kell tudnod kereskedni.\nA bot maga találja meg a belépőt és viszi a kötést a profitig.",
+   "{h3} <b>{p}: {c} belépő, {c} pluszban, +${t}.</b>\nEz nem egy kép az internetről — ez a mai autotrade-sorozat.\nA piac nyitva van — vagyis a bot már keresi a következő kötést.",
+   "{h3} <b>+${t} ma. Holnap új sorozat lesz.</b>\n{p}, {c}/{c} — a bot nem tart szünetet.\nKépzeld el, hogy ez az egész profit a te számládra csöpögne.",
+   "{h3} <b>{p} · +${t} · {c}/{c} pluszban.</b>\nEzt az algoritmust nem osztogatják minden csatornán.\n24/7 pörög és azoknak hoz profitot, akik már bent vannak.",
+   "{h3} <b>+${t}. {c} kötés. Nulla hiba.</b>\nA bot keresett, míg te a hírfolyamot görgetted.\nA sorozatot maga építette fel — a belépőtől a zárásig."
+  ],
+  "tails": {
+   "unreg": "\n\nMa ezt a sorozatot <b>{n}</b> ember vitte el. Te is lehettél volna köztük.\n{dn} Hozz létre fiókot — és holnap a profit a tiéd.",
+   "reg_no_ftd": "\n\n<b>{n}</b> ember már élesben kereskedik, míg te a demón ülsz.\n{dn} Tölts fel a számládra — és a bot elkezd keresni neked.",
+   "dormant": "\n\nA bot nem állt meg — ma <b>{n}</b> ember megint pluszban van.\n{dn} Gyere vissza, a piac nélküled is mozog.",
+   "unreg_wu": "\n\nMa ezt a sorozatot <b>{n}</b> ember vitte el. Te is lehettél volna köztük.\n{dn} Csináld végig a tesztkört — és holnap a profit a tiéd."
+  },
+  "buttons": {
+   "unreg": "Fiók létrehozása",
+   "reg_no_ftd": "Befizetés",
+   "dormant": "Vissza az autotrade-hez"
+  }
+ },
+ "el": {
+  "bodies": [
+   "{h3} <b>+${t} σε αυτή τη σειρά. {c} στις {c} σε κέρδος — {p}.</b>\nΤο bot βρήκε μόνο του το ζεύγος, άνοιξε τη συναλλαγή και πήρε το κέρδος.\nΟ αλγόριθμος τρέχει αυτή τη στιγμή, 24/7.",
+   "{h3} <b>+${t} στο {p}. {c} στις {c} σε κέρδος.</b>\nΑυτά τα χρήματα σήμερα τα πήρε ο αλγόριθμος. Όχι εσύ.\nΔεν κοιμήθηκε, δεν δίστασε, δεν περίμενε «σημάδι» — απλώς έκανε συναλλαγές.",
+   "{h3} <b>{p} · {c} στις {c} · +${t}</b>\nΌσο εσύ έψαχνες την τέλεια είσοδο — το bot έκανε {c} συναλλαγές χωρίς λάθος.\nΔεν φοβάται, δεν είναι άπληστο, δεν παίρνει ρεβάνς. Γι' αυτό είναι σε κέρδος.",
+   "{h3} <b>+${t} όσο εσύ ασχολιόσουν με τα δικά σου.</b>\n{p}, {c} κύκλοι, όλοι σε κέρδος — το bot τα έκανε μόνο του.\nΔεν χρειάζεται την εμπειρία σου, γραφήματα ή άγρυπνες νύχτες.",
+   "{h3} <b>{c} στις {c} σε κέρδος. +${t} στο {p}.</b>\nΆλλοι διαβάζουν για trading χρόνια και καίνε τον λογαριασμό τους.\nΆλλοι απλώς άναψαν το bot — κι εκείνο κάνει συναλλαγές γι' αυτούς 24/7.",
+   "{h3} <b>Το bot έκλεισε άλλη μια σειρά σε κέρδος: {p}, +${t}.</b>\nΌσο κάποιοι αμφιβάλλουν — άλλοι έχουν ήδη σηκώσει το κέρδος τους.\nΔεν είναι τύχη, είναι αλγόριθμος με σύστημα.",
+   "{h3} <b>Άλλη μια χρυσή σειρά: {p}, {c} στις {c}, +${t}.</b>\nΤο bot μπαίνει, προσθέτει, κλείνει — χωρίς συναισθήματα και λάθη.\nΚάθε μέρα χωρίς αυτό είναι κέρδος που πήρε κάποιος άλλος.",
+   "{h3} <b>+${t} σε {c} κύκλους. {p}. Ούτε ένα μείον.</b>\nΔεν χρειάζεται να ξέρεις να κάνεις trading.\nΤο bot βρίσκει μόνο του την είσοδο και οδηγεί τη συναλλαγή ως το κέρδος.",
+   "{h3} <b>{p}: {c} είσοδοι, {c} σε κέρδος, +${t}.</b>\nΔεν είναι εικόνα από το ίντερνετ — είναι η σημερινή σειρά autotrade.\nΗ αγορά είναι ανοιχτή — άρα το bot ψάχνει ήδη την επόμενη συναλλαγή.",
+   "{h3} <b>+${t} σήμερα. Αύριο θα υπάρξει νέα σειρά.</b>\n{p}, {c} στις {c} — το bot δεν κάνει παύσεις.\nΦαντάσου όλο αυτό το κέρδος να έσταζε στον λογαριασμό σου.",
+   "{h3} <b>{p} · +${t} · {c} στις {c} σε κέρδος.</b>\nΑυτός ο αλγόριθμος δεν μοιράζεται σε κάθε κανάλι.\nΤρέχει 24/7 και φέρνει κέρδος σε όσους είναι ήδη μέσα.",
+   "{h3} <b>+${t}. {c} συναλλαγές. Μηδέν λάθη.</b>\nΤο bot κέρδιζε όσο εσύ κάναμε scroll το feed.\nΤη σειρά την έχτισε μόνο του — από την είσοδο ως το κλείσιμο."
+  ],
+  "tails": {
+   "unreg": "\n\nΣήμερα αυτή τη σειρά την πήραν <b>{n}</b> άτομα. Μπορούσες να είσαι ανάμεσά τους.\n{dn} Δημιούργησε λογαριασμό — κι αύριο το κέρδος είναι δικό σου.",
+   "reg_no_ftd": "\n\n<b>{n}</b> άτομα κάνουν ήδη συναλλαγές σε πραγματικό ενώ εσύ κάθεσαι στο demo.\n{dn} Κάνε κατάθεση — και το bot θα αρχίσει να κερδίζει για σένα.",
+   "dormant": "\n\nΤο bot δεν σταμάτησε — σήμερα <b>{n}</b> άτομα είναι ξανά σε κέρδος.\n{dn} Γύρνα πίσω, η αγορά κινείται χωρίς εσένα.",
+   "unreg_wu": "\n\nΣήμερα αυτή τη σειρά την πήραν <b>{n}</b> άτομα. Μπορούσες να είσαι ανάμεσά τους.\n{dn} Κάνε τη δοκιμαστική — και αύριο το κέρδος είναι δικό σου."
+  },
+  "buttons": {
+   "unreg": "Δημιουργία λογαριασμού",
+   "reg_no_ftd": "Κατάθεση",
+   "dormant": "Πίσω στο autotrade"
+  }
+ },
+ "ro": {
+  "bodies": [
+   "{h3} <b>+${t} pe această serie. {c} din {c} pe profit — {p}.</b>\nBotul a găsit singur perechea, a deschis tranzacția și a luat profitul.\nAlgoritmul rulează chiar acum, 24/7.",
+   "{h3} <b>+${t} pe {p}. {c} din {c} pe profit.</b>\nBanii ăștia i-a luat azi algoritmul. Nu tu.\nNu a dormit, nu a ezitat, nu a așteptat un «semn» — pur și simplu a tranzacționat.",
+   "{h3} <b>{p} · {c} din {c} · +${t}</b>\nCât timp căutai intrarea perfectă — botul a făcut {c} tranzacții fără greșeală.\nNu îi e frică, nu e lacom, nu se răzbună. De asta e pe profit.",
+   "{h3} <b>+${t} cât timp te-ai ocupat de treburile tale.</b>\n{p}, {c} cicluri, toate pe profit — botul a făcut totul singur.\nNu are nevoie de experiența ta, de grafice sau de nopți nedormite.",
+   "{h3} <b>{c} din {c} pe profit. +${t} pe {p}.</b>\nUnii citesc despre trading ani de zile și își ard contul.\nAlții doar au pornit botul — iar el tranzacționează pentru ei 24/7.",
+   "{h3} <b>Botul a închis iar o serie pe profit: {p}, +${t}.</b>\nCât timp unii se îndoiesc — alții și-au retras deja profitul.\nNu e noroc, e un algoritm după un sistem.",
+   "{h3} <b>Încă o serie de aur: {p}, {c} din {c}, +${t}.</b>\nBotul intră, adaugă, închide — fără emoții și greșeli.\nFiecare zi fără el e profit pe care l-a luat altcineva.",
+   "{h3} <b>+${t} în {c} cicluri. {p}. Niciun minus.</b>\nNu trebuie să știi să tranzacționezi.\nBotul găsește singur intrarea și duce tranzacția până la profit.",
+   "{h3} <b>{p}: {c} intrări, {c} pe profit, +${t}.</b>\nNu e o poză de pe internet — e seria de autotrading de azi.\nPiața e deschisă — deci botul caută deja următoarea tranzacție.",
+   "{h3} <b>+${t} azi. Mâine va fi o serie nouă.</b>\n{p}, {c} din {c} — botul nu face pauze.\nImaginează-ți tot profitul ăsta picurând în contul tău.",
+   "{h3} <b>{p} · +${t} · {c} din {c} pe profit.</b>\nAcest algoritm nu se împarte pe fiecare canal.\nRulează 24/7 și aduce profit celor care sunt deja înăuntru.",
+   "{h3} <b>+${t}. {c} tranzacții. Zero greșeli.</b>\nBotul câștiga cât timp tu dădeai scroll pe feed.\nSeria a construit-o singur — de la intrare la închidere."
+  ],
+  "tails": {
+   "unreg": "\n\nAzi această serie au luat-o <b>{n}</b> oameni. Puteai fi printre ei.\n{dn} Creează un cont — și mâine profitul e al tău.",
+   "reg_no_ftd": "\n\n<b>{n}</b> oameni tranzacționează deja pe real cât timp tu stai pe demo.\n{dn} Alimentează-ți contul — și botul începe să câștige pentru tine.",
+   "dormant": "\n\nBotul nu s-a oprit — azi <b>{n}</b> oameni sunt din nou pe profit.\n{dn} Întoarce-te, piața se mișcă fără tine.",
+   "unreg_wu": "\n\nAzi această serie au luat-o <b>{n}</b> oameni. Puteai fi printre ei.\n{dn} Fă testul — și mâine profitul e al tău."
+  },
+  "buttons": {
+   "unreg": "Creează cont",
+   "reg_no_ftd": "Depune",
+   "dormant": "Înapoi la autotrading"
+  }
+ },
+ "ms": {
+  "bodies": [
+   "{h3} <b>+${t} siri ini. {c} daripada {c} untung — {p}.</b>\nBot sendiri jumpa pasangan, buka dagangan dan ambil untung.\nAlgoritma sedang berjalan sekarang juga, 24/7.",
+   "{h3} <b>+${t} pada {p}. {c} daripada {c} untung.</b>\nDuit ini hari ini diambil oleh algoritma. Bukan kau.\nIa tak tidur, tak teragak-agak, tak tunggu «isyarat» — ia hanya berdagang.",
+   "{h3} <b>{p} · {c} daripada {c} · +${t}</b>\nSemasa kau mencari kemasukan sempurna — bot buat {c} dagangan tanpa silap.\nIa tak takut, tak tamak, tak balas dendam. Sebab itu ia untung.",
+   "{h3} <b>+${t} semasa kau sibuk dengan hal sendiri.</b>\n{p}, {c} kitaran, semua untung — bot buat sendiri.\nIa tak perlukan pengalaman kau, carta atau malam tanpa tidur.",
+   "{h3} <b>{c} daripada {c} untung. +${t} pada {p}.</b>\nAda yang baca pasal trading bertahun-tahun lalu akaun hangus.\nAda pula hanya hidupkan bot — dan ia berdagang untuk mereka 24/7.",
+   "{h3} <b>Bot tutup lagi satu siri dengan untung: {p}, +${t}.</b>\nSemasa ada yang ragu — yang lain sudah keluarkan untung mereka.\nIni bukan nasib, ini algoritma ikut sistem.",
+   "{h3} <b>Satu lagi siri emas: {p}, {c} daripada {c}, +${t}.</b>\nBot masuk, tambah, tutup — tanpa emosi dan silap.\nSetiap hari tanpanya ialah untung yang diambil orang lain.",
+   "{h3} <b>+${t} dalam {c} kitaran. {p}. Tiada satu pun rugi.</b>\nKau tak perlu tahu berdagang.\nBot jumpa kemasukan sendiri dan bawa dagangan sampai untung.",
+   "{h3} <b>{p}: {c} kemasukan, {c} untung, +${t}.</b>\nIni bukan gambar dari internet — ini siri auto-trade hari ini.\nPasaran terbuka — jadi bot sudah mencari dagangan seterusnya.",
+   "{h3} <b>+${t} hari ini. Esok ada siri baharu.</b>\n{p}, {c} daripada {c} — bot tak berhenti.\nBayangkan semua untung itu menitik ke akaun kau.",
+   "{h3} <b>{p} · +${t} · {c} daripada {c} untung.</b>\nAlgoritma ini tak diedarkan di setiap saluran.\nIa berputar 24/7 dan bawa untung kepada mereka yang sudah di dalam.",
+   "{h3} <b>+${t}. {c} dagangan. Sifar silap.</b>\nBot mengaut untung semasa kau menatal feed.\nSiri itu disusunnya sendiri — dari kemasukan sampai tutup."
+  ],
+  "tails": {
+   "unreg": "\n\nHari ini siri ini diambil oleh <b>{n}</b> orang. Kau boleh jadi salah seorang.\n{dn} Cipta akaun — dan esok untung jadi milik kau.",
+   "reg_no_ftd": "\n\n<b>{n}</b> orang sudah berdagang di akaun sebenar semasa kau duduk di demo.\n{dn} Tambah dana akaun — dan bot mula mengaut untung untuk kau.",
+   "dormant": "\n\nBot tak berhenti — hari ini <b>{n}</b> orang kembali untung.\n{dn} Kembalilah, pasaran bergerak tanpa kau.",
+   "unreg_wu": "\n\nHari ini siri ini diambil oleh <b>{n}</b> orang. Kau boleh jadi salah seorang.\n{dn} Buat larian ujian — dan esok untungnya milik anda."
+  },
+  "buttons": {
+   "unreg": "Cipta akaun",
+   "reg_no_ftd": "Buat deposit",
+   "dormant": "Kembali ke auto-trade"
+  }
+ },
+ "ph": {
+  "bodies": [
+   "{h3} <b>+${t} sa run na 'to. {c} of {c} panalo — {p}.</b>\nMismong bot ang naghanap ng pair, nag-open ng trade at kinuha ang profit.\nTumatakbo ang algorithm ngayon mismo, 24/7.",
+   "{h3} <b>+${t} sa {p}. {c} of {c} panalo.</b>\nAng pera na 'to, algorithm ang kumuha ngayon. Hindi ikaw.\nHindi natulog, hindi nag-alinlangan, hindi naghintay ng «sign» — nag-trade lang.",
+   "{h3} <b>{p} · {c} of {c} · +${t}</b>\nHabang hinahanap mo ang perfect entry — gumawa ang bot ng {c} trades at walang mintis.\nHindi natatakot, hindi ganid, hindi nagre-revenge. Kaya panalo siya.",
+   "{h3} <b>+${t} habang busy ka sa sarili mong gawain.</b>\n{p}, {c} cycles, lahat panalo — mag-isang ginawa ng bot.\nHindi niya kailangan ang experience mo, charts o puyat na gabi.",
+   "{h3} <b>{c} of {c} panalo. +${t} sa {p}.</b>\nMay mga nagbabasa tungkol sa trading nang ilang taon tapos na-wipe out ang account.\nMay iba namang nag-on lang ng bot — at nagti-trade 'to para sa kanila 24/7.",
+   "{h3} <b>Nag-close na naman ang bot ng run na panalo: {p}, +${t}.</b>\nHabang may nagdududa pa — may iba nang nag-withdraw ng profit nila.\nHindi 'to swerte, algorithm 'to na may sistema.",
+   "{h3} <b>Isa na namang gintong run: {p}, {c} of {c}, +${t}.</b>\nPumapasok ang bot, nagda-dagdag, nagkoklose — walang emosyon at walang mali.\nBawat araw na wala 'to, profit na nakuha ng iba.",
+   "{h3} <b>+${t} sa {c} cycles. {p}. Walang kahit isang talo.</b>\nHindi mo kailangang marunong mag-trade.\nMismong bot ang naghahanap ng entry at dinadala ang trade hanggang profit.",
+   "{h3} <b>{p}: {c} entries, {c} panalo, +${t}.</b>\nHindi 'to larawan sa internet — autotrade run 'to ngayong araw.\nBukas ang market — kaya naghahanap na ang bot ng susunod na trade.",
+   "{h3} <b>+${t} ngayon. Bukas may bagong run na naman.</b>\n{p}, {c} of {c} — hindi tumitigil ang bot.\nIsip-isipin mong lahat ng profit na 'to ay tumutulo sa account mo.",
+   "{h3} <b>{p} · +${t} · {c} of {c} panalo.</b>\nHindi binibigay ang algorithm na 'to sa kahit anong channel.\nUmaandar 'to 24/7 at nagbibigay profit sa mga nasa loob na.",
+   "{h3} <b>+${t}. {c} trades. Zero mali.</b>\nKumikita ang bot habang nag-si-scroll ka ng feed.\nMag-isa niyang binuo ang run — mula entry hanggang close."
+  ],
+  "tails": {
+   "unreg": "\n\nNgayon, <b>{n}</b> tao ang kumuha ng run na 'to. Pwede kang isa sa kanila.\n{dn} Gumawa ng account — at bukas sa'yo na ang profit.",
+   "reg_no_ftd": "\n\n<b>{n}</b> tao ang nag-trade na sa real habang nasa demo ka pa.\n{dn} Mag-deposit — at magsisimula nang kumita ang bot para sa'yo.",
+   "dormant": "\n\nHindi tumigil ang bot — ngayon <b>{n}</b> tao ulit ang panalo.\n{dn} Balik ka na, gumagalaw ang market kahit wala ka.",
+   "unreg_wu": "\n\nNgayon, <b>{n}</b> tao ang kumuha ng run na 'to. Pwede kang isa sa kanila.\n{dn} Gawin ang test run — at bukas, sa'yo na ang profit."
+  },
+  "buttons": {
+   "unreg": "Gumawa ng account",
+   "reg_no_ftd": "Mag-deposit",
+   "dormant": "Balik sa autotrade"
+  }
+ },
+ "en-NG": {
+  "bodies": [
+   "{h3} <b>+${t} for this run. {c} of {c} enter profit — {p}.</b>\nThe bot find the pair by itself, open the trade and carry the profit.\nThe algorithm dey run right now, 24/7.",
+   "{h3} <b>+${t} on {p}. {c} of {c} enter profit.</b>\nNa the algorithm collect this money today. No be you.\nE no sleep, e no doubt, e no wait for any «sign» — e just dey trade.",
+   "{h3} <b>{p} · {c} of {c} · +${t}</b>\nWhile you dey find perfect entry — the bot don run {c} trades without miss.\nE no dey fear, e no greedy, e no dey chase loss. Na why e dey profit.",
+   "{h3} <b>+${t} while you dey do your own thing.</b>\n{p}, {c} cycles, all for profit — the bot do am by itself.\nE no need your experience, charts or sleepless nights.",
+   "{h3} <b>{c} of {c} enter profit. +${t} on {p}.</b>\nSome people dey read about trading for years and still blow their account.\nOthers just switch on the bot — and e dey trade for them 24/7.",
+   "{h3} <b>The bot don close another run for profit: {p}, +${t}.</b>\nWhile some dey doubt — others don already cash out their profit.\nThis one no be luck, na algorithm wey dey follow system.",
+   "{h3} <b>Another golden run: {p}, {c} of {c}, +${t}.</b>\nThe bot enter, add, close — no emotion, no mistake.\nEvery day without am na profit wey another person carry.",
+   "{h3} <b>+${t} over {c} cycles. {p}. Not even one loss.</b>\nYou no need sabi how to trade.\nThe bot dey find the entry by itself and carry the trade reach profit.",
+   "{h3} <b>{p}: {c} entries, {c} for profit, +${t}.</b>\nThis one no be picture from internet — na today autotrade run.\nMarket dey open — so the bot don dey find the next trade already.",
+   "{h3} <b>+${t} today. Tomorrow another new run go dey.</b>\n{p}, {c} of {c} — the bot no dey pause.\nImagine say all this profit dey drop inside your account.",
+   "{h3} <b>{p} · +${t} · {c} of {c} for profit.</b>\nThis algorithm no dey share for every channel.\nE dey run 24/7 and dey carry profit give those wey dey inside already.",
+   "{h3} <b>+${t}. {c} trades. Zero mistake.</b>\nThe bot dey make money while you dey scroll your feed.\nE build the run by itself — from entry reach close."
+  ],
+  "tails": {
+   "unreg": "\n\nToday, <b>{n}</b> people carry this run. You for don dey among them.\n{dn} Create account — and tomorrow the profit na your own.",
+   "reg_no_ftd": "\n\n<b>{n}</b> people dey trade live already while you still dey sit for demo.\n{dn} Fund your account — and the bot go start to dey earn for you.",
+   "dormant": "\n\nThe bot no stop — today <b>{n}</b> people dey back for profit.\n{dn} Come back, the market dey move without you.",
+   "unreg_wu": "\n\nToday, <b>{n}</b> people carry this run. You for don dey among them.\n{dn} Run the test round — and tomorrow the profit na your own."
+  },
+  "buttons": {
+   "unreg": "Create account",
+   "reg_no_ftd": "Make deposit",
+   "dormant": "Back to autotrade"
+  }
+ }
+}

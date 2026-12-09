@@ -1,0 +1,8 @@
+#!/bin/sh
+# Pushing to the deploy branch runs the full release gate; other branches run the fast gate.
+# Enable once per clone: git config core.hooksPath .githooks
+full=0
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in refs/heads/railway|refs/heads/main) full=1 ;; esac
+done
+if [ "$full" = 1 ]; then exec python3 tools/release_gate.py; else exec python3 tools/release_gate.py --fast; fi

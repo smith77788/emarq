@@ -1,0 +1,14 @@
+# Ruff = release-gate linter. Only rules that catch real bugs are blocking, so the
+# gate stays green-or-meaningful. Style rules can be added later in small PRs.
+target-version = "py312"
+extend-exclude = ["webapp/static"]
+
+[lint]
+select = [
+  "E9", "F63", "F7", "F82",          # syntax errors, undefined names
+  "F811", "F601", "F602", "F631", "F632",  # redefinitions, dict dup keys, bad asserts / `is` literals
+  "PLE",                              # pylint errors
+  "B006", "B012", "B015", "B018", "B023",  # mutable defaults, return in finally, useless exprs, loop closures
+  "S307", "S602",                     # eval(), shell=True
+  "E711", "E712", "E722",             # == None, == True, bare except
+]
