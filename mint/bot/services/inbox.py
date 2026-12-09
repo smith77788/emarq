@@ -113,7 +113,9 @@ _closed: set[int] = {int(x) for x in (_state.get("closed") or [])}
 
 def kb(uid: int) -> InlineKeyboardMarkup:
     """Одна закреплённая кнопка в теме (ШЕФ 24.11: «просто закреплённая кнопка Закрыть тему»)."""
+    from bot.services.quick_replies import entry_button
     return InlineKeyboardMarkup(inline_keyboard=[
+        [entry_button(uid)],
         [InlineKeyboardButton(text="📊 Торговля сейчас", callback_data=f"ibx:trade:{uid}")],
         [InlineKeyboardButton(text="✅ Закрыть тему", callback_data=f"ibx:close:{uid}")],
         [InlineKeyboardButton(text="🚫 Спам — забанить", callback_data=f"ibx:ban:{uid}")]])
@@ -136,7 +138,7 @@ async def upgrade_control_kb(bot: Bot) -> None:
     await asyncio.sleep(20)
     if not is_bound():
         return
-    done_key = "kb_v2"
+    done_key = "kb_v3"   # v3: кнопка «⚡ Быстрый ответ» (09.12)
     done = set((_state.get(done_key) or []))
     for uid_s, mid in list((_state.get("ctl") or {}).items()):
         if uid_s in done:

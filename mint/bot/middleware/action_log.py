@@ -60,6 +60,19 @@ def _classify(message: Message) -> tuple[str, str]:
     return "msg", str(message.content_type)
 
 
+_LETTER_RE = re.compile(r"[^\W\d_]{2,}")
+
+
+def _is_free_form(message: Message) -> bool:
+    """Лид в шаге FSM (ждём почту/код/сумму) написал не ответ на шаг, а своё: слова или медиа.
+    Почту и коды lead_msg_alert отсекает сам; чистые числа (сумма ставки) — штатный ответ."""
+    text = message.text or ""
+    if text:
+        return bool(_LETTER_RE.search(text))
+    return bool(message.photo or message.voice or message.video or message.video_note
+                or message.document or message.audio)
+
+
 class ActionLog(BaseMiddleware):
     async def __call__(
         self,
@@ -80,8 +93,9 @@ class ActionLog(BaseMiddleware):
                 detail = _redact(event.text) if kind == "msg" and action == "text" else None
                 learn_support(event)
                 await log_action(event.from_user.id, kind, action, detail)
-                # raw_state != None → лид отвечает на вопрос бота (сумма/код/почта): штатный шаг, не обращение
-                if kind == "msg" and not data.get("raw_state"):
+                # raw_state != None → лид отвечает на вопрос бота (сумма/код/почта): штатный шаг, не обращение.
+                # Но живой текст/медиа посреди шага — это вопрос лида: алертим (ШЕФ 09.12).
+                if kind == "msg" and (not data.get("raw_state") or _is_free_form(event)):
                     notify_lead_msg(event)   # ШЕФУ в личку: что лид написал/прислал
         except (aiosqlite.Error, ValueError) as exc:
             logger.warning("action log failed: %s", exc)

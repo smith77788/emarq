@@ -223,6 +223,8 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     from bot.services.lead_msg_alert import reply_router as lead_reply_router
     dp.include_router(inbox_router)  # ПЕРВЫМ: группа-инбокс (тема на лида) — её сообщения никуда дальше
     dp.include_router(lead_reply_router)  # ответ ШЕФА реплаем на алерт → лиду
+    from bot.services.quick_replies import router as quick_replies_router
+    dp.include_router(quick_replies_router)  # «⚡ Быстрый ответ»: шаблоны саппорта по категориям
     from bot.admin_console import router as admin_router
     dp.include_router(admin_router)
     extras = settings.mint_extras_enabled  # ШЕФ 09.12: по умолчанию — ровно загруженный MINT, без надстроек
