@@ -41,7 +41,7 @@ async def _core(role: str) -> list[dict]:
                         "text": f"Посты канала с ошибкой: {bad}", "hint": "Проверь очередь публикаций"})
         if cfg.get("last_error"):
             out.append({"id": "chan_error", "level": "bad", "tab": "chan",
-                        "text": "Канал вернул ошибку", "hint": str(cfg["last_error"])[:140]})
+                        "text": "Канал вернул ошибку", "hint": "Проверь состояние канала"})
     if role != "owner":
         return out
     if runtime_flags.pushes_halted():
@@ -71,23 +71,29 @@ async def _core(role: str) -> list[dict]:
 async def attention(role: str) -> dict:
     """Пункты очереди и счётчики для бейджей в списке разделов."""
     items: list[dict] = []
+    complete = True
     for src in (_core, *_SOURCES):
         try:
             items += await src(role)
         except Exception:  # noqa: BLE001 — сломанный источник не должен гасить всю панель
             import logging
-            logging.getLogger(__name__).exception("attention source failed")
+            complete = False
+            logging.getLogger(__name__).warning("attention source failed")
     counts: dict[str, int] = {}
     for it in items:
         if it["level"] in {"bad", "warn"} or it.get("count"):
             counts[it["tab"]] = counts.get(it["tab"], 0) + int(it.get("count") or 1)
     order = {"bad": 0, "warn": 1, "info": 2}
     items.sort(key=lambda x: order.get(x["level"], 3))
-    return {"items": items, "counts": counts}
+    return {"items": items, "counts": counts, "complete": complete}
 
 
 # ─────────────────────────── «Переменные» ───────────────────────────
-_SECRET_MARKS = ("token", "secret", "key", "hash", "password", "client_id")
+_DISPLAY_BOOLEAN = frozenset({
+    "channel_posts_enabled", "channel_results_demo", "editor_posts_enabled",
+    "live_trading_enabled", "mint_extras_enabled", "result_push_enabled",
+    "warm_push_enabled", "wheel_announce_enabled", "wheel_push_enabled",
+})
 _GROUPS = (
     ("Telegram", ("telegram_", "tg_", "bot_", "admin_", "support_usernames", "events_", "webapp_")),
     ("Ссылки и партнёрка", ("partner_", "postback_", "platform_", "community_", "manager_", "tgads_", "support_url")),
@@ -123,10 +129,6 @@ HINTS = {
 }
 
 
-def is_secret(name: str) -> bool:
-    return any(m in name for m in _SECRET_MARKS)
-
-
 def _group(name: str) -> str:
     for title, prefixes in _GROUPS:
         if name.startswith(prefixes):
@@ -135,19 +137,17 @@ def _group(name: str) -> str:
 
 
 def env_vars() -> dict:
-    """Переменные окружения бота: значения несекретных, у секретов — только «задано/нет»."""
+    """Показываем значения только явно разрешённых булевых флагов."""
     groups: dict[str, list[dict]] = {}
     for name, field in Settings.model_fields.items():
         value = getattr(settings, name)
         env_name = name.upper()
         in_env = env_name in os.environ
-        item = {"name": env_name, "hint": HINTS.get(name, ""), "secret": is_secret(name),
+        visible = name in _DISPLAY_BOOLEAN and type(value) is bool
+        item = {"name": env_name, "hint": HINTS.get(name, ""), "secret": not visible,
                 "source": "Railway" if in_env else ("по умолчанию" if value == field.default else ".env"),
-                "set": in_env or value != field.default}
-        if item["secret"]:
-            item["value"] = "••••••" if value else ""   # ни одного символа секрета наружу
-        else:
-            item["value"] = value if isinstance(value, (bool, int)) or value is None else str(value)[:300]
+                "set": in_env or value != field.default, "configured": bool(value),
+                "value": value if visible else None}
         groups.setdefault(_group(name), []).append(item)
     order = [g for g, _ in _GROUPS] + ["Прочее"]
     return {"groups": [{"title": g, "items": groups[g]} for g in order if g in groups],

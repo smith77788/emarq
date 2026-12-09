@@ -18,7 +18,7 @@ settings.warm_push_enabled = False
 from bot.db.database import init_db
 from bot.editor import store
 from bot import admin_access as access
-from bot.services import bot_links, runtime_flags, admin_ops, antispam
+from bot.services import bot_links, runtime_flags, admin_ops, antispam, admin_panel
 from web.admin_app import register_admin_routes
 
 USERS = {'owner': 100, 'editor': 300, 'lead': 555}
@@ -168,15 +168,36 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.call('editor', 'env'))[0], 403)
         settings.partner_api_key = 'pk_live_zzqq_VALUE_123'
         settings.telegram_bot_token = '123:zzqq_TOKEN'
+        settings.partner_ref_url = 'https://example.test/?auth=zzqq_url_credential'
         try:
             r = await self.client.post('/api/admin/env', json={'tgdata': 'owner'})
             raw = await r.text(); d = json.loads(raw)
         finally:
-            settings.partner_api_key = ''; settings.telegram_bot_token = ''
+            settings.partner_api_key = ''; settings.telegram_bot_token = ''; settings.partner_ref_url = ''
         self.assertNotIn('zzqq', raw)
         items = {x['name']: x for g in d['groups'] for x in g['items']}
-        self.assertTrue(items['PARTNER_API_KEY']['secret']); self.assertEqual(items['PARTNER_API_KEY']['value'], '••••••')
-        self.assertEqual(items['BOT_PUBLIC_URL']['value'], 'https://t.me/BLACK_ORBIS_BOT')
+        self.assertTrue(items['PARTNER_API_KEY']['secret']); self.assertIsNone(items['PARTNER_API_KEY']['value']); self.assertTrue(items['PARTNER_API_KEY']['configured'])
+        self.assertIsNone(items['BOT_PUBLIC_URL']['value'])
+        self.assertIsNone(items['PARTNER_REF_URL']['value']); self.assertTrue(items['PARTNER_REF_URL']['set'])
+        self.assertIs(items['LIVE_TRADING_ENABLED']['value'], False)
+
+    async def test_attention_redacts_errors_and_labels_partial_result(self):
+        async with store.connection() as db:
+            await db.execute("INSERT INTO editor_channel (id,chat_id,owner_id,title,last_error) VALUES (1,-1001,100,'Test','opaque_private_diagnostic')")
+            await db.commit()
+        async def broken_source(role):
+            raise RuntimeError('sensitive_provider_exception')
+        admin_panel.register(broken_source)
+        try:
+            st, d = await self.call('editor', 'attention')
+        finally:
+            admin_panel._SOURCES.remove(broken_source)
+        self.assertEqual(st, 200)
+        self.assertIs(d['complete'], False)
+        ids = {x['id'] for x in d['items']}
+        self.assertEqual(ids, {'chan_error'})
+        self.assertNotIn('opaque_private_diagnostic', json.dumps(d))
+        self.assertNotIn('sensitive_provider_exception', json.dumps(d))
 
     async def test_page_shell(self):
         text = await (await self.client.get('/admin-app')).text()

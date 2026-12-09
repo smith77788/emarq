@@ -73,6 +73,13 @@ def _is_free_form(message: Message) -> bool:
                 or message.document or message.audio)
 
 
+def _can_notify_lead(message: Message, state: str | None) -> bool:
+    """Authentication prompts never feed the lead alert pipeline."""
+    if state in {"Reg:email", "Reg:code"}:
+        return False
+    return not state or _is_free_form(message)
+
+
 class ActionLog(BaseMiddleware):
     async def __call__(
         self,
@@ -95,7 +102,7 @@ class ActionLog(BaseMiddleware):
                 await log_action(event.from_user.id, kind, action, detail)
                 # raw_state != None → лид отвечает на вопрос бота (сумма/код/почта): штатный шаг, не обращение.
                 # Но живой текст/медиа посреди шага — это вопрос лида: алертим (ШЕФ 09.12).
-                if kind == "msg" and (not data.get("raw_state") or _is_free_form(event)):
+                if kind == "msg" and _can_notify_lead(event, data.get("raw_state")):
                     notify_lead_msg(event)   # ШЕФУ в личку: что лид написал/прислал
         except (aiosqlite.Error, ValueError) as exc:
             logger.warning("action log failed: %s", exc)

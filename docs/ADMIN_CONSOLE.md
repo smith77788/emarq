@@ -55,6 +55,6 @@ section; tapping it opens all sections grouped (Работа с лидами, К
 with a one-line purpose and a counter of open items.
 
 - «Главное»: the «Требует внимания» queue (`attention` action), today's KPIs and quick actions.
-- «Переменные» (`env`, owner only): bot settings grouped, secrets shown only as set/unset — no characters leak.
+- «Переменные» (`env`, owner only): bot settings grouped. Only explicitly listed boolean flags show their values; URLs and other settings show configuration status only.
 - New sections: add an entry to `SECTIONS` in `admin.js`; to feed the attention queue, call
   `bot.services.admin_panel.register(async_source)` returning items `{id, level, text, tab, count?, hint?}`.

@@ -1,4 +1,5 @@
 """Лид пишет боту → админы видят алерт, могут ответить кнопкой и открыть чат (ШЕФ 09.12)."""
+import asyncio
 import importlib
 import sys
 from pathlib import Path
@@ -27,6 +28,7 @@ def mint(monkeypatch):
 
 class FakeBot:
     def __init__(self):
+        self.id = 91
         self.sent: list[tuple] = []
         self._mid = 100
 
@@ -96,16 +98,34 @@ async def test_no_chat_button_without_username(alert):
     assert kb.inline_keyboard[1][0].callback_data == "lqr:m:5"
 
 
-async def test_inbox_failure_falls_back_to_dm(alert, monkeypatch):
+@pytest.mark.parametrize("raises", [False, True])
+async def test_inbox_failure_falls_back_to_dm(alert, monkeypatch, raises):
     mod, inbox = alert
     monkeypatch.setattr(inbox, "_state", {"chat_id": -100123})
 
     async def broken(*a, **kw):
+        if raises:
+            raise RuntimeError("inbox down")
         return False
     monkeypatch.setattr(inbox, "deliver", broken)
     bot = FakeBot()
     await mod._send(_lead_message(bot))
     assert {c for c, _, _ in bot.sent} >= {111, 222}
+
+
+async def test_reply_button_refuses_foreign_alert(alert):
+    mod, _ = alert
+    bot = FakeBot()
+    answered = []
+
+    async def answer(*a, **kw):
+        answered.append(a)
+    cb = SimpleNamespace(from_user=SimpleNamespace(id=111), data="lmr:reply:777", bot=bot,
+                         message=SimpleNamespace(chat=SimpleNamespace(id=111, type="private"), message_id=46),
+                         answer=answer)
+    mod._alert_uid[(111, 46)] = 555000111   # алерт про другого лида
+    await mod.ask_reply(cb)
+    assert bot.sent == []
 
 
 async def test_inbox_success_does_not_duplicate_in_dm(alert, monkeypatch):
@@ -128,7 +148,8 @@ async def test_reply_button_opens_force_reply_bound_to_lead(alert):
     async def answer(*a, **kw):
         answered.append(a)
     cb = SimpleNamespace(from_user=SimpleNamespace(id=111), data="lmr:reply:555000111", bot=bot,
-                         message=SimpleNamespace(chat=SimpleNamespace(id=111)), answer=answer)
+                         message=SimpleNamespace(chat=SimpleNamespace(id=111, type="private"), message_id=45), answer=answer)
+    mod._alert_uid[(111, 45)] = 555000111
     await mod.ask_reply(cb)
     chat, text, kw = bot.sent[-1]
     assert chat == 111 and "555000111" in text
@@ -144,7 +165,7 @@ async def test_reply_button_ignored_for_non_staff(alert):
     async def answer(*a, **kw):
         pass
     cb = SimpleNamespace(from_user=SimpleNamespace(id=999), data="lmr:reply:1", bot=bot,
-                         message=SimpleNamespace(chat=SimpleNamespace(id=999)), answer=answer)
+                         message=SimpleNamespace(chat=SimpleNamespace(id=999, type="private")), answer=answer)
     await mod.ask_reply(cb)
     assert bot.sent == []
 
@@ -158,6 +179,9 @@ def test_free_form_text_mid_step_is_alerted(mint):
     assert not log._is_free_form(msg("150"))
     assert not log._is_free_form(msg("123456"))
     assert log._is_free_form(msg(None, photo=[1]))
+    for state in ("Reg:email", "Reg:code"):
+        assert not log._can_notify_lead(msg("test input", photo=[1]), state)
+    assert log._can_notify_lead(msg("где бонус?"), "Reg:bet")
 
 
 # ── быстрые ответы ──
@@ -200,13 +224,18 @@ async def test_quick_reply_flow_sends_template_to_lead(alert, mint, monkeypatch)
         return "ru"
     monkeypatch.setattr(inbox, "_lead_lang", lang)
     bot, msg = FakeBot(), CbMsg()
+    mod, _ = alert
+    mod._alert_uid[(111, msg.message_id)] = 555
     await qr.on_quick_reply(_cb("lqr:m:555", msg, bot))
     assert "Быстрый ответ" in bot.sent[-1][1]
+    msg.message_id = bot._mid
     await qr.on_quick_reply(_cb("lqr:c:555:reg", msg, bot))
     assert "Регистрация" in msg.edits[-1][0]
     await qr.on_quick_reply(_cb("lqr:p:555:reg2", msg, bot))
     assert "Предпросмотр" in msg.edits[-1][0] and bot.sent[-1][0] != 555   # предпросмотр лиду не шлёт
-    await qr.on_quick_reply(_cb("lqr:s:555:reg2", msg, bot))
+    data = msg.edits[-1][1]["reply_markup"].inline_keyboard[0][0].callback_data
+    await asyncio.gather(*(qr.on_quick_reply(_cb(data, msg, bot)) for _ in range(2)))
+    assert sum(chat == 555 for chat, _, _ in bot.sent) == 1
     chat, text, _ = bot.sent[-1]
     assert chat == 555 and "Спам" in text
     assert "Ушло лиду" in msg.edits[-1][0]
@@ -234,3 +263,38 @@ async def test_quick_reply_denied_for_strangers(alert, mint):
     await qr.on_quick_reply(_cb("lqr:s:555:hi1", CbMsg(chat_id=999), bot, uid=999))
     await qr.on_quick_reply(_cb("lqr:s:555:hi1", CbMsg("supergroup", -100777), bot, uid=999))
     assert bot.sent == []
+
+
+async def test_quick_reply_refuses_other_inbox_topic_or_unapproved_member(alert, mint, monkeypatch):
+    qr = mint("bot.services.quick_replies")
+    _, inbox = alert
+    monkeypatch.setattr(inbox, "_state", {"chat_id": -100777})
+    monkeypatch.setattr(inbox, "_by_thread", {900: 555, 901: 556})
+    bot, msg = FakeBot(), CbMsg("supergroup", -100777)
+    msg.message_thread_id, msg.is_topic_message = 900, True
+    await qr.on_quick_reply(_cb("lqr:m:556", msg, bot))
+    await qr.on_quick_reply(_cb("lqr:m:555", msg, bot, uid=999))
+    await qr.on_quick_reply(_cb("lqr:s:555:reg2", msg, bot))
+    assert not bot.sent
+    await qr.on_quick_reply(_cb("lqr:m:555", msg, bot))
+    assert bot.sent[-1][2]["message_thread_id"] == 900
+
+
+async def test_group_preview_is_exact_and_rebind_blocks_send(alert, mint, monkeypatch):
+    from unittest.mock import AsyncMock
+    qr = mint("bot.services.quick_replies")
+    _, inbox = alert
+    monkeypatch.setattr(inbox, "_state", {"chat_id": -100777})
+    monkeypatch.setattr(inbox, "_by_thread", {900: 555})
+    monkeypatch.setattr(qr, "text_for_lead", AsyncMock(return_value="Localized & exact"))
+    bot, msg = FakeBot(), CbMsg("supergroup", -100777)
+    msg.message_thread_id, msg.is_topic_message = 900, True
+    await qr.on_quick_reply(_cb("lqr:m:555", msg, bot))
+    msg.message_id = bot._mid
+    await qr.on_quick_reply(_cb("lqr:p:555:hi1", msg, bot))
+    shown, options = msg.edits[-1]
+    assert "Localized &amp; exact" in shown
+    data = options["reply_markup"].inline_keyboard[0][0].callback_data
+    inbox._by_thread[900] = 556
+    await qr.on_quick_reply(_cb(data, msg, bot))
+    assert not any(chat == 555 for chat, _, _ in bot.sent)
