@@ -90,3 +90,56 @@ async def test_trader_not_found_message_kept():
             await api.stats_trader(7)
     finally:
         await api.__aexit__()
+
+
+@pytest.mark.asyncio
+async def test_error_reason_from_envelope_is_exposed():
+    # Spec: error envelope {code, message, reason}; reason is the stable code.
+    body = {"code": 404, "message": "User not found", "reason": "USER_NOT_FOUND"}
+    enter, _ = _api("binp_abc", lambda r: httpx.Response(404, json=body))
+    api = await enter()
+    try:
+        with pytest.raises(pa.PartnerApiError) as ei:
+            await api.stats_trader(7)
+    finally:
+        await api.__aexit__()
+    assert ei.value.status == 404
+    assert ei.value.reason == pa.USER_NOT_FOUND
+    assert "USER_NOT_FOUND" in str(ei.value)
+
+
+@pytest.mark.asyncio
+async def test_invalid_key_reason_kept_on_auth_error():
+    body = {"code": 401, "message": "Invalid API key", "reason": "UNAUTHORIZED_INVALID_JWT"}
+    enter, _ = _api("binp_bad", lambda r: httpx.Response(401, json=body))
+    api = await enter()
+    try:
+        with pytest.raises(pa.PartnerApiAuthError) as ei:
+            await api.stats_overall()
+    finally:
+        await api.__aexit__()
+    assert ei.value.reason == "UNAUTHORIZED_INVALID_JWT"
+
+
+def test_overall_counts_include_ru_cards_and_tolerate_absence():
+    full = pa.OverallStats.from_payload({
+        "clicks": 14086, "registrations": 2063, "FTD": 535, "depositsCount": 823,
+        "depositsCryptoCount": 663, "depositsCardCount": 30, "depositsCardRuCount": 130})
+    assert full.deposits_crypto + full.deposits_card + full.deposits_card_ru == full.deposits_count
+    no_ru = pa.OverallStats.from_payload({"depositsCount": 3, "depositsCryptoCount": 3, "depositsCardCount": 0})
+    assert no_ru.deposits_card_ru == 0
+
+
+@pytest.mark.asyncio
+async def test_rate_limit_exhausted_says_429(monkeypatch):
+    async def no_sleep(_s):
+        return None
+    monkeypatch.setattr(pa.asyncio, "sleep", no_sleep)
+    enter, seen = _api("binp_abc", lambda r: httpx.Response(429))
+    api = await enter()
+    try:
+        with pytest.raises(pa.PartnerApiError, match="429") as ei:
+            await api.stats_today()
+    finally:
+        await api.__aexit__()
+    assert ei.value.status == 429 and len(seen) == pa._MAX_RETRIES

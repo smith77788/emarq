@@ -37,7 +37,8 @@ from bot.i18n import SUPPORTED_LANGS, set_current_lang, t
 from bot.services.auth import ensure_fresh_token
 from bot.services.broker_api import BrokerApi, BrokerError, build_authorize_url
 from bot.services.crypto import crypto
-from bot.services.partner_api import PartnerApi, PartnerApiAuthError, PartnerApiError
+from bot.services.partner_api import USER_NOT_FOUND, PartnerApi, PartnerApiAuthError, PartnerApiError
+from bot.services.partner_api import count as _api_count
 from bot.services.levels import (
     FTD_GIFT_MINTS, LIVE_UNLOCK_DETECT_USD, MINTS_PER_USD, REFERRAL_DEPOSIT_RATE,
     REFERRAL_FLAT_MINTS,
@@ -556,7 +557,10 @@ async def _is_our_trader(uid: int | str | None) -> bool | None:
             return None
         except PartnerApiError as exc:
             msg = str(exc).split(": ", 1)[-1].lower()   # «<path>: <message>» → только ответ API
-            if "trader not found" in msg:
+            # Спека Partner API: чужой/несуществующий трейдер → 404 reason=USER_NOT_FOUND.
+            # Текст message не контракт — по нему только запасной путь для старых ответов.
+            if getattr(exc, "reason", None) == USER_NOT_FOUND or "trader not found" in msg \
+                    or "user not found" in msg:
                 return False   # точный ответ партнёрки: трейдер не наш
             if "not found" in msg or "http 404" in msg:
                 # 404 без «Trader not found» = не тот адрес Partner API (PARTNER_API_URL),
@@ -1258,7 +1262,9 @@ def _parse_buyer_tag(src: str | None) -> tuple[str | None, str | None]:
 
 from bot.premium_emoji import CARD, MONEY, MONEY_MOUTH, emoji as _pe  # noqa: E402
 
-_PAY_LABEL = {"card": _pe(CARD, "💳") + " карта", "crypto": _pe(MONEY_MOUTH, "🤑") + " крипта"}
+# firstDeposit/lastDeposit.type по спеке: crypto | card | card_ru («не крипта — значит карта»).
+_PAY_LABEL = {"card": _pe(CARD, "💳") + " карта", "card_ru": _pe(CARD, "💳") + " карта РФ",
+              "crypto": _pe(MONEY_MOUTH, "🤑") + " крипта"}
 
 
 _PAY_SNAP = Path(__file__).resolve().parents[1] / "var" / "pay_counts.json"
@@ -1271,9 +1277,22 @@ def _snap_load() -> dict:
         return {}
 
 
+def _pay_counts(st: dict) -> tuple[int, int, int]:
+    """(card_all, card_intl, crypto) из stats/trader. Карты = depositsCardCount +
+    depositsCardRuCount (последний API шлёт только когда > 0)."""
+    card_intl = _api_count(st, "depositsCardCount")
+    return card_intl + _api_count(st, "depositsCardRuCount"), card_intl, _api_count(st, "depositsCryptoCount")
+
+
+def _card_now(prev: list, card_all: int, card_intl: int) -> int:
+    """Текущий счётчик карт, сравнимый со снимком prev. Снимок v1 ([card, crypto]) хранил карты
+    без RU — сравниваем его с card_intl, иначе первый же редеп покажет «карта» у лида с RU-картами."""
+    return card_all if len(prev) >= 3 else card_intl
+
+
 def _snap_save(uid: str, card: int, crypto: int) -> None:
     d = _snap_load()
-    d[str(uid)] = [card, crypto]
+    d[str(uid)] = [card, crypto, 2]   # 3-й элемент — версия: card включает RU-карты
     try:
         _PAY_SNAP.write_text(json.dumps(d))
     except OSError as exc:
@@ -1305,7 +1324,8 @@ async def _pay_method_line(norm: str, params: dict, lead: dict | None) -> str:
     st = await _fetch_trader(uid)
     if st is None:
         return ""
-    card, crypto = int(st.get("depositsCardCount") or 0), int(st.get("depositsCryptoCount") or 0)
+    card, card_intl, crypto = _pay_counts(st)
+    st2: dict | None = None
     if norm == "ftd":
         _snap_save(uid, card, crypto)
         t = str((st.get("firstDeposit") or {}).get("type") or "").lower()
@@ -1313,16 +1333,19 @@ async def _pay_method_line(norm: str, params: dict, lead: dict | None) -> str:
             return ""
         return _pe(MONEY, "💰") + f" Оплата: <b>{_PAY_LABEL.get(t, html.escape(t))}</b>"
     prev = _snap_load().get(str(uid))
-    if prev is not None and (card, crypto) == tuple(prev):
+    if prev is not None and _card_now(prev, card, card_intl) == prev[0] and crypto == prev[1]:
         await asyncio.sleep(6)   # API мог отстать от постбэка
         st2 = await _fetch_trader(uid)
         if st2:
-            card, crypto = int(st2.get("depositsCardCount") or 0), int(st2.get("depositsCryptoCount") or 0)
+            card, card_intl, crypto = _pay_counts(st2)
     _snap_save(uid, card, crypto)
-    if prev is not None and (card > prev[0] or crypto > prev[1]):
+    card_grew = prev is not None and _card_now(prev, card, card_intl) > prev[0]
+    if prev is not None and (card_grew or crypto > prev[1]):
         parts = []
-        if card > prev[0]:
-            parts.append(_PAY_LABEL["card"])
+        if card_grew:
+            ld = (st2 or st).get("lastDeposit")   # опускается при единственном депозите
+            last = str(ld.get("type") or "").lower() if isinstance(ld, dict) else ""
+            parts.append(_PAY_LABEL["card_ru" if last == "card_ru" else "card"])
         if crypto > prev[1]:
             parts.append(_PAY_LABEL["crypto"])
         return _pe(MONEY, "💰") + " Оплата: <b>" + " + ".join(parts) + "</b>"

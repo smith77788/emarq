@@ -8,6 +8,12 @@ Endpoints used (read-only):
   GET /partner-api/stats/overall      — lifetime counters
   GET /partner-api/stats/today        — today counters
   GET /partner-api/stats/trader/{id}  — per-trader deposits / balance
+
+Envelopes (spec): success ``{code, message, data}`` — fields live under ``data``;
+error ``{code, message, reason}`` — ``reason`` is the stable machine code
+(``UNAUTHORIZED_INVALID_JWT``, ``USER_NOT_FOUND`` …), ``message`` is free text.
+Deposit counts: ``depositsCryptoCount + depositsCardCount + depositsCardRuCount
+== depositsCount``; ``depositsCardRuCount`` is present only when > 0.
 """
 from __future__ import annotations
 
@@ -26,7 +32,19 @@ _TIMEOUT_S = 20.0
 
 
 class PartnerApiError(RuntimeError):
-    """Raised on a non-retryable Partner API failure."""
+    """Raised on a non-retryable Partner API failure.
+
+    ``status`` is the HTTP status (None for network/usage errors), ``reason`` the
+    error-envelope ``reason`` (e.g. ``USER_NOT_FOUND``) when the API sent one.
+    """
+
+    def __init__(self, message: str, *, status: int | None = None, reason: str | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+        self.reason = reason
+
+
+USER_NOT_FOUND = "USER_NOT_FOUND"
 
 
 class PartnerApiAuthError(PartnerApiError):
@@ -41,6 +59,15 @@ def normalize_key(raw: str | None) -> str:
     return key
 
 
+def count(d: dict[str, Any] | None, key: str) -> int:
+    """Integer counter from a response; absent/null → 0 (``depositsCardRuCount`` is
+    omitted by the API when it is 0)."""
+    try:
+        return int((d or {}).get(key) or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
 @dataclass(slots=True)
 class OverallStats:
     clicks: int
@@ -48,17 +75,19 @@ class OverallStats:
     ftd: int
     deposits_count: int
     deposits_crypto: int
-    deposits_card: int
+    deposits_card: int          # non-RU card deposits (depositsCardCount)
+    deposits_card_ru: int = 0   # RU-card deposits (depositsCardRuCount, omitted when 0)
 
     @classmethod
     def from_payload(cls, d: dict[str, Any]) -> "OverallStats":
         return cls(
-            clicks=int(d.get("clicks", 0)),
-            registrations=int(d.get("registrations", 0)),
-            ftd=int(d.get("FTD", 0)),
-            deposits_count=int(d.get("depositsCount", 0)),
-            deposits_crypto=int(d.get("depositsCryptoCount", 0)),
-            deposits_card=int(d.get("depositsCardCount", 0)),
+            clicks=count(d, "clicks"),
+            registrations=count(d, "registrations"),
+            ftd=count(d, "FTD"),
+            deposits_count=count(d, "depositsCount"),
+            deposits_crypto=count(d, "depositsCryptoCount"),
+            deposits_card=count(d, "depositsCardCount"),
+            deposits_card_ru=count(d, "depositsCardRuCount"),
         )
 
 
@@ -92,10 +121,12 @@ class PartnerApi:
             raise PartnerApiAuthError(f"{path}: PARTNER_API_KEY is not set")
         url = f"{self._base}{path}"
         last_exc: Exception | None = None
+        last_status: int | None = None
         for attempt in range(1, _MAX_RETRIES + 1):
             try:
                 resp = await self._client.get(url)
                 if resp.status_code == 429:
+                    last_status = 429
                     wait = _BACKOFF_BASE_S * attempt
                     logger.warning("Partner API 429 on %s, retry in %.1fs", path, wait)
                     await asyncio.sleep(wait)
@@ -107,11 +138,15 @@ class PartnerApi:
                 if not isinstance(payload, dict):
                     payload = {}
                 msg = payload.get("message") or f"HTTP {resp.status_code}"
+                reason = payload.get("reason") if isinstance(payload.get("reason"), str) else None
                 if resp.status_code in (401, 403):
                     raise PartnerApiAuthError(
-                        f"{path}: key rejected (HTTP {resp.status_code}: {msg})")
+                        f"{path}: key rejected (HTTP {resp.status_code}: {reason or msg})",
+                        status=resp.status_code, reason=reason)
                 if resp.status_code != 200 or payload.get("code", 200) != 200:
-                    raise PartnerApiError(f"{path}: {msg}")
+                    detail = f"{msg} ({reason})" if reason and reason not in msg else msg
+                    raise PartnerApiError(f"{path}: {detail}",
+                                          status=resp.status_code, reason=reason)
                 data = payload.get("data")
                 return data if isinstance(data, dict) else {}
             except (httpx.TimeoutException, httpx.TransportError) as exc:
@@ -119,6 +154,9 @@ class PartnerApi:
                 wait = _BACKOFF_BASE_S * attempt
                 logger.warning("Partner API net error on %s: %s, retry in %.1fs", path, exc, wait)
                 await asyncio.sleep(wait)
+        if last_exc is None and last_status == 429:
+            raise PartnerApiError(f"{path}: rate limited (HTTP 429) after {_MAX_RETRIES} retries",
+                                  status=429)
         raise PartnerApiError(f"{path}: failed after {_MAX_RETRIES} retries ({last_exc})")
 
     async def stats_overall(self) -> OverallStats:
