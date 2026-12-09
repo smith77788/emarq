@@ -36,6 +36,13 @@ class Settings(BaseSettings):
     mint_extras_enabled: bool = Field(default=False)
     # Метки TG-Ads → баер в карточках «Events» (вместо зашитых баеров чужой команды).
     # Формат: «label1:@buyer1,label2:@buyer2» (точные метки). Остальные tgads_* → TGADS_DEFAULT_BUYER.
+    # Автопосты в НАШ канал (ШЕФ 09.12): утро 10:00, реальные серии 14:00/20:00, итог дня 09:30.
+    # Выключено по умолчанию; тумблер «Автопосты в канал» в админке перекрывает. Язык постов: en|ru.
+    channel_posts_enabled: bool = Field(default=False)
+    channel_posts_lang: str = Field(default="en")
+    # Binodex user id счёта(ов), чьи РЕАЛЬНЫЕ сделки показываем в канале («,»). Пусто → только утренние посты.
+    channel_results_buids: str = Field(default="")
+    channel_results_demo: bool = Field(default=False)   # true → брать демо-сделки этого счёта (подпись «демо»)
     tgads_buyers: str = Field(default="")
     tgads_default_buyer: str = Field(default="")
     # Personal manager / support contact (@username). Single source of truth —

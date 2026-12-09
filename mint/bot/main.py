@@ -316,6 +316,8 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
         autopilot.register("challenge", lambda: autopilot_challenge.loop(bot), period=300)  # личные цели недели + награды
         autopilot.register("chats", lambda: autopilot_chats.loop(bot), period=120)          # итоги недели в чат-лигах
         asyncio.create_task(autopilot.run(bot), name="autopilot")
+    from bot.services import channel_posts
+    asyncio.create_task(channel_posts.scheduler_loop(bot))  # автопосты в наш канал (тумблер, выкл. по умолчанию)
     asyncio.create_task(_daily_stats_loop(bot))  # daily summary, no startup spam
     asyncio.create_task(result_push.scheduler_loop(bot))  # сквозной result-пуш 2×/день
     asyncio.create_task(warm_push.scheduler_loop(bot))    # прогрев по подучасткам воронки
