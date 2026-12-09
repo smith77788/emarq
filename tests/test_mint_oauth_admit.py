@@ -98,10 +98,11 @@ def test_regular_lead_still_checked(oauth, monkeypatch):
     assert asyncio.run(oauth._account_admitted(123456, 999)) is False
 
 
-def test_platform_opens_inside_mini_app(oauth):
-    # No browser hand-off page any more: /out/plat just tracks and 302s to the terminal,
-    # so the menu button «Платформа» shows the platform inside the bot.
-    assert not hasattr(oauth, "_PLAT_PAGE")
+def test_platform_page_replaces_only_the_loaded_document(oauth):
+    page = oauth._PLAT_PAGE
+    assert 'location.replace(document.getElementById("terminal").href)' in page
+    assert 'name="referrer" content="no-referrer"' in page
+    assert "openLink" not in page and "close()" not in page and "initData" not in page
 
 
 def _reg_open(oauth, monkeypatch, lead):

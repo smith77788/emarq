@@ -201,9 +201,26 @@ async def out_generic(request: web.Request) -> web.Response:
                 f'<script>location.replace("{deep}");'
                 f'setTimeout(function(){{location.replace("{dst}")}},1200);</script></body>')
         return web.Response(text=page, content_type="text/html")
+    if kind == "plat":
+        return web.Response(text=_PLAT_PAGE.replace("@@HREF@@", html.escape(dst, quote=True)),
+                            content_type="text/html",
+                            headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
     raise web.HTTPFound(dst)
 
 
+# This is the existing Telegram menu URL, including already-issued menu buttons.
+# Navigate this document, not Telegram.openLink (which opens a separate browser).
+# Full URL from the new anchor intentionally does not inherit the launch hash:
+# the signed Telegram initData belongs to our origin, not the broker.
+_PLAT_PAGE = """<!doctype html><html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer"><title>Торговая платформа</title></head>
+<body style="margin:24px;background:#0B0F0E;color:#e8edf5;font:16px system-ui">
+<p role="status">Открываем торговый терминал…</p>
+<a id="terminal" style="color:#3DF5A6" href="@@HREF@@">Перейти к терминалу</a>
+<script>
+location.replace(document.getElementById("terminal").href);
+</script></body></html>"""
 
 
 async def health(_request: web.Request) -> web.Response:
