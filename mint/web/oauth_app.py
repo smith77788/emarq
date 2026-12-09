@@ -211,27 +211,37 @@ async def out_generic(request: web.Request) -> web.Response:
     raise web.HTTPFound(dst)
 
 
+# Telegram выполняет WebApp.openLink ТОЛЬКО в ответ на тап пользователя (web_app_open_link:
+# «can be called only in response to a user interaction», TTL 1 с). Автовызов при загрузке
+# молча игнорируется, а следом w.close() закрывал мини-апп — страница мелькала и исчезала.
+# Поэтому в Telegram ждём тап по кнопке и мини-апп сами не закрываем.
 _PLAT_PAGE = """<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>html,body{margin:0;height:100%;background:#0B0F0E;color:#e8edf5;font-family:system-ui,sans-serif}
 .w{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;text-align:center}
 a.b{display:block;width:100%;max-width:340px;padding:16px;border-radius:14px;background:#3DF5A6;color:#06120c;
-font-weight:700;font-size:18px;text-decoration:none}</style></head>
-<body><div class="w"><div>Binodex</div><a class="b" id="go" href="@@HREF@@">Открыть платформу ↗</a></div>
+font-weight:700;font-size:18px;text-decoration:none}
+a.s{color:#3DF5A6;font-size:15px;text-decoration:none;padding:8px}
+#hint{color:#9fb0c7;font-size:14px;line-height:1.45;max-width:340px}</style></head>
+<body><div class="w"><div>Binodex</div><a class="b" id="go" href="@@HREF@@">Открыть платформу ↗</a>
+<div id="hint"></div><a class="s" id="back" href="#" style="display:none">Вернуться в бот</a></div>
 <script>
 (function(){
   var dst=@@DST@@, w=null;
   try{ w=window.Telegram&&Telegram.WebApp; }catch(e){}
   var inTg=!!(w&&w.initData);
-  function open(){
-    if(!inTg){ location.replace(dst); return; }
-    try{ w.openLink(dst,{try_instant_view:false}); setTimeout(function(){ try{w.close();}catch(e){} },400); }
-    catch(e){ location.href=dst; }
-  }
-  document.getElementById("go").addEventListener("click",function(ev){ ev.preventDefault(); open(); });
-  try{ if(w) w.ready(); }catch(e){}
-  open();
+  if(!inTg){ location.replace(dst); return; }
+  try{ w.ready(); w.expand(); }catch(e){}
+  var hint=document.getElementById("hint"), back=document.getElementById("back");
+  document.getElementById("go").addEventListener("click",function(ev){
+    ev.preventDefault();
+    try{ w.openLink(dst,{try_instant_view:false}); }
+    catch(e){ location.href=dst; return; }
+    hint.textContent="Платформа открывается в браузере. Если ничего не произошло, нажми кнопку ещё раз.";
+    back.style.display="inline-block";
+  });
+  back.addEventListener("click",function(ev){ ev.preventDefault(); try{ w.close(); }catch(e){} });
 })();
 </script></body></html>"""
 
@@ -568,13 +578,45 @@ async def _is_our_trader(uid: int | str | None) -> bool | None:
             logger.error("partner check uid=%s: PARTNER_API_KEY problem: %s", uid, exc)
             return None
         except PartnerApiError as exc:
-            if "not found" in str(exc).lower():
-                return False
+            msg = str(exc).split(": ", 1)[-1].lower()   # «<path>: <message>» → только ответ API
+            if "trader not found" in msg:
+                return False   # точный ответ партнёрки: трейдер не наш
+            if "not found" in msg or "http 404" in msg:
+                # 404 без «Trader not found» = не тот адрес Partner API (PARTNER_API_URL),
+                # а не чужой аккаунт. Раньше это молча превращалось в «аккаунт не подходит».
+                logger.error("partner check uid=%s: endpoint not found, check PARTNER_API_URL: %s", uid, exc)
+                return None
             logger.warning("partner check uid=%s attempt %s failed: %s", uid, attempt + 1, exc)
         except Exception as exc:  # noqa: BLE001 — сбой сети/ответа не должен ронять колбэк в 500
             logger.warning("partner check uid=%s attempt %s error: %r", uid, attempt + 1, exc)
         await asyncio.sleep(1.5 * (attempt + 1))
     return None
+
+
+async def _account_admitted(tg_id: int, uid: int | str | None) -> bool | None:
+    """Можно ли привязать этот аккаунт Binodex к лиду. True/False/None как у _is_our_trader.
+
+    Не спрашиваем партнёрку, если ответ уже известен:
+      • этот же лид раньше уже был привязан к этому же uid (повторный вход после выхода/протухшего
+        токена) — аккаунт тогда уже прошёл проверку;
+      • владелец/админ бота — подключает свой рабочий аккаунт для проверки бота, даже если тот
+        заведён не по нашей партнёрке (иначе владелец не может сам войти в своё приложение)."""
+    if uid is None:
+        return None
+    try:
+        lead = await get_lead(tg_id)
+        if lead and lead.get("binodex_user_id") is not None and str(lead["binodex_user_id"]) == str(uid):
+            return True
+    except Exception as exc:  # noqa: BLE001 — сбой БД не должен ронять колбэк
+        logger.warning("account admit: lead lookup failed tg=%s: %s", tg_id, exc)
+    try:
+        from bot.admin_access import allowed
+        if await allowed(tg_id, "owner"):
+            logger.info("account admit: owner tg=%s binodex_user=%s bypasses partner check", tg_id, uid)
+            return True
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("account admit: owner check failed tg=%s: %s", tg_id, exc)
+    return await _is_our_trader(uid)
 
 
 async def oauth_callback(request: web.Request) -> web.Response:
@@ -603,7 +645,7 @@ async def oauth_callback(request: web.Request) -> web.Response:
         return _page("⚠️", "oauth_binodex_t", "oauth_binodex_x", lang)
 
     binodex_user_id = bundle.user.get("id") if isinstance(bundle.user, dict) else None
-    ours = await _is_our_trader(binodex_user_id)
+    ours = await _account_admitted(tg_id, binodex_user_id)
     if ours is not True:
         await _track(tg_id, "reg:foreign" if ours is False else "reg:check_fail")
         logger.warning("oauth tg=%s binodex_user=%s rejected: %s", tg_id, binodex_user_id,
@@ -2045,7 +2087,7 @@ async def reg_login(request: web.Request) -> web.Response:
     uid = bundle.user.get("id") if isinstance(bundle.user, dict) else None
     # старая почта = вход в СУЩЕСТВУЮЩИЙ аккаунт; наш partner_code к нему не цепляется →
     # чужой аккаунт не пускаем, токены не сохраняем (ШЕФ 23.11)
-    ours = await _is_our_trader(uid)
+    ours = await _account_admitted(tg_id, uid)
     if ours is not True:
         await _track(tg_id, "reg:foreign" if ours is False else "reg:check_fail")
         logger.warning("reg(web) tg=%s uid=%s rejected: %s", tg_id, uid,
