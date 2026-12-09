@@ -44,7 +44,6 @@ from bot.premium_emoji import (
     GLOBE, GREEN, HOUSE, INCOMING_ENVELOPE, MINT as MINT_EMOJI, MONEY, REFRESH, RED,
     ROBOT, TROPHY, ZAP_TOPUP, emoji,
 )
-from aiogram.types import WebAppInfo
 from bot.services import indicators, rich, session_card, session_chart, strategies
 from bot.services import calibration_texts as calib
 from bot.services.warm_push import _kb as _warm_kb
@@ -163,10 +162,10 @@ DEMO_REFILL_MAX = 10.0
 
 
 def _broke_kb() -> InlineKeyboardMarkup:
-    """Лид голый (демо пусто, автодолив не прошёл) → мини-апп платформы, где ↻ доливает демо."""
+    """Лид голый (демо пусто, автодолив не прошёл) → платформа в браузере (url-кнопка), где ↻ доливает демо."""
     url = tracked("plat")
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=t("menu_platform"), web_app=WebAppInfo(url=url),
+        [InlineKeyboardButton(text=t("menu_platform"), url=url,
                               icon_custom_emoji_id=GLOBE, style="success")],
         [InlineKeyboardButton(text=t("btn_home_arrow"), callback_data="trade:start", icon_custom_emoji_id=HOUSE)],
     ])
