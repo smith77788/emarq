@@ -209,6 +209,7 @@
   "default_name": "トレーダー",
   "reg_app_title": "アカウントを作成",
   "reg_app_sub": "メールアドレスを入力 — 6桁のコードを送ります。パスワードは不要です。",
+  "reg_app_mint_only": "🔐 ボット内のBinodexは、ここでMINT経由で作成したアカウントでのみ開けます。サイトやアプリで作ったBinodexアカウントは利用できません。すでにお持ちですか？別のメールアドレスを入力してください。30秒で新しいアカウントを作成します。",
   "reg_app_email_label": "メール",
   "reg_app_email_ph": "name@mail.com",
   "reg_app_email_btn": "コードを受け取る",

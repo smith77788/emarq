@@ -209,6 +209,7 @@
   "default_name": "trader",
   "reg_app_title": "Gumawa ng account",
   "reg_app_sub": "Ilagay ang iyong email — magpapadala kami ng 6-digit na code. Walang password.",
+  "reg_app_mint_only": "🔐 Bumubukas lang ang Binodex sa loob ng bot para sa account na ginawa rito, sa MINT. Hindi tatanggapin ang Binodex account na ginawa sa website o app. Mayroon ka na? Gumamit ng ibang email: gagawa kami ng bagong account sa loob ng 30 segundo.",
   "reg_app_email_label": "Email",
   "reg_app_email_ph": "pangalan@mail.com",
   "reg_app_email_btn": "Kunin ang code",

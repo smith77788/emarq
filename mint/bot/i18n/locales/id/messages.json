@@ -209,6 +209,7 @@
   "default_name": "trader",
   "reg_app_title": "Buat akunmu",
   "reg_app_sub": "Masukkan emailmu — kami kirim kode 6 digit. Tanpa kata sandi.",
+  "reg_app_mint_only": "🔐 Binodex di dalam bot hanya terbuka untuk akun yang dibuat di sini, lewat MINT. Akun Binodex yang dibuat di situs atau aplikasi tidak akan diterima. Sudah punya? Pakai email lain: kami buatkan akun baru dalam 30 detik.",
   "reg_app_email_label": "Email",
   "reg_app_email_ph": "nama@mail.com",
   "reg_app_email_btn": "Dapatkan kode",

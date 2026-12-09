@@ -1649,6 +1649,7 @@ _REG_APP_PAGE = r"""<!doctype html><html lang="@@LANG@@" dir="@@DIR@@"><head><me
  <div class="logo">⬢ MINT AUTOBOT</div>
  <div id="s-email">
   <h1>@@TITLE@@</h1><p class="sub">@@SUB@@</p>
+  <div class="note" id="mint-only">@@MINT_ONLY@@</div>
   <label>@@EMAIL_LABEL@@</label>
   <input id="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off"
    spellcheck="false" placeholder="@@EMAIL_PH@@">
@@ -1843,6 +1844,8 @@ def _reg_app_render(lang: str, mascot: bool = False) -> str:
         "@@SUPPORTED@@": json.dumps(list(SUPPORTED_LANGS)),
         "@@TITLE@@": html.escape(t("reg_app_title", lang=lang), quote=True),
         "@@SUB@@": html.escape(t("reg_app_sub", lang=lang), quote=True),
+        # Регу в Binodex для бота делаем только через MINT: заранее говорим, что чужой аккаунт не пустят.
+        "@@MINT_ONLY@@": html.escape(t("reg_app_mint_only", lang=lang), quote=True),
         "@@EMAIL_LABEL@@": html.escape(t("reg_app_email_label", lang=lang), quote=True),
         "@@EMAIL_PH@@": html.escape(t("reg_app_email_ph", lang=lang), quote=True),
         "@@EMAIL_BTN@@": html.escape(t("reg_app_email_btn", lang=lang), quote=True),

@@ -209,6 +209,7 @@
   "default_name": "pedagang",
   "reg_app_title": "Cipta akaun anda",
   "reg_app_sub": "Masukkan e-mel anda — kami hantar kod 6 digit. Tiada kata laluan diperlukan.",
+  "reg_app_mint_only": "🔐 Binodex dalam bot hanya dibuka untuk akaun yang dicipta di sini, melalui MINT. Akaun Binodex yang dibuka di laman web atau aplikasi tidak akan diterima. Sudah ada? Guna e-mel lain: kami cipta akaun baharu dalam 30 saat.",
   "reg_app_email_label": "E-mel",
   "reg_app_email_ph": "nama@mail.com",
   "reg_app_email_btn": "Dapatkan kod",

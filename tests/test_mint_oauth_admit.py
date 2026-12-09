@@ -145,3 +145,11 @@ def test_login_button_sends_registered_lead_to_platform(oauth, monkeypatch):
 def test_login_button_keeps_form_for_new_lead(oauth, monkeypatch):
     body = _reg_open(oauth, monkeypatch, {})
     assert "plat" not in body and body["ok"] is True
+
+
+def test_reg_form_says_account_must_be_made_through_mint(oauth):
+    # Leads didn't know a Binodex account made elsewhere won't be let in: the form says so up front.
+    for lang in ("ru", "en"):
+        page = oauth._reg_app_render(lang, False)
+        assert 'id="mint-only"' in page and "MINT" in page[page.index('id="mint-only"'):][:400]
+        assert "@@MINT_ONLY@@" not in page
