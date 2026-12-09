@@ -1,8 +1,11 @@
 """Репост из канала-источника в НАШ канал (ШЕФ 09.12): «пересылаю туда посты — бот шлёт их к нам».
 
 Как устроено:
-* Источник — отдельный канал (CHANNEL_REPOST_SOURCE: -100… или @username), куда владелец
-  пересылает посты. Бот — АДМИН источника: только так Telegram присылает боту ``channel_post``.
+* Откуда (ШЕФ 09.12: админство в канале не обязательно):
+  - проще всего — владелец/админ бота пересылает пост боту в ЛИЧКУ (бот отвечает «✅ в канале»);
+  - или группа-источник (CHANNEL_REPOST_SOURCE), где бот — обычный участник (privacy mode
+    в @BotFather выключен, иначе бот не видит сообщения группы);
+  - или канал-источник (CHANNEL_REPOST_SOURCE), где бот — админ: только так приходит ``channel_post``.
 * Каждый новый пост копируется в наш канал (тот же адрес, что у автопостов): текст, фото,
   видео, gif, документ, альбом, url-кнопки. Форматирование сохраняется.
 * Ссылки и @-упоминания меняются на наши: сначала явные замены CHANNEL_REPOST_REPLACE
@@ -24,7 +27,7 @@ import logging
 import re
 from typing import Any
 
-from aiogram import Bot, Router
+from aiogram import Bot, F, Router
 from aiogram.types import (InlineKeyboardButton, InlineKeyboardMarkup, InputMediaAnimation, InputMediaDocument,
                            InputMediaPhoto, InputMediaVideo, Message)
 
@@ -281,3 +284,36 @@ async def handle(msg: Message, bot: Bot) -> str:
 async def on_source_post(msg: Message, bot: Bot) -> None:
     if is_source(msg.chat):
         await handle(msg, bot)
+
+
+def _from_source_group(msg: Message) -> bool:
+    return is_source(msg.chat)
+
+
+async def _admin_forward(msg: Message) -> bool:
+    if not enabled() or msg.from_user is None or msg.forward_origin is None:
+        return False
+    from bot.admin_access import allowed
+    return await allowed(msg.from_user.id)
+
+
+@router.message(F.chat.type.in_({"group", "supergroup"}), _from_source_group)
+async def on_source_group(msg: Message, bot: Bot) -> None:
+    """Группа-источник: бот — обычный участник, берём каждое сообщение группы."""
+    await handle(msg, bot)
+
+
+NOTE = {"posted": "✅ Опубликовано в канале",
+        "off": "⏸ Репост выключен или не задан наш канал (CHANNEL_ID)",
+        "failed": "⚠️ Не удалось опубликовать — проверь, что бот админ нашего канала"}
+
+
+@router.message(F.chat.type == "private", _admin_forward)
+async def on_forward_to_bot(msg: Message, bot: Bot) -> None:
+    """Админ бота пересылает пост в личку → в наш канал. Чужие пересылки сюда не попадают."""
+    res = await handle(msg, bot)
+    if res == "album":
+        if msg.caption:                                    # одно подтверждение на альбом
+            await msg.answer("✅ Альбом уйдёт в канал через пару секунд")
+    elif res in NOTE:
+        await msg.answer(NOTE[res])

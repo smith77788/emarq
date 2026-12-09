@@ -99,6 +99,31 @@ class Repost(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(items), 2)
         self.assertIn("Trader:", items[0].caption)
 
+    async def test_admin_forward_in_dm(self):
+        import bot.admin_access as acc
+        async def allowed(uid, scope="editor"): return uid == 7
+        acc.allowed = allowed
+        b = bot()
+        answer = AsyncMock()
+        m = msg("from DM https://bdclick.app/smart/THEIRS")
+        m.chat = SimpleNamespace(id=7, type="private", username=None)
+        m.from_user = SimpleNamespace(id=7)
+        m.answer = answer
+        self.assertTrue(await cr._admin_forward(m))
+        await cr.on_forward_to_bot(m, b)
+        self.assertIn("bdclick.app/smart/OURS", b.send_message.await_args.args[1])
+        answer.assert_awaited_once_with("✅ Опубликовано в канале")
+        stranger = msg("x"); stranger.from_user = SimpleNamespace(id=8)
+        self.assertFalse(await cr._admin_forward(stranger))
+        plain = msg("x", origin=None); plain.from_user = SimpleNamespace(id=7)
+        self.assertFalse(await cr._admin_forward(plain))           # not a forward: normal bot flow
+
+    def test_group_source_filter(self):
+        m = msg("x")
+        self.assertTrue(cr._from_source_group(m))
+        m.chat = SimpleNamespace(id=-100555, username=None)
+        self.assertFalse(cr._from_source_group(m))
+
 unittest.main(argv=["x"], exit=True)
 '''
     env = {**os.environ, 'PYTHONPATH': str(Path(__file__).resolve().parents[1] / 'mint'),
