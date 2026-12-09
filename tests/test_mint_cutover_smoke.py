@@ -192,7 +192,9 @@ async def test_new_entrypoint_handles_start_premium_ui_and_web(tmp_path, databas
             assert (await client.get("/postback")).status_code in {401, 403}
             # «Платформа» leaves the Mini App webview for a browser (menu of the terminal breaks inside it).
             plat = await client.get("/out/plat")
-            assert plat.status_code == 200 and "openLink" in plat.text and "binodex.app/trade" in plat.text
+            assert plat.status_code == 200 and 'binodex.app/trade' in plat.text
+            assert 'location.replace(document.getElementById("terminal").href)' in plat.text
+            assert plat.headers["Referrer-Policy"] == "no-referrer" and "openLink" not in plat.text
     finally:
         if process.returncode is None:
             process.terminate()

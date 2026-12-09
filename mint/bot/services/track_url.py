@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextvars
 import hashlib
 import hmac
+from urllib.parse import urlsplit, urlunsplit
 
 from bot.config import settings
 
@@ -30,7 +31,20 @@ def target(kind: str) -> str:
     if kind == "plat":
         # «Платформа» видна только зарегистрированным (set_platform_menu) → сразу терминал.
         # Реф-ссылка вела на лендинг с «Начать торговать» — лишний шаг для уже нашего лида.
-        return settings.platform_app_url or f"{settings.broker_platform_url.rstrip('/')}/trade"
+        raw = (settings.platform_app_url or settings.broker_platform_url).strip()
+        try:
+            dest = urlsplit(raw)
+            if dest.scheme != "https" or not dest.hostname or dest.username is not None or dest.fragment:
+                return ""
+            if any(ch.isspace() or ch == "\\" for ch in raw):
+                return ""
+            if dest.port is not None and not 0 < dest.port <= 65535:
+                return ""
+        except ValueError:
+            return ""
+        # Older overrides sometimes contain only the domain. Never send the
+        # menu to the marketing root or forward a URL fragment.
+        return urlunsplit(dest._replace(path=dest.path if dest.path not in ("", "/") else "/trade"))
     return ""
 
 
@@ -55,8 +69,8 @@ def tracked(kind: str, tg_id: int | None = None) -> str:
         return dst
     tg = tg_id or _cur_tg.get()
     if kind == "plat" and dst and settings.webapp_base:
-        # Платформу всегда открываем через /out/plat: он уводит терминал из окна мини-аппа
-        # в браузер (внутри мини-аппа меню Binodex падает). Без лида — без трекинга.
+        # /out/plat keeps signed click attribution and opens the terminal in
+        # the same document. Already-issued menu buttons keep working.
         base = f"{settings.webapp_base.rstrip('/')}/out/plat"
         return f"{base}?u={tg}&h={sign(tg, kind)}" if tg else base
     if not tg or not dst:

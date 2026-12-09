@@ -202,47 +202,24 @@ async def out_generic(request: web.Request) -> web.Response:
                 f'setTimeout(function(){{location.replace("{dst}")}},1200);</script></body>')
         return web.Response(text=page, content_type="text/html")
     if kind == "plat":
-        # Терминал Binodex внутри окна мини-аппа Telegram ломается на любом переходе меню
-        # («Не удалось загрузить …»). Поэтому из мини-аппа уводим его во встроенный/внешний
-        # браузер (Telegram.WebApp.openLink), а обычный браузер (url-кнопка) просто форвардим.
-        return web.Response(text=_PLAT_PAGE.replace("@@DST@@", json.dumps(dst).replace("</", "<\\/")).replace(
-            "@@HREF@@", html.escape(dst, quote=True)), content_type="text/html",
-            headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+        return web.Response(text=_PLAT_PAGE.replace("@@HREF@@", html.escape(dst, quote=True)),
+                            content_type="text/html",
+                            headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
     raise web.HTTPFound(dst)
 
 
-# Telegram выполняет WebApp.openLink ТОЛЬКО в ответ на тап пользователя (web_app_open_link:
-# «can be called only in response to a user interaction», TTL 1 с). Автовызов при загрузке
-# молча игнорируется, а следом w.close() закрывал мини-апп — страница мелькала и исчезала.
-# Поэтому в Telegram ждём тап по кнопке и мини-апп сами не закрываем.
-_PLAT_PAGE = """<!doctype html><html><head><meta charset="utf-8">
+# This is the existing Telegram menu URL, including already-issued menu buttons.
+# Navigate this document, not Telegram.openLink (which opens a separate browser).
+# Full URL from the new anchor intentionally does not inherit the launch hash:
+# the signed Telegram initData belongs to our origin, not the broker.
+_PLAT_PAGE = """<!doctype html><html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<script src="https://telegram.org/js/telegram-web-app.js"></script>
-<style>html,body{margin:0;height:100%;background:#0B0F0E;color:#e8edf5;font-family:system-ui,sans-serif}
-.w{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;text-align:center}
-a.b{display:block;width:100%;max-width:340px;padding:16px;border-radius:14px;background:#3DF5A6;color:#06120c;
-font-weight:700;font-size:18px;text-decoration:none}
-a.s{color:#3DF5A6;font-size:15px;text-decoration:none;padding:8px}
-#hint{color:#9fb0c7;font-size:14px;line-height:1.45;max-width:340px}</style></head>
-<body><div class="w"><div>Binodex</div><a class="b" id="go" href="@@HREF@@">Открыть платформу ↗</a>
-<div id="hint"></div><a class="s" id="back" href="#" style="display:none">Вернуться в бот</a></div>
+<meta name="referrer" content="no-referrer"><title>Торговая платформа</title></head>
+<body style="margin:24px;background:#0B0F0E;color:#e8edf5;font:16px system-ui">
+<p role="status">Открываем торговый терминал…</p>
+<a id="terminal" style="color:#3DF5A6" href="@@HREF@@">Перейти к терминалу</a>
 <script>
-(function(){
-  var dst=@@DST@@, w=null;
-  try{ w=window.Telegram&&Telegram.WebApp; }catch(e){}
-  var inTg=!!(w&&w.initData);
-  if(!inTg){ location.replace(dst); return; }
-  try{ w.ready(); w.expand(); }catch(e){}
-  var hint=document.getElementById("hint"), back=document.getElementById("back");
-  document.getElementById("go").addEventListener("click",function(ev){
-    ev.preventDefault();
-    try{ w.openLink(dst,{try_instant_view:false}); }
-    catch(e){ location.href=dst; return; }
-    hint.textContent="Платформа открывается в браузере. Если ничего не произошло, нажми кнопку ещё раз.";
-    back.style.display="inline-block";
-  });
-  back.addEventListener("click",function(ev){ ev.preventDefault(); try{ w.close(); }catch(e){} });
-})();
+location.replace(document.getElementById("terminal").href);
 </script></body></html>"""
 
 
