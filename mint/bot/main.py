@@ -323,6 +323,8 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
         asyncio.create_task(autopilot.run(bot), name="autopilot")
     from bot.services import channel_posts
     asyncio.create_task(channel_posts.scheduler_loop(bot))  # автопосты в наш канал (тумблер, выкл. по умолчанию)
+    from bot.services import channel_watch
+    asyncio.create_task(channel_watch.scheduler_loop(bot))  # посты публичного канала-референса (t.me/s) → наш канал
     asyncio.create_task(_daily_stats_loop(bot))  # daily summary, no startup spam
     asyncio.create_task(result_push.scheduler_loop(bot))  # сквозной result-пуш 2×/день
     asyncio.create_task(warm_push.scheduler_loop(bot))    # прогрев по подучасткам воронки

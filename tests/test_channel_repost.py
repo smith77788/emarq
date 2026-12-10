@@ -133,3 +133,146 @@ unittest.main(argv=["x"], exit=True)
     result = subprocess.run([sys.executable, '-c', script], cwd=tmp_path, env=env, capture_output=True,
                             text=True, timeout=120)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_channel_watch_public_feed(tmp_path):
+    """Public reference channel without bot admin rights: t.me/s feed → our channel, baseline first, no dupes."""
+    script = r'''
+import asyncio, unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import aiohttp
+from bot.config import settings
+from bot.services import channel_repost as cr, channel_watch as cw
+
+OUR = -1002000000001
+
+def post(num, body, extra=""):
+    return f"""<div class="tgme_widget_message_wrap js-widget_message_wrap">
+ <div class="tgme_widget_message text_not_supported_wrap js-widget_message" data-post="RefChan/{num}">
+  <div class="tgme_widget_message_bubble">
+   <div class="tgme_widget_message_author"><a class="tgme_widget_message_owner_name" href="https://t.me/RefChan"><span dir="auto">MINT TRADE | COMMUNITY</span></a></div>
+   {extra}
+   <div class="tgme_widget_message_text js-message_text" dir="auto">{body}</div>
+  </div>
+ </div></div>"""
+
+PAGE1 = post(100, "old post")
+PHOTO = ('<a class="tgme_widget_message_photo_wrap" href="https://t.me/RefChan/102" '
+         'style="width:800px;background-image:url(\'https://cdn4.cdn-telegram.org/file/p1.jpg\')"></a>')
+KB = ('<div class="tgme_widget_message_inline_keyboard"><div class="tgme_widget_message_inline_row">'
+      '<a class="tgme_widget_message_inline_button url_button" href="https://t.me/their_bot?start=1">'
+      '<span class="tgme_widget_message_inline_button_text">START</span></a></div></div>')
+PAGE2 = PAGE1 + post(101, '<b>+$420</b> <i class="emoji" style="background-image:url(x)"><b>🔥</b></i><br/>'
+                          'join <a href="https://bdclick.app/smart/THEIRS">here</a> &amp; DM @their_trader') \
+              + post(102, "photo day", PHOTO + KB) \
+              + '<div class="tgme_widget_message service_message js-widget_message" data-post="RefChan/103"></div>'
+
+class Resp:
+    def __init__(self, text=None, data=b""): self._t, self._d = text, data; self.headers = {}
+    async def __aenter__(self): return self
+    async def __aexit__(self, *a): return False
+    def raise_for_status(self): pass
+    async def text(self): return self._t
+    @property
+    def content(self):
+        d = self._d
+        return SimpleNamespace(read=AsyncMock(return_value=d))
+
+class Session:
+    page = PAGE1
+    def __init__(self, **kw): pass
+    async def __aenter__(self): return self
+    async def __aexit__(self, *a): return False
+    def get(self, url):
+        assert url.startswith(("https://t.me/s/refchan", "https://cdn4.cdn-telegram.org/")), url
+        return Resp(text=Session.page) if "t.me/s/" in url else Resp(data=b"JPEG")
+
+aiohttp.ClientSession = Session
+
+def bot():
+    return SimpleNamespace(send_message=AsyncMock(), send_photo=AsyncMock(), send_video=AsyncMock(),
+                           send_media_group=AsyncMock())
+
+class Watch(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        settings.channel_repost_enabled = True
+        settings.channel_repost_source = "https://t.me/RefChan"
+        settings.channel_repost_source_name = ""
+        settings.channel_repost_replace = ""
+        settings.channel_id = str(OUR)
+        settings.bot_public_url = "https://t.me/our_bot"
+        settings.partner_ref_url = "https://bdclick.app/smart/OURS"
+        settings.community_url = "https://t.me/our_channel"
+        settings.manager_username = "@our_manager"
+        settings.support_url = ""
+
+    def test_source_accepts_link(self):
+        self.assertEqual(cw.source_name(), "refchan")
+        self.assertTrue(cr.is_source(SimpleNamespace(id=-1, username="RefChan")))
+
+    def test_parse(self):
+        posts = cw.parse_feed(PAGE2, "refchan")
+        self.assertEqual([p.id for p in posts], [100, 101, 102])       # service message skipped
+        self.assertEqual(posts[1].html.split("\n")[0], "<b>+$420</b> 🔥")
+        self.assertEqual(posts[2].media, [("photo", "https://cdn4.cdn-telegram.org/file/p1.jpg")])
+        self.assertEqual(posts[2].buttons, [[("START", "https://t.me/their_bot?start=1")]])
+        self.assertEqual(posts[0].owner, "MINT TRADE | COMMUNITY")
+
+    async def test_baseline_then_new_posts_once(self):
+        b = bot()
+        Session.page = PAGE1
+        self.assertEqual(await cw.tick(b), 0)                          # first run: only the baseline
+        b.send_message.assert_not_awaited()
+        Session.page = PAGE2
+        self.assertEqual(await cw.tick(b), 2)
+        text = b.send_message.await_args.args[1]
+        self.assertEqual(b.send_message.await_args.args[0], OUR)
+        for bad in ("THEIRS", "their_trader"):
+            self.assertNotIn(bad, text)
+        self.assertIn("bdclick.app/smart/OURS", text)
+        self.assertIn("Trader: MINT TRADE | COMMUNITY", text)
+        kw = b.send_photo.await_args.kwargs
+        self.assertIn("photo day", kw["caption"])
+        self.assertEqual(kw["reply_markup"].inline_keyboard[0][0].url, "https://t.me/our_bot?start=channel")
+        self.assertEqual(await cw.tick(b), 0)                          # restart/next tick: no duplicates
+        self.assertEqual(b.send_message.await_count, 1)
+
+    async def test_off_and_retry(self):
+        settings.channel_repost_enabled = False
+        self.assertEqual(await cw.tick(bot()), 0)
+        settings.channel_repost_enabled = True
+        settings.channel_repost_source = "@retrychan"
+        await cw.mark_seen("retrychan", 100)
+        Session.page = PAGE2.replace("RefChan/", "retrychan/")
+        orig = Session.get
+        Session.get = lambda self, url: orig(self, url.replace("retrychan", "refchan"))
+        b = bot(); b.send_message = AsyncMock(side_effect=RuntimeError("not admin"))
+        for _ in range(3):
+            await cw.tick(b)
+        self.assertEqual(await cw.last_seen("retrychan"), 102)           # 101 gave up after 3 tries, 102 posted
+        Session.get = orig
+
+    async def test_forward_when_off_gets_answer(self):
+        import bot.admin_access as acc
+        async def allowed(uid, scope="editor"): return uid == 7
+        acc.allowed = allowed
+        settings.channel_repost_enabled = False
+        m = SimpleNamespace(from_user=SimpleNamespace(id=7), forward_origin=SimpleNamespace(type="channel"),
+                            media_group_id=None, caption=None, answer=AsyncMock())
+        self.assertTrue(await cr._admin_forward(m))
+        await cr.on_forward_to_bot(m, bot())
+        self.assertIn("Репост выключен", m.answer.await_args.args[0])
+        m.forward_origin = SimpleNamespace(type="user")
+        self.assertFalse(await cr._admin_forward(m))                    # non-channel forwards: normal flow
+
+unittest.main(argv=["x"], exit=True)
+'''
+    env = {**os.environ, 'PYTHONPATH': str(Path(__file__).resolve().parents[1] / 'mint'),
+           'DB_PATH': str(tmp_path / 'cw.db'), 'TOKEN_ENCRYPTION_SECRET': Fernet.generate_key().decode()}
+    for k in ('CHANNEL_REPOST_ENABLED', 'CHANNEL_ID', 'COMMUNITY_URL', 'CHANNEL_REPOST_SOURCE'):
+        env.pop(k, None)
+    result = subprocess.run([sys.executable, '-c', script], cwd=tmp_path, env=env, capture_output=True,
+                            text=True, timeout=120)
+    assert result.returncode == 0, result.stdout + result.stderr

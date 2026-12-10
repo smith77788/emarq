@@ -6,6 +6,8 @@
   - или группа-источник (CHANNEL_REPOST_SOURCE), где бот — обычный участник (privacy mode
     в @BotFather выключен, иначе бот не видит сообщения группы);
   - или канал-источник (CHANNEL_REPOST_SOURCE), где бот — админ: только так приходит ``channel_post``.
+  - или ПУБЛИЧНЫЙ канал-референс (CHANNEL_REPOST_SOURCE=@ник или https://t.me/ник), где бот НЕ админ:
+    его веб-ленту t.me/s/<ник> раз в минуту читает ``channel_watch`` (ШЕФ 10.12).
 * Каждый новый пост копируется в наш канал (тот же адрес, что у автопостов): текст, фото,
   видео, gif, документ, альбом, url-кнопки. Форматирование сохраняется.
 * Ссылки и @-упоминания меняются на наши: сначала явные замены CHANNEL_REPOST_REPLACE
@@ -44,6 +46,7 @@ SOURCE = {"ru": "Trader", "en": "Trader"}   # ШЕФ 09.12: подпись «Tra
 _URL = re.compile(r"(?:https?://|tg://)[^\s<>\"']+|(?<![\w/@.])(?:t|telegram)\.me/[^\s<>\"']+", re.I)
 _MENTION = re.compile(r"(?<![\w/])@([A-Za-z][A-Za-z0-9_]{3,31})\b")
 _BROKER_REF = ("bdclick", "binopartner", "binodex.app/?r=", "binodex.app?r=", "/smart/")
+_TME_CHAN = re.compile(r"^(?:https?://)?(?:t|telegram)\.me/(?:s/)?([A-Za-z][A-Za-z0-9_]{3,31})/?$", re.I)
 _albums: dict[str, list[Message]] = {}
 
 
@@ -61,7 +64,8 @@ def _parse_chat(raw: str) -> int | str | None:
         return int(raw)
     if raw.startswith("@") and len(raw) > 4:
         return raw.lower()
-    return None
+    m = _TME_CHAN.match(raw)                          # https://t.me/<ник> — так ссылку копируют чаще всего
+    return f"@{m.group(1).lower()}" if m else None
 
 
 def is_source(chat) -> bool:
@@ -187,6 +191,10 @@ def footer(msg: Message) -> str:
         user = getattr(origin, "sender_user", None)
         if not name and user is not None:
             name = user.full_name
+    return footer_for(name)
+
+
+def footer_for(name: str) -> str:
     name = settings.channel_repost_source_name or name or ("канал-партнёр" if lang() == "ru" else "partner channel")
     lg = lang()
     return f"\n\n<i>{SOURCE[lg]}: {html.escape(name)}</i>\n{RISK[lg]}"
@@ -283,7 +291,11 @@ async def handle(msg: Message, bot: Bot) -> str:
 @router.channel_post()
 async def on_source_post(msg: Message, bot: Bot) -> None:
     if is_source(msg.chat):
-        await handle(msg, bot)
+        res = await handle(msg, bot)
+        nick = (getattr(msg.chat, "username", None) or "").lower()
+        if nick and res in ("posted", "album"):           # автозабор из веб-ленты этот пост уже не повторит
+            from bot.services import channel_watch
+            await channel_watch.mark_seen(nick, msg.message_id)
 
 
 def _from_source_group(msg: Message) -> bool:
@@ -291,7 +303,11 @@ def _from_source_group(msg: Message) -> bool:
 
 
 async def _admin_forward(msg: Message) -> bool:
-    if not enabled() or msg.from_user is None or msg.forward_origin is None:
+    """Пересылка админа. Пост КАНАЛА берём и при выключенном репосте — чтобы ответить, что выключено,
+    а не молчать (раньше пересылка тихо уходила в обычный сценарий бота)."""
+    if msg.from_user is None or msg.forward_origin is None:
+        return False
+    if not enabled() and getattr(msg.forward_origin, "type", None) != "channel":
         return False
     from bot.admin_access import allowed
     return await allowed(msg.from_user.id)
@@ -304,7 +320,8 @@ async def on_source_group(msg: Message, bot: Bot) -> None:
 
 
 NOTE = {"posted": "✅ Опубликовано в канале",
-        "off": "⏸ Репост выключен или не задан наш канал (CHANNEL_ID)",
+        "off": "⏸ Репост выключен: включи «Репост из канала-источника» в Администрировании → Тумблеры "
+               "(и проверь стоп-кран), а также задай наш канал (CHANNEL_ID)",
         "failed": "⚠️ Не удалось опубликовать — проверь, что бот админ нашего канала"}
 
 
