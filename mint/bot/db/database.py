@@ -1387,10 +1387,15 @@ async def warmup_save(tg_id: int, *, level_done: int, balance: float, mints: int
 _DIGITS_RE = re.compile(r"[0-9]+")
 
 
-async def log_action(tg_id: int, kind: str, action: str, detail: str | None = None) -> None:
-    """Записать одно действие лида. `detail` — текст сообщения (≤200), виден только
-    админу в /journey; в публичный funnel-live (колонка action) НЕ попадает."""
-    async with aiosqlite.connect(_db_file()) as db:
+async def log_action(
+    tg_id: int, kind: str, action: str, detail: str | None = None, *,
+    lock_wait_seconds: float | None = None,
+) -> None:
+    """Записать действие лида. `detail` виден только админу в /journey.
+    Optional callers may shorten SQLite's lock wait on this connection only.
+    """
+    sqlite_kwargs = {} if lock_wait_seconds is None else {"timeout": lock_wait_seconds}
+    async with aiosqlite.connect(_db_file(), **sqlite_kwargs) as db:
         await db.execute(
             "INSERT INTO lead_actions (tg_id, kind, action, ts, detail) VALUES (?, ?, ?, ?, ?)",
             (tg_id, kind, action[:96], int(time.time()), detail[:200] if detail else None))
