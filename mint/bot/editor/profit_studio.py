@@ -1,0 +1,106 @@
+"""Owner-only, factual Binodex result cards. No trading or publishing side effects."""
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
+from datetime import datetime, timezone
+from html import escape
+from pathlib import Path
+import base64
+import re
+
+
+@dataclass(frozen=True)
+class Result:
+    trade_id: int
+    symbol: str
+    demo: bool
+    amount: Decimal
+    profit: Decimal
+    direction: str
+    closed: datetime
+
+    @classmethod
+    def from_broker(cls, row, asset):
+        if type(row.get("is_demo")) is not bool or row.get("close_price") is None:
+            raise ValueError("Unconfirmed trade")
+        if int(row["asset_id"]) != int(asset["id"]):
+            raise ValueError("Asset mismatch")
+        try:
+            amount, profit = Decimal(str(row["amount"])), Decimal(str(row["profit"]))
+        except (InvalidOperation, KeyError) as exc:
+            raise ValueError("Invalid money") from exc
+        if not amount.is_finite() or not profit.is_finite() or amount <= 0 or profit < -amount:
+            raise ValueError("Invalid settlement")
+        direction = row["action"]
+        if direction not in ("up", "down"):
+            raise ValueError("Invalid direction")
+        symbol = str(asset["symbol"]) + (" OTC" if asset.get("is_otc") else "")
+        if not re.fullmatch(r"[A-Za-z0-9 /._-]{1,40}", symbol):
+            raise ValueError("Invalid symbol")
+        closed = datetime.fromtimestamp(int(row["close_timestamp"]) / 1000, timezone.utc)
+        if closed > datetime.now(timezone.utc):
+            raise ValueError("Future settlement")
+        return cls(int(row["id"]), symbol, row["is_demo"], amount, profit, direction, closed)
+
+    @property
+    def mode(self):
+        return "DEMO · учебный результат" if self.demo else "REAL · отдельная сделка"
+
+    @property
+    def signed(self):
+        return f"{self.profit:+,.2f} USD"
+
+    @property
+    def outcome(self):
+        return "PROFIT" if self.profit > 0 else "LOSS" if self.profit < 0 else "REFUND"
+
+
+def captions(result):
+    mood = "Приятный результат" if result.profit > 0 else "Фиксирую результат"
+    return [
+        f"{mood}! 📊 {result.symbol}: {result.signed}. Ставка {result.amount:,.2f} USD. "
+        f"{result.mode}. Делюсь итогом одной закрытой сделки, а не доходностью за период. "
+        "Рынок остаётся непредсказуемым, поэтому риски всегда учитываю. 🎯 🧭",
+        f"Итог сделки уже известен. 🎯 {result.symbol}, {result.signed}. "
+        f"{result.mode}. Показываю подтверждённый результат при ставке {result.amount:,.2f} USD. "
+        "Это отдельная сделка, а не обещание будущей прибыли. 📊 🧭",
+        f"Новый результат в журнале! 📈 {result.symbol}: {result.signed}. "
+        f"{result.mode}. Размер ставки {result.amount:,.2f} USD. "
+        "Делюсь именно результатом этой сделки; другие сделки могут закончиться иначе. 🎯 🧭",
+    ]
+
+
+def card_html(result):
+    logo = Path(__file__).resolve().parents[1] / "assets" / "binui" / "logo.svg"
+    uri = "data:image/svg+xml;base64," + base64.b64encode(logo.read_bytes()).decode("ascii")
+    color = "#4ce5ae" if result.profit > 0 else "#ff7791" if result.profit < 0 else "#e4c78c"
+    return f"""<!doctype html><html lang="ru"><meta charset="utf-8"><style>
+*{{box-sizing:border-box}}body{{margin:0;background:#080d17;color:#f2f5fb;font:32px Arial,sans-serif}}
+main{{width:1080px;height:1350px;position:relative;overflow:hidden;padding:72px;
+background:radial-gradient(ellipse at 90% 20%,#203554 0,transparent 58%),linear-gradient(145deg,#111c30,#080d17 75%);
+border:1px solid #35465d}}.mark{{position:absolute;width:850px;right:-180px;top:280px;opacity:.055;transform:rotate(-17deg)}}
+header{{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #40516a;padding-bottom:40px}}
+header img{{width:270px;max-height:90px}}small{{font-size:24px;letter-spacing:2px;color:#9eafc7}}
+section{{position:relative;margin-top:100px}}h1{{font-size:64px;margin:18px 0 45px}}.amount{{font-size:94px;font-weight:700;color:{color};letter-spacing:-4px}}
+.grid{{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:70px}}.tile{{border:1px solid #35465d;background:#142137aa;border-radius:24px;padding:32px}}
+.tile b{{display:block;margin-top:20px;font-size:40px}}footer{{position:absolute;bottom:72px;left:72px;right:72px;border-top:1px solid #40516a;padding-top:30px;line-height:1.5}}
+</style><main><img class="mark" src="{uri}"><header><img src="{uri}"><small>TRADE JOURNAL</small></header>
+<section><small>{escape(result.mode)}</small><h1>{escape(result.symbol)} · {result.direction.upper()}</h1>
+<small>{result.outcome} / NET RESULT</small><div class="amount">{result.signed}</div>
+<div class="grid"><div class="tile"><small>STAKE</small><b>{result.amount:,.2f} USD</b></div>
+<div class="tile"><small>RETURN</small><b>{result.profit/result.amount*100:+.2f}%</b></div>
+<div class="tile"><small>CLOSED UTC</small><b>{result.closed:%d.%m.%Y}</b><small>{result.closed:%H:%M:%S}</small></div>
+<div class="tile"><small>STATUS</small><b>SETTLED</b></div></div></section>
+<footer><small>Независимая карточка по данным Broker API<br>Одна сделка не отражает общую доходность. Возможны убытки.</small></footer></main></html>"""
+
+
+async def render_png(result):
+    from playwright.async_api import async_playwright
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch()
+        try:
+            page = await browser.new_page(viewport={"width": 1080, "height": 1350}, device_scale_factor=1)
+            await page.set_content(card_html(result))
+            await page.evaluate("document.fonts.ready")
+            return await page.screenshot(type="png")
+        finally:
+            await browser.close()
