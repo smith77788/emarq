@@ -6,6 +6,10 @@ from html import escape
 from pathlib import Path
 import base64
 import re
+import os
+import json
+
+import httpx
 
 
 @dataclass(frozen=True)
@@ -104,3 +108,39 @@ async def render_png(result):
             return await page.screenshot(type="png")
         finally:
             await browser.close()
+
+
+async def author_captions(result):
+    """LLM selects wording only; monetary facts and disclosures remain deterministic."""
+    key = os.getenv("PROFIT_STUDIO_OPENAI_KEY")
+    fallback = captions(result)
+    if not key:
+        return fallback
+    prompt = ("Напиши три разные короткие вступительные фразы на русском, 5–9 слов каждая. "
+              "Стиль уверенного трейдера, позитивный для прибыли, спокойный иначе. "
+              "Без цифр, эмодзи, обещаний, заявлений о действиях автора и торговых стратегиях. "
+              "Верни JSON объект с массивом lines. Результат: " + result.outcome)
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            response = await client.post("https://api.openai.com/v1/chat/completions",
+                headers={"Authorization": "Bearer " + key},
+                json={"model": os.getenv("PROFIT_STUDIO_MODEL", "gpt-4.1-mini"),
+                      "messages": [{"role": "user", "content": prompt}],
+                      "response_format": {"type": "json_object"}, "max_tokens": 250})
+            response.raise_for_status()
+        lines = json.loads(response.json()["choices"][0]["message"]["content"])["lines"]
+        if not isinstance(lines, list) or len(lines) != 3 or len(set(lines)) != 3:
+            return fallback
+        out = []
+        for line in lines:
+            if not isinstance(line, str) or not re.fullmatch(r"[А-Яа-яЁё ,.!?]{15,85}", line):
+                return fallback
+            if not 5 <= len(line.split()) <= 9:
+                return fallback
+            # Keep the complete disclosure and factual core in every variant.
+            out.append(f"{line.rstrip('.!?')}! 📊 {result.symbol}: {result.signed}. "
+                       f"Ставка {result.amount:,.2f} USD. {result.mode}. "
+                       "Это итог одной сделки, не общая доходность. Возможны убытки. 🎯 🧭")
+        return out
+    except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
+        return fallback
