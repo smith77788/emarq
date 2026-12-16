@@ -25,7 +25,7 @@ _STAFF = {"me", "overview", "attention", "channel", "channel_toggle"}
 _OWNER = {"leads", "lead", "stats", "system", "audit", "roles", "role_set", "links", "link_set", "link_reset",
           "flags", "flag_set", "flag_reset", "halt",
           "mints_adjust", "note_add", "ban", "lead_message", "bc_audience", "bc_test", "bc_start", "bc_cancel",
-          "bc_list", "export_csv", "backup", "env", "profit_config", "profit_trades", "profit_generate", "profit_prepare", "profit_send"}
+          "bc_list", "export_csv", "backup", "env", "profit_config", "profit_trades", "profit_generate", "profit_prepare", "profit_send", "profit_history", "profit_open", "profit_cancel", "channel_connect", "channel_schedule", "channel_queue_action", "channel_metrics"}
 _NO_STORE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"}
 
 
@@ -58,6 +58,9 @@ async def handle(action: str, uid: int, role: str, body: dict) -> dict:
         return data
     if action == "channel":
         return await admin_data.channel()
+    if action in {"channel_connect", "channel_schedule", "channel_queue_action", "channel_metrics"}:
+        from bot.editor import channel_web
+        return await channel_web.handle(action, uid, body)
     if action == "channel_toggle":
         from bot.editor import store
         on = bool(body.get("on"))
