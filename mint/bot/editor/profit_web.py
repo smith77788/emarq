@@ -17,6 +17,7 @@ from bot.editor.profit_series import example_entries, verified_entries, render_s
 from bot.editor.profit_studio import author_captions
 from bot.editor.terminal_reports import FORMATS, render_report, report_captions, period_report, period_captions
 from bot.editor.report_period import fetch_period
+from bot.editor import manual_visual
 from bot.editor.content import ARTICLES
 from bot.services.broker_api import BrokerApi, BrokerError
 from bot.services import admin_ops, runtime_flags
@@ -87,7 +88,7 @@ async def handle(action, uid, body):
     try:
         if action=="profit_config":
             cfg=await store.channel()
-            return {"formats":[{"id":k,"title":v} for k,v in FORMATS.items()], "themes":[{"id":k,"title":v[0]} for k,v in THEMES.items()],
+            return {"manual_formats":[{"id":k,"title":v[0]} for k,v in manual_visual.FORMATS.items()], "pairs":list(manual_visual.PAIRS), "formats":[{"id":k,"title":v} for k,v in FORMATS.items()], "themes":[{"id":k,"title":v[0]} for k,v in THEMES.items()],
                     "channel":cfg["title"] if cfg and cfg["owner_id"]==uid else None,
                     "templates":[{"title":a.title,"text":a.title+"\n\n"+a.body} for a in ARTICLES]}
         if action=="profit_history":
@@ -116,9 +117,16 @@ async def handle(action, uid, body):
                 raise ValueError("Выбери режим и дизайн.")
             async with _render_slots:
                 if mode=="example":
-                    entries=example_entries(str(body.get("entries",""))[:1000])
-                    png=await asyncio.to_thread(render_series,entries,mode,theme)
-                    captions=[series_caption(entries,mode)]
+                    manual_layout=body.get("manual_layout")
+                    if manual_layout is None:
+                        entries=example_entries(str(body.get("entries",""))[:1000])
+                        png=await asyncio.to_thread(render_series,entries,mode,theme)
+                        captions=[series_caption(entries,mode)]
+                    else:
+                        language=body.get("language","ru")
+                        entries=manual_visual.prepare(str(body.get("entries",""))[:1000],manual_layout)
+                        captions=manual_visual.make_captions(entries,language)
+                        png=await asyncio.to_thread(manual_visual.render_manual,entries,manual_layout,theme,language)
                 elif mode=="text":
                     png=b""
                     captions=[""]
