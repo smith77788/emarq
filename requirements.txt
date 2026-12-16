@@ -30,4 +30,4 @@ pydantic-settings==2.15.0
 aiohttp==3.14.5
 playwright==1.62.0
 
-CairoSVG==2.8.2
+CairoSVG==2.9.1
