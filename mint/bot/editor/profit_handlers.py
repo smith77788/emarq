@@ -8,7 +8,7 @@ from aiogram.filters import Command
 from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup
 from bot.admin_access import Staff, audit
 from bot.editor import store, service
-from bot.editor.profit_studio import Result, captions, render_png
+from bot.editor.profit_studio import Result, author_captions, render_png
 from bot.services.auth import ensure_fresh_token
 from bot.services.broker_api import BrokerApi
 
@@ -69,7 +69,7 @@ async def action(cb):
                     await cb.message.answer("Сделка не найдена среди последних 20.")
                     return
                 png = await asyncio.wait_for(render_png(result), timeout=40)
-                body = captions(result)[variant]
+                body = (await author_captions(result))[variant]
                 preview = await cb.message.answer_photo(BufferedInputFile(png, filename="profit.png"), caption=body, parse_mode=None)
                 cfg = await store.channel()
                 if not cfg or cfg["owner_id"] != uid:
