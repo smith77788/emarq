@@ -1,5 +1,7 @@
 """Durable editorial queue. Uncertain deliveries require review, never blind retry."""
 import time
+import hashlib
+import hmac
 from contextlib import asynccontextmanager
 
 import aiosqlite
@@ -92,7 +94,7 @@ async def posts(chat_id, limit=12):
         return [dict(r) for r in rows]
 
 
-async def claim(post_id=None, now=None):
+async def claim(post_id=None, now=None, *, profit_revision=None, profit_owner=None):
     now = int(time.time()) if now is None else now
     async with connection() as db:
         await db.execute("BEGIN IMMEDIATE")
@@ -105,9 +107,15 @@ async def claim(post_id=None, now=None):
         if post_id is None:
             # Do not dump missed posts after downtime.
             await db.execute("UPDATE editor_post SET status='missed' WHERE status='queued' AND due_at<?", (now - 7200,))
-            row = await (await db.execute("SELECT * FROM editor_post WHERE chat_id=? AND status='queued' AND due_at<=? ORDER BY due_at LIMIT 1", (cfg['chat_id'], now))).fetchone()
+            row = await (await db.execute("SELECT * FROM editor_post WHERE chat_id=? AND status='queued' AND category<>'profit' AND due_at<=? ORDER BY due_at LIMIT 1", (cfg['chat_id'], now))).fetchone()
         else:
             row = await (await db.execute("SELECT * FROM editor_post WHERE id=? AND chat_id=? AND status IN ('queued','draft','failed')", (post_id, cfg['chat_id']))).fetchone()
+        if row and row["category"] == "profit":
+            # Generic editor routes must not bypass the studio's exact-preview approval.
+            expected = hashlib.sha256((row["body"] + (row["media_id"] or "")).encode()).hexdigest()[:16]
+            if (post_id is None or row["status"] != "draft" or cfg["owner_id"] != profit_owner
+                    or not profit_revision or not hmac.compare_digest(expected, profit_revision)):
+                return None
         if row:
             await db.execute("UPDATE editor_post SET status='sending' WHERE id=?", (row['id'],))
         await db.commit()
