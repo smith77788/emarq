@@ -82,6 +82,21 @@ class Copy(unittest.TestCase):
         self.assertTrue(cap.startswith("🔥🔥🔥 <b>+$1 350. 5 сделок. Ни одного минуса.</b>"), cap)
         self.assertIn("👇", cap)
 
+    def test_premium_emoji_wrap_keeps_fallback(self):
+        from bot import premium_emoji as pe
+        cap = copy.series_caption(self.win, "ru")
+        sent = copy.premium(cap)
+        self.assertIn(f'<tg-emoji emoji-id="{pe.FIRE}">🔥</tg-emoji>', sent)
+        self.assertIn(f'<tg-emoji emoji-id="{pe.FINGER_DOWN}">👇</tg-emoji>', sent)
+        import re
+        self.assertEqual(re.sub(r"</?tg-emoji[^>]*>", "", sent), cap)      # strip the tags → the plain caption
+        for eid in re.findall(r'emoji-id="(\d+)"', sent):
+            self.assertIn(eid, pe.ALLOWED)                                   # only registry ids
+        code = copy.premium("<code>A🔥</code> ➡️")
+        self.assertEqual(code, "<code>A🔥</code> ➡️")                        # code and no-twin glyphs untouched
+        self.assertEqual(copy.split_icon("🚀 START COPYTRADING"), ("START COPYTRADING", pe.ROCKET))
+        self.assertEqual(copy.split_icon("JOIN"), ("JOIN", None))
+
     def test_losses_are_stated_and_not_hidden(self):
         cap = copy.series_caption(self.mixed, "ru", shown=3)
         self.assertIn("Минусов: 1.", cap)

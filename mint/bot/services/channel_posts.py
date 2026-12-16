@@ -20,17 +20,23 @@
 Цифры не генерируются: только таблица ``trades`` (trade_sync из Binodex). Включение —
 CHANNEL_POSTS_ENABLED или тумблер «Автопосты в канал» в админке; стоп-кран глушит и их.
 Канал — тот же, что у автопилота: /apchannel → CHANNEL_ID → /channel → публичный COMMUNITY_URL.
+Несколько чатов — CHANNEL_POSTS_TARGETS («-100…:ru,@name:en»), у каждого свои слоты и язык подписи.
+Премиум-эмодзи Binodex (bot/premium_emoji.py) в подписи и на кнопках; Telegram отказал → тот же пост
+с обычными эмодзи (``send``).
 """
 from __future__ import annotations
 
 import asyncio
+import html
 import logging
 import tempfile
 import time
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from aiogram import Router
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandObject
 from aiogram.types import FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
@@ -79,7 +85,7 @@ MORNING = {
 MORNING_RISK = {"en": "<i>Trading involves risk.</i>", "ru": "<i>Торговля связана с риском.</i>"}
 BTN = {"en": ("🚀 START COPYTRADING", "💎 JOIN US"), "ru": ("🚀 ЗАПУСТИТЬ КОПИТРЕЙДИНГ", "💎 РЕГИСТРАЦИЯ")}
 
-_failed: dict[str, float] = {}
+_failed: dict[tuple[str, str], float] = {}   # (kind, target tag) → last failure
 router = Router(name="channel_posts_preview")
 
 
@@ -87,17 +93,60 @@ def enabled() -> bool:
     return bool(settings.channel_posts_enabled)
 
 
+def _lang(raw: str | None) -> str:
+    return "ru" if (raw or "").lower().startswith("ru") else "en"
+
+
 def lang() -> str:
-    return "ru" if (settings.channel_posts_lang or "").lower().startswith("ru") else "en"
+    return _lang(settings.channel_posts_lang)
 
 
 def card_lang() -> str:
-    return "ru" if (settings.channel_cards_lang or "").lower().startswith("ru") else "en"
+    return _lang(settings.channel_cards_lang)
+
+
+def premium_on() -> bool:
+    return bool(settings.channel_premium_emoji)
 
 
 def target():
     from bot.autopilot import channel
     return channel.channel_id()
+
+
+def _chat(raw: str):
+    raw = raw.strip()
+    if raw.lstrip("-").isdigit():
+        return int(raw)
+    if raw.startswith("@") and len(raw) > 4:
+        return raw
+    return None
+
+
+def targets() -> list[tuple[object, str, str]]:
+    """[(chat, caption lang, slot tag)] — where the autoposts go.
+
+    CHANNEL_POSTS_TARGETS = ``-1001234567890:ru,@our_channel_en:en`` (chat, optional ``:ru``/``:en``;
+    no language → CHANNEL_POSTS_LANG). Empty → the one autopilot channel, as before. Each target
+    claims its own slots (tag ``@chat``), so one chat failing never blocks or repeats another."""
+    raw = (settings.channel_posts_targets or "").strip()
+    if not raw:
+        chat = target()
+        return [] if chat is None else [(chat, lang(), "")]
+    out, seen = [], set()
+    for item in raw.replace(";", ",").split(","):
+        if not item.strip():
+            continue
+        head, _, lg = item.strip().rpartition(":") if item.strip().endswith((":ru", ":en")) else (item, "", "")
+        chat = _chat(head)
+        if chat is None:
+            logger.warning("CHANNEL_POSTS_TARGETS: skipped %r (need -100… or @name)", item.strip()[:40])
+            continue
+        if chat in seen:
+            continue
+        seen.add(chat)
+        out.append((chat, _lang(lg) if lg else lang(), f"@{chat}"))
+    return out
 
 
 def _conn():
@@ -136,26 +185,36 @@ def _help_url() -> str:
     return f"https://t.me/{name}" if name else ""
 
 
-def keyboard(kind: str = "morning") -> InlineKeyboardMarkup:
+def _button(label: str, url: str, style: str | None, premium: bool) -> InlineKeyboardButton:
+    kw = {"style": style} if style else {}
+    if premium:
+        from bot.services.channel_copy import split_icon
+        text, icon = split_icon(label)
+        if icon:
+            return InlineKeyboardButton(text=text, url=url, icon_custom_emoji_id=icon, **kw)
+    return InlineKeyboardButton(text=label, url=url, **kw)
+
+
+def keyboard(kind: str = "morning", lg: str | None = None, premium: bool = False) -> InlineKeyboardMarkup:
     """Кнопки под постом, как в референсах: результаты → «Запустить автотрейд демо» + «Внести депозит»;
-    статистика → ещё «Написать нам» (менеджер); промо → «Активировать бонус». Нет ссылки — нет кнопки."""
+    статистика → ещё «Написать нам» (менеджер); промо → «Активировать бонус». Нет ссылки — нет кнопки.
+    premium → эмодзи кнопки уходит в ``icon_custom_emoji_id`` (премиум-эмодзи Binodex)."""
     from bot.services.channel_copy import buttons_for
-    lg = lang()
+    lg = _lang(lg) if lg else lang()
     bot_url = _bot_url()
     if kind == "morning":
         start, join = BTN[lg]
         rows: list[list[InlineKeyboardButton]] = []
         if bot_url:
-            rows.append([InlineKeyboardButton(text=start, url=f"{bot_url}?start=channel", style="success")])
+            rows.append([_button(start, f"{bot_url}?start=channel", "success", premium)])
         if settings.partner_ref_url:
-            rows.append([InlineKeyboardButton(text=join, url=settings.partner_ref_url, style="danger")])
+            rows.append([_button(join, settings.partner_ref_url, "danger", premium)])
         return InlineKeyboardMarkup(inline_keyboard=rows)
     urls = {"demo": f"{bot_url}?start=channel" if bot_url else "", "deposit": _deposit_url(),
             "bonus": _deposit_url(), "help": _help_url()}
     rows = []
     for key, label, style in buttons_for(kind, lg, {k for k, v in urls.items() if v}):
-        kw = {"style": style} if style else {}
-        rows.append([InlineKeyboardButton(text=label, url=urls[key], **kw)])
+        rows.append([_button(label, urls[key], style, premium)])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -214,13 +273,24 @@ async def _series_posted(ref: str) -> bool:
     return row is not None
 
 
-async def build(kind: str, now: float):
-    """('text', text, kb) | ('photo', path, caption, kb, ref) | None (честно постить нечего)."""
-    lg = lang()
+@dataclass(frozen=True)
+class Post:
+    """One built post: plain Telegram HTML (ordinary emoji). ``send`` adds the premium layer."""
+    kind: str
+    lang: str
+    text: str
+    photo: str | None = None
+    ref: str | None = None
+
+
+async def build(kind: str, now: float, lg: str | None = None, tag: str = "") -> Post | None:
+    """The post for ``kind`` in caption language ``lg``, or None (честно постить нечего).
+    ``tag`` — the target's slot tag: a series already posted to THAT target is not built again."""
+    lg = _lang(lg) if lg else lang()
     if kind == "morning":
         day = datetime.fromtimestamp(now, results.KYIV).toordinal()
         texts = MORNING[lg]
-        return "text", f"{texts[day % len(texts)]}\n\n{MORNING_RISK[lg]}", keyboard("morning")
+        return Post(kind, lg, f"{texts[day % len(texts)]}\n\n{MORNING_RISK[lg]}")
     if kind == "promo":
         p = promo()
         today = datetime.fromtimestamp(now, results.KYIV).date()
@@ -228,7 +298,7 @@ async def build(kind: str, now: float):
             return None
         from bot.services import channel_copy
         style = "official" if today.weekday() == 3 else "community"
-        return "text", channel_copy.promo_caption(p, lg, links(), style), keyboard("promo")
+        return Post(kind, lg, channel_copy.promo_caption(p, lg, links(), style))
     var = Path(tempfile.gettempdir()) / "mint-channel"
     from bot.services import channel_cards
     help_line = bool(_help_url())
@@ -239,52 +309,83 @@ async def build(kind: str, now: float):
         pairs = await results.asset_names(sorted({t.asset_id for t in s.trades if t.asset_id is not None}))
         if kind == "daystats":
             path = await asyncio.to_thread(channel_cards.render_day, s, var / "daystats.png", card_lang(), pairs=pairs)
-            return "photo", str(path), results.day_caption(s, lg, help_line), keyboard(kind), s.day
+            return Post(kind, lg, results.day_caption(s, lg, help_line), str(path), s.day)
         if kind == "weekstats":
             path = await asyncio.to_thread(channel_cards.render_day, s, var / "weekstats.png", card_lang(), pairs=pairs)
-            return "photo", str(path), results.week_caption(s, lg, help_line), keyboard(kind), s.period
+            return Post(kind, lg, results.week_caption(s, lg, help_line), str(path), s.period)
         path = await asyncio.to_thread(channel_cards.render_table, s, var / "daytrades.png", card_lang(), pairs=pairs)
-        return "photo", str(path), results.table_caption(s, lg), keyboard(kind), s.day
+        return Post(kind, lg, results.table_caption(s, lg), str(path), s.day)
     if kind == "series":
         s = await results.series(now)
         if s is None:
             return None
         ref = f"{s.trades[0].id}-{s.trades[-1].id}"
-        if await _series_posted(ref):
+        if await _series_posted(ref + tag):
             return None
         pairs = await results.asset_names([s.trades[0].asset_id])
         path = await asyncio.to_thread(channel_cards.render_series, s, var / "series.png", card_lang(), pairs=pairs)
-        return "photo", str(path), results.series_caption(s, lg), keyboard(kind), ref
+        return Post(kind, lg, results.series_caption(s, lg), str(path), ref)
     raise KeyError(kind)
 
 
-async def publish(bot, kind: str, now: float, key: str | None = None) -> str:
-    """Опубликовать ``kind`` один раз за ``key``: posted / skipped / duplicate / failed / off."""
-    chat = target()
+async def send(post: Post, send_photo, send_text, premium: bool | None = None):
+    """Deliver ``post`` with Binodex premium emoji (caption ``<tg-emoji>`` + button icons).
+
+    If Telegram refuses that version (a bot without the right to custom emoji in this chat gets
+    a Bad Request), the same post goes again with ordinary emoji — the post itself is never lost.
+    ``send_photo(photo, caption, kb)`` / ``send_text(text, kb)`` do the actual call."""
+    from bot.services.channel_copy import premium as with_premium
+    premium = premium_on() if premium is None else premium
+    variants = [(with_premium(post.text), keyboard(post.kind, post.lang, True))] if premium else []
+    variants.append((post.text, keyboard(post.kind, post.lang, False)))
+    for i, (text, kb) in enumerate(variants):
+        try:
+            if post.photo:
+                return await send_photo(FSInputFile(post.photo), text, kb)
+            return await send_text(text, kb)
+        except TelegramBadRequest as exc:
+            if i == len(variants) - 1:
+                raise
+            logger.warning("channel post %s: premium emoji refused (%s) — sending ordinary emoji", post.kind, exc)
+    raise RuntimeError("unreachable")
+
+
+def _to_chat(bot, chat):
+    async def photo(file, caption, kb):
+        return await bot.send_photo(chat, file, caption=caption, reply_markup=kb, parse_mode="HTML")
+
+    async def text(body, kb):
+        return await bot.send_message(chat, body, reply_markup=kb, parse_mode="HTML",
+                                      disable_web_page_preview=True)
+    return photo, text
+
+
+async def publish(bot, kind: str, now: float, key: str | None = None,
+                  chat=None, lg: str | None = None, tag: str | None = None) -> str:
+    """Опубликовать ``kind`` один раз за ``key`` в одну цель: posted / skipped / duplicate / failed / off.
+    Без chat — первая цель из ``targets()`` (старое поведение: один канал)."""
     if chat is None:
-        return "off"
+        found = targets()
+        if not found:
+            return "off"
+        chat, lg, tag = found[0]
+    tag = tag or ""
     key = key or due(kind, now) or datetime.fromtimestamp(now, results.KYIV).strftime("%Y-%m-%d") + "#manual"
-    if not await _claim(kind, key, now):
+    slot = key + tag
+    if not await _claim(kind, slot, now):
         return "duplicate"
     try:
-        built = await build(kind, now)
-        if built is None:
-            await _settle(kind, key, 0)       # нечего постить честно: помним, не повторяем
+        post = await build(kind, now, lg, tag)
+        if post is None:
+            await _settle(kind, slot, 0)       # нечего постить честно: помним, не повторяем
             return "skipped"
-        if built[0] == "photo":
-            _, path, caption, kb, ref = built
-            msg = await bot.send_photo(chat, FSInputFile(path), caption=caption, reply_markup=kb, parse_mode="HTML")
-        else:
-            _, text, kb = built
-            ref = None
-            msg = await bot.send_message(chat, text, reply_markup=kb, parse_mode="HTML",
-                                         disable_web_page_preview=True)
+        msg = await send(post, *_to_chat(bot, chat))
     except Exception as exc:  # noqa: BLE001 — освободить слот, повторить позже
-        await _settle(kind, key, None)
-        _failed[kind] = now
-        logger.warning("channel autopost %s %s failed: %s", kind, key, exc)
+        await _settle(kind, slot, None)
+        _failed[(kind, tag)] = now
+        logger.warning("channel autopost %s %s → %s failed: %s", kind, key, chat, exc)
         return "failed"
-    await _settle(kind, key, msg.message_id, ref)
+    await _settle(kind, slot, msg.message_id, (post.ref + tag) if post.ref else None)
     logger.info("channel autopost %s %s → %s", kind, key, chat)
     return "posted"
 
@@ -294,15 +395,16 @@ async def tick(bot, now: float | None = None) -> list[tuple[str, str]]:
     if not enabled():
         return []
     out = []
-    for kind in SCHEDULE:
-        if kind in PHOTO and not results.source_buids():
-            continue
-        if kind == "promo" and promo() is None:
-            continue
-        key = due(kind, now)
-        if key is None or now - _failed.get(kind, 0) < RETRY_S:
-            continue
-        out.append((kind, await publish(bot, kind, now, key)))
+    for chat, lg, tag in targets():
+        for kind in SCHEDULE:
+            if kind in PHOTO and not results.source_buids():
+                continue
+            if kind == "promo" and promo() is None:
+                continue
+            key = due(kind, now)
+            if key is None or now - _failed.get((kind, tag), 0) < RETRY_S:
+                continue
+            out.append((kind, await publish(bot, kind, now, key, chat, lg, tag)))
     return out
 
 
@@ -327,36 +429,78 @@ NOTHING = {
 }
 
 
+def _when(ts: int) -> str:
+    return datetime.fromtimestamp(ts, results.KYIV).strftime("%d.%m %H:%M")
+
+
+async def _source_lines(now: float) -> list[str]:
+    """Состояние счетов-источников: без живого входа trade_sync не тянет новые сделки."""
+    out = []
+    for buid, exp, last in await results.source_status():
+        if exp is None:
+            state = "не вошёл в бота с этого счёта — сделки не подтягиваются"
+        elif exp <= now + 120:
+            state = f"вход истёк {_when(exp)} — новые сделки не подтягиваются, войди в бота с этого счёта заново"
+        elif exp >= results.NO_EXPIRY:
+            state = "вход действует"
+        else:
+            state = f"вход действует до {_when(exp)}"
+        tail = f"; последняя сделка в базе {_when(last)}" if last else "; сделок в базе нет"
+        out.append(f"Счёт {buid}: {state}{tail}.")
+    return out
+
+
 @router.message(Command("postpreview"))
 async def cmd_postpreview(message: Message, command: CommandObject) -> None:
-    """/postpreview [series|daystats|daytrades|weekstats|promo|morning|all] — пост приходит ВАМ в личку,
-    в канал ничего не уходит и слот расписания не занимается (только владельцам)."""
+    """/postpreview [вид|all] [ru|en] [@чат|-100…] — пост приходит ВАМ в личку (или в указанный вами
+    тестовый чат), слот расписания не занимается (только владельцам). Вид: series, daystats, daytrades,
+    weekstats, promo, morning. Язык по умолчанию — первой цели автопостов."""
     from bot.autopilot import core
     if not await core.is_owner(message.from_user.id):
         return
-    arg = (command.args or "").strip().lower()
-    kinds = PREVIEW_KINDS if arg in ("", "all") else tuple(k for k in PREVIEW_KINDS if k == arg)
-    if not kinds:
-        await message.answer("Виды: " + ", ".join(PREVIEW_KINDS) + ", all")
+    args = (command.args or "").split()
+    kind_arg = next((a.lower() for a in args if a.lower() in PREVIEW_KINDS + ("all",)), "all")
+    lg = next((a.lower() for a in args if a.lower() in ("ru", "en")), None)
+    dest = next((c for c in (_chat(a) for a in args) if c is not None), None)
+    unknown = [a for a in args if a.lower() not in PREVIEW_KINDS + ("all", "ru", "en") and _chat(a) is None]
+    if unknown:
+        await message.answer("Формат: /postpreview [" + "|".join(PREVIEW_KINDS) + "|all] [ru|en] [@чат или -100…]")
         return
+    kinds = PREVIEW_KINDS if kind_arg == "all" else (kind_arg,)
+    if lg is None:
+        found = targets()
+        lg = found[0][1] if found else lang()
     now = time.time()
+    if dest is None:
+        async def to_photo(file, caption, kb):
+            return await message.answer_photo(file, caption=caption, reply_markup=kb, parse_mode="HTML")
+
+        async def to_text(body, kb):
+            return await message.answer(body, reply_markup=kb, parse_mode="HTML", disable_web_page_preview=True)
+        senders = (to_photo, to_text)
+    else:
+        senders = _to_chat(message.bot, dest)
+    if any(k in PHOTO for k in kinds) and results.source_buids():
+        for line in await _source_lines(now):
+            await message.answer(line)
     for kind in kinds:
         if kind in PHOTO and not results.source_buids():
             await message.answer(f"{kind}: CHANNEL_RESULTS_BUIDS пуст — реальных сделок для поста нет.")
             continue
         try:
-            built = await build(kind, now)
+            post = await build(kind, now, lg)
         except Exception as exc:  # noqa: BLE001 — превью не должно ронять бота
             logger.warning("post preview %s failed: %s", kind, exc)
             await message.answer(f"{kind}: не получилось собрать пост ({type(exc).__name__}).")
             continue
-        if built is None:
+        if post is None:
             await message.answer(f"{kind}: поста не будет — {NOTHING.get(kind, 'нечего показать')}.")
             continue
-        if built[0] == "photo":
-            _, path, caption, kb, _ref = built
-            await message.answer_photo(FSInputFile(path), caption=caption, reply_markup=kb, parse_mode="HTML")
-        else:
-            _, text, kb = built
-            await message.answer(text, reply_markup=kb, parse_mode="HTML", disable_web_page_preview=True)
-    await message.answer("Это превью: в канал ничего не отправлено.")
+        try:
+            await send(post, *senders)
+        except Exception as exc:  # noqa: BLE001 — например, бот не админ тестового чата
+            logger.warning("post preview %s → %s failed: %s", kind, dest, exc)
+            await message.answer(f"{kind}: Telegram не принял пост ({type(exc).__name__}: "
+                                 f"{html.escape(str(exc)[:120])}).")
+    where = "тебе в личку" if dest is None else f"в {html.escape(str(dest))}"
+    await message.answer(f"Это превью: отправлено {where}, слоты расписания не заняты.")

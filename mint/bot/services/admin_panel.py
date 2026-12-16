@@ -90,7 +90,7 @@ async def attention(role: str) -> dict:
 
 # ─────────────────────────── «Переменные» ───────────────────────────
 _DISPLAY_BOOLEAN = frozenset({
-    "channel_posts_enabled", "channel_results_demo", "editor_posts_enabled",
+    "channel_posts_enabled", "channel_premium_emoji", "channel_results_demo", "editor_posts_enabled",
     "live_trading_enabled", "mint_extras_enabled", "result_push_enabled",
     "warm_push_enabled", "wheel_announce_enabled", "wheel_push_enabled",
 })

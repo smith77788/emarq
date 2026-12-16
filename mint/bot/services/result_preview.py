@@ -172,6 +172,8 @@ def render_posts(trades: list[Trade], day: str, out: Path, *, pairs: dict[int, d
         paths.append(render_post(png, caption, btns(kind), out / f"{tag}post-{name}-{lang}.png",
                                  channel="MINT · preview" + (" · SAMPLE" if sample else "")))
         log.append(f"<h3>{name}</h3><pre>{caption.replace('&', '&amp;').replace('<', '&lt;')}</pre>")
+        sent = copy.premium(caption)   # what Telegram gets: Binodex premium emoji, glyph as fallback
+        log.append(f"<h4>{name}, as sent (premium emoji)</h4><pre>{sent.replace('&', '&amp;').replace('<', '&lt;')}</pre>")
     (out / f"{tag}captions-{lang}.html").write_text("\n".join(log), encoding="utf-8")
     return paths
 

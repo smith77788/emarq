@@ -54,6 +54,7 @@ class Autoposts(unittest.IsolatedAsyncioTestCase):
         settings.channel_promo_terms = ""; settings.channel_promo_until = ""
         settings.channel_promo_min_deposit = ""; settings.channel_promo_max_bonus = ""
         settings.channel_website_url = ""; settings.channel_ios_url = ""; settings.channel_android_url = ""
+        settings.channel_posts_targets = ""; settings.channel_premium_emoji = False
         await init_db(); core.reset(); await core.init(); await channel.init()
         trade_sync._ready = False; await trade_sync.ensure_table()
         await cp.init(); cp._failed.clear()
@@ -182,6 +183,61 @@ class Autoposts(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await cp.tick(self.bot, now + 60), [])            # retry backoff
         self.bot.send_message.side_effect = None
         self.assertEqual(await cp.tick(self.bot, now + cp.RETRY_S + 1), [("morning", "posted")])
+
+    async def test_premium_emoji_in_caption_and_buttons(self):
+        settings.channel_premium_emoji = True
+        now = kyiv(2026, 12, 10, 10, 5)
+        self.assertEqual(await cp.tick(self.bot, now), [("morning", "posted")])
+        args, kw = self.bot.send_message.await_args
+        self.assertIn('<tg-emoji emoji-id="', args[1])
+        btn = kw["reply_markup"].inline_keyboard[0][0]
+        self.assertEqual(btn.icon_custom_emoji_id, "5445284980978621387")   # the product's one rocket
+        self.assertFalse(btn.text.startswith("🚀"), btn.text)
+
+    async def test_premium_refused_falls_back_to_plain(self):
+        from aiogram.exceptions import TelegramBadRequest
+        settings.channel_premium_emoji = True
+        ok = SimpleNamespace(message_id=9)
+        self.bot.send_message.side_effect = [TelegramBadRequest(method=None, message="Bad Request: DOCUMENT_INVALID"), ok]
+        self.assertEqual(await cp.tick(self.bot, kyiv(2026, 12, 10, 10, 5)), [("morning", "posted")])
+        self.assertEqual(self.bot.send_message.await_count, 2)
+        args, kw = self.bot.send_message.await_args
+        self.assertNotIn("tg-emoji", args[1])
+        btn = kw["reply_markup"].inline_keyboard[0][0]
+        self.assertIsNone(btn.icon_custom_emoji_id)
+        self.assertTrue(btn.text.startswith("🚀"), btn.text)
+
+    async def test_several_targets_each_once_in_own_language(self):
+        settings.channel_posts_targets = "-1003000000001:ru, @our_channel_en:en, junk"
+        now = kyiv(2026, 12, 10, 10, 5)
+        self.assertEqual(await cp.tick(self.bot, now), [("morning", "posted"), ("morning", "posted")])
+        sent = {c.args[0]: c.args[1] for c in self.bot.send_message.await_args_list}
+        self.assertEqual(set(sent), {-1003000000001, "@our_channel_en"})
+        self.assertIn("риск", sent[-1003000000001].lower())
+        self.assertIn("risk", sent["@our_channel_en"].lower())
+        self.assertEqual(await cp.tick(self.bot, now + 60), [("morning", "duplicate"), ("morning", "duplicate")])
+
+    async def test_one_target_failing_does_not_block_another(self):
+        settings.channel_posts_targets = "-1003000000001:ru,@our_channel_en:en"
+        async def flaky(chat, text, **kw):
+            if chat == -1003000000001:
+                raise RuntimeError("chat not found")
+            return SimpleNamespace(message_id=7)
+        self.bot.send_message.side_effect = flaky
+        now = kyiv(2026, 12, 10, 10, 5)
+        self.assertEqual(await cp.tick(self.bot, now), [("morning", "failed"), ("morning", "posted")])
+        self.bot.send_message.side_effect = None
+        out = await cp.tick(self.bot, now + cp.RETRY_S + 1)
+        self.assertEqual(out, [("morning", "posted"), ("morning", "duplicate")])
+
+    async def test_series_goes_to_each_target_once(self):
+        settings.channel_results_buids = "555"
+        settings.channel_posts_targets = "-1003000000001:ru,@our_channel_en:en"
+        t0 = kyiv(2026, 12, 10, 13, 0)
+        await add(1, 555, 100, 92, t0)
+        self.assertEqual(await cp.tick(self.bot, kyiv(2026, 12, 10, 14, 5)), [("series", "posted"), ("series", "posted")])
+        self.assertEqual(await cp.tick(self.bot, kyiv(2026, 12, 10, 20, 5)), [("series", "skipped"), ("series", "skipped")])
+        self.assertEqual(self.bot.send_photo.await_count, 2)
 
 unittest.main(argv=["x"], exit=True)
 '''

@@ -30,6 +30,7 @@ from bot.services.result_model import (CENT, KYIV, SERIES_GAP_S, Summary, Trade,
 logger = logging.getLogger(__name__)
 
 SERIES_LOOKBACK_S = 24 * 3600   # a series older than this is not "today's result"
+NO_EXPIRY = 4102444800          # 2100-01-01: a token stored without an expiry date
 
 
 def _dec(x: Any) -> Decimal:
@@ -68,6 +69,32 @@ async def rows(buids: list[int], demo: bool, since: int, until: int) -> list[Tra
 
 
 _rows = rows   # old name, kept for callers/tests
+
+
+async def source_status() -> list[tuple[int, int | None, int | None]]:
+    """[(buid, sign-in valid until, last synced close)] for each source account.
+
+    Valid-until is None when the account isn't signed in to the bot at all, NO_EXPIRY when its
+    token has no expiry date.
+
+    trade_sync pulls trades only while the account's sign-in in the bot is still valid, so
+    an expired one means the posts stop getting new trades; /postpreview says so."""
+    from bot.db.database import _db_file
+    from bot.services import trade_sync
+    await trade_sync.ensure_table()
+    out = []
+    async with aiosqlite.connect(_db_file(), timeout=30) as db:
+        for buid in source_buids():
+            try:
+                async with db.execute("SELECT MAX(COALESCE(token_expires_at, ?)) FROM leads "
+                                      "WHERE binodex_user_id=? AND access_token_enc IS NOT NULL", (NO_EXPIRY, buid)) as cur:
+                    exp = (await cur.fetchone())[0]
+            except aiosqlite.OperationalError:      # no leads table (fresh DB)
+                exp = None
+            async with db.execute("SELECT MAX(close_ts) FROM trades WHERE buid=?", (buid,)) as cur:
+                last = (await cur.fetchone())[0]
+            out.append((buid, int(exp) if exp is not None else None, int(last) if last else None))
+    return out
 
 
 _all_pairs: tuple[float, dict[int, dict[str, Any]]] = (0.0, {})

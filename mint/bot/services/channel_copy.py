@@ -18,14 +18,20 @@ Not written, whatever the references do:
 
 A promo post is built only from the code, bonus and terms the owner put in config, and its
 deadline only from the configured end date. Pure stdlib: no aiogram, no settings.
+
+Captions are written with ordinary emoji. ``premium()`` swaps the ones that have a Binodex premium
+(custom) emoji in ``bot.premium_emoji`` for ``<tg-emoji>`` tags, keeping the ordinary emoji inside
+as the fallback; the sender keeps the plain text to resend if Telegram refuses the custom ones.
 """
 from __future__ import annotations
 
 import html
+import re
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
+from bot import premium_emoji as pe
 from bot.services.result_model import CENT, Summary
 
 FIRE = "🔥🔥🔥"
@@ -170,12 +176,12 @@ def table_caption(s: Summary, lang: str = "en", shown: int = 15) -> str:
     d = _day(s)
     when = day_label(d, lang) if d else s.period
     if lang == "ru":
-        lines = [f"🧾 <b>Все сделки бота за {when}: {money(s.net, lang, sign=True)}</b>", _counts(s, lang),
+        lines = [f"📊 <b>Все сделки бота за {when}: {money(s.net, lang, sign=True)}</b>", _counts(s, lang),
                  "Каждая строка — сделка со счёта, минусы тоже."]
         if s.n > shown:
             lines.append(f"На картинке последние {shown}, итог — по всем {s.n}.")
     else:
-        lines = [f"🧾 <b>Every bot trade of {when}: {money(s.net, lang, sign=True)}</b>", _counts(s, lang),
+        lines = [f"📊 <b>Every bot trade of {when}: {money(s.net, lang, sign=True)}</b>", _counts(s, lang),
                  "Each row is a trade from the account, losses too."]
         if s.n > shown:
             lines.append(f"The image shows the latest {shown}; the total covers all {s.n}.")
@@ -208,8 +214,8 @@ class Links:
 
 
 def links_row(links: Links, lang: str = "en") -> str:
-    """Official format: «🛡 Website 📱 iOS app 🤖 Android App» — only links that are configured."""
-    items = [("🛡", "Website" if lang != "ru" else "Сайт", links.website),
+    """Official format: «🌍 Website 📱 iOS app 🤖 Android App» — only links that are configured."""
+    items = [("🌍", "Website" if lang != "ru" else "Сайт", links.website),
              ("📱", "iOS app", links.ios), ("🤖", "Android App", links.android)]
     parts = [f'{icon} <a href="{html.escape(url, quote=True)}">{name}</a>' for icon, name, url in items if url]
     return "  ".join(parts)
@@ -275,9 +281,9 @@ def promo_caption(p: Promo, lang: str = "en", links: Links | None = None, style:
 # «JOIN TO COPYTRADING», «START COPYTRADING», «TEXT ME», «Binodex App ↗».
 BUTTONS = {
     "ru": {"demo": "🚀 Запустить АВТОТРЕЙД ДЕМО", "deposit": "💰 Внести депозит", "join": "💎 Регистрация",
-           "help": "✉️ Написать нам", "bonus": "🎁 Активировать бонус"},
+           "help": "📨 Написать нам", "bonus": "🎁 Активировать бонус"},
     "en": {"demo": "🚀 START COPYTRADING", "deposit": "💰 DEPOSIT", "join": "💎 JOIN US",
-           "help": "✉️ TEXT US", "bonus": "🎁 ACTIVATE BONUS"},
+           "help": "📨 TEXT US", "bonus": "🎁 ACTIVATE BONUS"},
 }
 
 
@@ -298,3 +304,50 @@ LAYOUT = {
 def buttons_for(kind: str, lang: str, available: set[str]) -> list[tuple[str, str, str | None]]:
     """[(key, label, style)] for ``kind``, keeping only buttons whose target link exists."""
     return [(k, button(k, lang), st) for k, st in LAYOUT.get(kind, ()) if k in available]
+
+
+# ─────────────────────────── premium (custom) emoji ───────────────────────────
+# Ordinary glyph → Binodex premium emoji id from ``bot.premium_emoji`` (ids the owner sent the bot;
+# the registry is the allow-list, ``pe.emoji`` refuses anything else). Glyphs with no premium twin
+# in the registry (➡️ ⬅️ 💲 ☀️ ☕) stay ordinary.
+PREMIUM: dict[str, str] = {
+    "🔥": pe.FIRE, "👇": pe.FINGER_DOWN, "🚀": pe.ROCKET, "💰": pe.MONEY, "🎁": pe.GIFT,
+    "💎": pe.DIAMOND, "✅": pe.CHECK, "⭐": pe.STAR, "📱": pe.PHONE, "🤖": pe.ROBOT,
+    "📨": pe.INCOMING_ENVELOPE, "🌍": pe.GLOBE, "📊": pe.CHART_BARS, "📈": pe.CHART_UP,
+    "⚡": pe.BOLT, "👋": pe.HAND_WAVE,
+}
+_GLYPH = re.compile("(" + "|".join(re.escape(g) for g in sorted(PREMIUM, key=len, reverse=True)) + ")\ufe0f?")
+_TAG = re.compile(r"(<[^>]+>)")
+
+
+def premium(text: str) -> str:
+    """Telegram HTML with every known glyph wrapped in ``<tg-emoji>`` (fallback = the glyph itself).
+
+    Only text between tags is touched: never a tag, an attribute or the inside of ``<code>`` / an
+    existing ``<tg-emoji>``. Clients that can't show custom emoji show the glyph, so the post reads
+    the same either way."""
+    out: list[str] = []
+    skip = 0
+    for part in _TAG.split(text):
+        if part.startswith("<") and part.endswith(">"):
+            name = part[1:].split(None, 1)[0].rstrip(">").lower() if len(part) > 2 else ""
+            if name in ("code", "tg-emoji", "pre"):
+                skip += 1
+            elif name in ("/code", "/tg-emoji", "/pre"):
+                skip = max(0, skip - 1)
+            out.append(part)
+        elif skip or not part:
+            out.append(part)
+        else:
+            out.append(_GLYPH.sub(lambda m: pe.emoji(PREMIUM[m.group(1)], m.group(0)), part))
+    return "".join(out)
+
+
+def split_icon(label: str) -> tuple[str, str | None]:
+    """Button label → (label, premium icon id). «🚀 START» → («START», ROCKET id); no twin → (label, None).
+
+    Telegram draws ``icon_custom_emoji_id`` in front of the text, so the glyph leaves the label."""
+    m = _GLYPH.match(label)
+    if not m:
+        return label, None
+    return label[m.end():].lstrip(), PREMIUM[m.group(1)]

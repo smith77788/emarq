@@ -40,6 +40,12 @@ class Settings(BaseSettings):
     # Выключено по умолчанию; тумблер «Автопосты в канал» в админке перекрывает. Язык постов: en|ru.
     channel_posts_enabled: bool = Field(default=False)
     channel_posts_lang: str = Field(default="en")
+    # Куда автопосты: «-1001234567890:ru,@our_channel_en:en» (чат и необязательный язык подписей).
+    # Пусто → один канал автопилота (/apchannel → CHANNEL_ID → /channel → COMMUNITY_URL) на CHANNEL_POSTS_LANG.
+    channel_posts_targets: str = Field(default="")
+    # Премиум-эмодзи Binodex (bot/premium_emoji.py) в подписях и на кнопках автопостов; если Telegram
+    # их не принял — тот же пост уходит с обычными эмодзи. false → сразу обычные.
+    channel_premium_emoji: bool = Field(default=True)
     # Язык самих карточек. По умолчанию en — как интерфейс платформы на скриншотах-референсах
     # (подпись к посту при этом на CHANNEL_POSTS_LANG). ru — полностью русские карточки.
     channel_cards_lang: str = Field(default="en")
