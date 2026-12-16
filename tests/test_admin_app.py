@@ -199,9 +199,64 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('opaque_private_diagnostic', json.dumps(d))
         self.assertNotIn('sensitive_provider_exception', json.dumps(d))
 
+    async def test_profit_visual_composer(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from bot.editor import profit_web
+        self.assertEqual((await self.call('editor','profit_config'))[0],403)
+        self.assertEqual((await self.call('lead','profit_generate'))[0],403)
+        st,cfg=await self.call('owner','profit_config')
+        self.assertEqual(st,200)
+        self.assertEqual(len(cfg['themes']),6)
+        self.assertTrue(cfg['templates'])
+        st,d=await self.call('owner','profit_generate',mode='text',theme='premium')
+        self.assertEqual(st,200)
+        self.assertIn('id',d)
+        did=d['id']
+        bot=SimpleNamespace(session=SimpleNamespace(close=AsyncMock()),
+                            send_message=AsyncMock(return_value=SimpleNamespace(message_id=41)))
+        with patch.object(admin_ops,'_bot',return_value=bot):
+            st,p=await self.call('owner','profit_prepare',id=did,note='Test',button_text='Go',button_url='http://example.org',target='self')
+            self.assertIn('error',p)
+            st,p=await self.call('owner','profit_prepare',id=did,note='First',button_text='Go',button_url='https://example.org',target='self')
+            self.assertIn('revision',p)
+            old=p['revision']
+            st,p=await self.call('owner','profit_prepare',id=did,note='Second',button_text='Go',button_url='https://example.org',target='self')
+            self.assertNotEqual(p['revision'],old)
+            st,bad=await self.call('owner','profit_send',id=did,revision=old)
+            self.assertIn('error',bad)
+            bot.send_message.assert_not_called()
+            await runtime_flags.set_flag(runtime_flags.HALT,True,100)
+            st,bad=await self.call('owner','profit_send',id=did,revision=p['revision'])
+            self.assertIn('error',bad)
+            bot.send_message.assert_not_called()
+            await runtime_flags.set_flag(runtime_flags.HALT,False,100)
+            st,ok=await self.call('owner','profit_send',id=did,revision=p['revision'])
+            self.assertEqual(ok['status'],'sent')
+            self.assertEqual(ok['message_id'],41)
+            self.assertEqual(bot.send_message.call_args.args,(100,'Second'))
+            self.assertEqual(bot.send_message.call_args.kwargs['reply_markup'].inline_keyboard[0][0].url,'https://example.org')
+            st,bad=await self.call('owner','profit_send',id=did,revision=p['revision'])
+            self.assertIn('error',bad)
+            bot.send_message.assert_called_once()
+        st,h=await self.call('owner','profit_history')
+        self.assertEqual(h['items'][0]['status'],'sent')
+        st,d=await self.call('owner','profit_generate',mode='example',theme='gold',entries='EUR/USD +150; BTC/USD -10')
+        self.assertTrue(d['image'])
+        self.assertIn('Условный пример',d['captions'][0])
+        st,opened=await self.call('owner','profit_open',id=d['id'])
+        self.assertEqual(opened['image'],d['image'])
+        with patch.object(profit_web,'target_for',AsyncMock(return_value=(-1001,'Channel'))),patch.object(admin_ops,'_bot',return_value=bot):
+            st,p=await self.call('owner','profit_prepare',id=d['id'],note='',target='channel')
+            self.assertIn('error',p)
+        st,c=await self.call('owner','profit_cancel',id=d['id'])
+        self.assertTrue(c['ok'])
+        self.assertIn('error',(await profit_web.handle('profit_open',300,{'id':did})))
+        self.assertEqual((await self.call('editor','channel_schedule',zone='UTC',hours='12:00'))[0],403)
+
     async def test_page_shell(self):
         text = await (await self.client.get('/admin-app')).text()
-        self.assertIn('const SECTIONS=', text); self.assertNotIn('/*__JS__*/', text); self.assertNotIn('/*__CSS__*/', text)
+        self.assertIn('const SECTIONS=', text); self.assertIn('id="psgenerate"',text); self.assertIn('profit_history',text); self.assertNotIn('/*__JS__*/', text); self.assertNotIn('/*__CSS__*/', text)
 unittest.main()
 '''
     env = {**os.environ, 'PYTHONPATH': str(Path(__file__).resolve().parents[1]/'mint'), 'DB_PATH': str(tmp_path/'adm.db')}
