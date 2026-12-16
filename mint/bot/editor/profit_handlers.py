@@ -13,6 +13,7 @@ from bot.admin_access import Staff, audit
 from bot.editor import store, service
 from bot.editor.profit_studio import Result, author_captions, next_caption
 from bot.editor.profit_design import THEMES, render
+from bot.editor.profit_series import example_entries, verified_entries, render_series, series_caption
 from bot.services.broker_api import BrokerError
 from bot.services.auth import ensure_fresh_token
 from bot.services.broker_api import BrokerApi
@@ -35,16 +36,18 @@ def keyboard(rows):
 async def home(message):
     await message.answer("AI Profit Studio · выбери свой счёт", reply_markup=keyboard([
         [("Реальный", "ps:list:real"), ("Демо", "ps:list:demo")],
+        [("Серия REAL", "ps:series:real"), ("Серия DEMO", "ps:series:demo")],
+        [("Свои суммы / пример", "ps:example")],
         [("Мои черновики", "ps:drafts"), ("История публикаций", "ps:history")],
     ]))
 
 
-async def fetch_results(uid, mode):
+async def fetch_results(uid, mode, limit=20):
     token = await ensure_fresh_token(uid)
     if not token:
         raise ValueError("Account not connected")
     async with BrokerApi() as api:
-        data = await api.trades(token, status="closed", is_demo="true" if mode == "demo" else "false", limit=20)
+        data = await api.trades(token, status="closed", is_demo="true" if mode == "demo" else "false", limit=limit)
         assets = {int(a["id"]): a for a in await api.pairs_binary()}
     out = []
     for row in (data if isinstance(data, list) else data.get("trades", [])):
@@ -57,13 +60,77 @@ async def fetch_results(uid, mode):
     return out
 
 
+async def show_series(message, entries, mode, theme):
+    async with _lock:
+        png = await asyncio.wait_for(asyncio.to_thread(render_series, entries, mode, theme), timeout=30)
+    await message.answer_photo(BufferedInputFile(png,filename="profit-series.png"),
+                               caption=series_caption(entries,mode),parse_mode=None)
+
+
+@router.message(Command("profit_example"))
+async def custom_example(message):
+    text = (message.text or "").partition(" ")[2].strip()
+    theme = "premium"
+    if text.split(maxsplit=1) and text.split(maxsplit=1)[0] in THEMES:
+        theme, _, text = text.partition(" ")
+    try:
+        entries = example_entries(text)
+        await show_series(message, entries, "example", theme)
+    except ValueError:
+        await message.answer("Формат: /profit_example EUR/USD +150; BTC/USD +320\n"
+                             "1–8 позиций, суммы в USD. Можно добавить стиль: gold, neon, minimal, terminal, light. "
+                             "Карточка всегда отмечена как условный пример.")
+    except Exception:
+        log.exception("Example card rendering failed")
+        await message.answer("Не удалось создать карточку.")
+
+
+@router.message(Command("profit_series"))
+async def custom_series(message):
+    args = (message.text or "").split()
+    try:
+        if len(args)<3:
+            raise ValueError("Missing arguments")
+        mode, count = args[1], int(args[2])
+        if mode not in {"real","demo"} or not 1<=count<=8:
+            raise ValueError("Invalid selection")
+        tail = args[3:]
+        theme = tail.pop(0) if tail and tail[0] in THEMES else "premium"
+        symbol = " ".join(tail) or None
+        results = await fetch_results(message.from_user.id,mode,limit=100)
+        entries = verified_entries(results,mode,symbol,count)
+        await show_series(message,entries,mode,theme)
+    except ValueError:
+        await message.answer("Формат: /profit_series real 5 gold EUR/USD\n"
+                             "Режим real/demo, 1–8 сделок, стиль и пара необязательны. "
+                             "Проверяются последние 100 закрытых сделок. Если совпадений нет, карточка не создаётся.")
+    except Exception:
+        log.exception("Verified series rendering failed")
+        await message.answer("Не удалось получить подтверждённые сделки. Проверь подключение счёта.")
+
+
 @router.callback_query(F.data.startswith("ps:"))
 async def action(cb):
     await cb.answer()
     uid = cb.from_user.id
     parts = cb.data.split(":")
     try:
-        if len(parts) == 2 and parts[1] in {"drafts", "history"}:
+        if parts == ["ps","example"]:
+            await cb.message.answer("Введи пары и суммы одним сообщением:\n"
+                                    "/profit_example EUR/USD +150; BTC/USD +320\n"
+                                    "До 8 позиций. Это условный пример, не результат реальной торговли.")
+        elif len(parts)==3 and parts[1]=="series" and parts[2] in {"real","demo"}:
+            await cb.message.answer("Выбери количество последних закрытых сделок:",reply_markup=keyboard([
+                [(str(n),f"ps:series:{parts[2]}:{n}") for n in (1,3,5,8)],
+            ]))
+        elif len(parts)==4 and parts[1]=="series" and parts[2] in {"real","demo"} and parts[3] in {"1","3","5","8"}:
+            await cb.message.answer("Выбери стиль серии:",reply_markup=keyboard([
+                [(spec[0],f"ps:series:{parts[2]}:{parts[3]}:{key}")] for key,spec in THEMES.items()
+            ]))
+        elif len(parts)==5 and parts[1]=="series" and parts[2] in {"real","demo"} and parts[3] in {"1","3","5","8"} and parts[4] in THEMES:
+            entries = verified_entries(await fetch_results(uid,parts[2],limit=100),parts[2],count=int(parts[3]))
+            await show_series(cb.message,entries,parts[2],parts[4])
+        elif len(parts) == 2 and parts[1] in {"drafts", "history"}:
             cfg = await store.channel()
             if not cfg or cfg["owner_id"] != uid:
                 await cb.message.answer("Подключи собственный канал.")
