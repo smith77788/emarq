@@ -91,7 +91,7 @@ async def handle(action, uid, body):
         if action=="profit_history":
             async with store.connection() as db:
                 await init(db)
-                rows=await (await db.execute("SELECT id,mode,created,status,target_name,message_id,substr(COALESCE(text,''),1,120) AS preview FROM profit_web_draft WHERE owner=? ORDER BY created DESC LIMIT 50",(uid,))).fetchall()
+                rows=await (await db.execute("SELECT id,mode,created,status,target_name,message_id,substr(COALESCE(text,''),1,120) AS preview FROM profit_web_draft WHERE owner=? ORDER BY created DESC,rowid DESC LIMIT 50",(uid,))).fetchall()
             return {"items":[dict(r) for r in rows]}
         if action=="profit_trades":
             mode=body.get("mode")
@@ -140,7 +140,7 @@ async def handle(action, uid, body):
             did=secrets.token_hex(16)
             async with store.connection() as db:
                 await init(db)
-                await db.execute("DELETE FROM profit_web_draft WHERE owner=? AND status='draft' AND created<?",(uid,int(time.time())-86400))
+                await db.execute("DELETE FROM profit_web_draft WHERE owner=? AND status='cancelled' AND created<?",(uid,int(time.time())-2592000))
                 await db.execute("INSERT INTO profit_web_draft(id,owner,mode,image,captions,created) VALUES(?,?,?,?,?,?)",
                                  (did,uid,mode,png,json.dumps(captions,ensure_ascii=False),int(time.time())))
                 await db.commit()
@@ -160,7 +160,7 @@ async def handle(action, uid, body):
                 cur=await db.execute("UPDATE profit_web_draft SET status='cancelled',image=X'' WHERE id=? AND owner=? AND status='draft'",(did,uid))
                 await db.commit()
             return {"ok":bool(cur.rowcount)}
-        if action=="profit_prepare":
+        if action in {"profit_prepare","profit_save"}:
             if row["status"]!="draft":
                 return fail("Пост уже обработан.")
             # A user may edit the commentary, but not remove the verified factual caption or example disclosure.
@@ -172,10 +172,16 @@ async def handle(action, uid, body):
             if len(note)>3500:
                 raise ValueError("Text too long")
             text=(note+"\n\n" if note and variants[index] else note)+variants[index]
-            if not text or len(text)>(1024 if row["image"] else 3500):
+            if (not text and action=="profit_prepare") or len(text.encode("utf-16-le"))//2>(1024 if row["image"] else 3500):
                 raise ValueError("Текст пуст или слишком длинный (1024 с фото, 3500 без фото).")
             bt,bu=(str(body.get(k,"")).strip() for k in ("button_text","button_url"))
             valid_button(bt,bu)
+            if action=="profit_save":
+                async with store.connection() as db:
+                    cur=await db.execute("UPDATE profit_web_draft SET revision=NULL,text=?,button_text=?,button_url=?,target=NULL,target_name=NULL WHERE id=? AND owner=? AND status='draft'",
+                                         (text,bt,bu,did,uid))
+                    await db.commit()
+                return {"ok":bool(cur.rowcount)}
             bot=admin_ops._bot()
             try:
                 target,name=await target_for(bot,uid,body.get("target","self"))
