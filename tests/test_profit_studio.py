@@ -99,6 +99,34 @@ class Studio(unittest.TestCase):
                     self.assertEqual(im.size,(1080,1350))
                     im.verify()
 
+    def test_terminal_report_contract(self):
+        from bot.editor.terminal_reports import selected_results,summarize,render_report,report_captions
+        a=self.result(id=1,open_timestamp=1699999985000,open_price="1.02")
+        b=self.result(id=2,profit="-10",close_timestamp=1700000015000)
+        c=self.result(id=3,profit="0",close_timestamp=1700000030000)
+        self.assertEqual((a.closed-a.opened).total_seconds(),15)
+        self.assertEqual(a.open_price,Decimal("1.02"))
+        self.assertIsNone(b.opened)
+        rows=selected_results([c,a,b,a],"demo")
+        self.assertEqual([r.trade_id for r in rows],[1,2,3])
+        data=summarize(rows)
+        self.assertEqual(data["total"],Decimal("-1.50"))
+        self.assertEqual(data["volume"],Decimal("30"))
+        self.assertEqual(data["cumulative"],[Decimal(0),Decimal("8.50"),Decimal("-1.50"),Decimal("-1.50")])
+        self.assertEqual((data["wins"],data["losses"],data["streak"]),(1,1,1))
+        for layout,size in (("history",(1080,1030)),("stats_mobile",(1080,1350)),("stats_desktop",(1600,960))):
+            with Image.open(BytesIO(render_report(rows,"demo",layout))) as im:
+                self.assertEqual(im.size,size)
+                im.verify()
+        for lang in ("ru","en"):
+            for caption in report_captions(rows,"demo",lang):
+                self.assertIn("-1.50 USD",caption)
+                self.assertIn("DEMO",caption)
+        with self.assertRaises(ValueError):
+            selected_results([a,self.result(id=2,is_demo=False)],"demo")
+        with self.assertRaises(ValueError):
+            selected_results([a,self.result(id=1,profit="0")],"demo")
+
 class Approval(unittest.IsolatedAsyncioTestCase):
     async def test_atomic_approval(self):
         import hashlib
