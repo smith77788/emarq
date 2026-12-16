@@ -4,6 +4,7 @@ import html
 import time
 import logging
 import hashlib
+import json
 
 from aiogram import F, Router
 from aiogram.filters import Command
@@ -45,7 +46,7 @@ async def fetch_results(uid, mode):
         data = await api.trades(token, status="closed", is_demo="true" if mode == "demo" else "false", limit=20)
         assets = {int(a["id"]): a for a in await api.pairs_binary()}
     out = []
-    for row in data["trades"]:
+    for row in (data if isinstance(data, list) else data.get("trades", [])):
         try:
             result = Result.from_broker(row, assets[int(row["asset_id"])])
             if result.demo == (mode == "demo"):
@@ -89,7 +90,17 @@ async def action(cb):
                 except (BrokerError, ValueError, TypeError, KeyError):
                     log.info("Historical candles unavailable for result card")
                 png = await asyncio.wait_for(asyncio.to_thread(render,result,theme,rows), timeout=30)
-                body = (await author_captions(result))[variant]
+                async with store.connection() as db:
+                    await db.execute("CREATE TABLE IF NOT EXISTS profit_author_cache (owner INTEGER NOT NULL, trade_id INTEGER NOT NULL, mode TEXT NOT NULL, variants TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(owner,trade_id,mode))")
+                    await db.commit()
+                    cached = await (await db.execute("SELECT variants FROM profit_author_cache WHERE owner=? AND trade_id=? AND mode=?", (uid,trade_id,mode))).fetchone()
+                    recent = await (await db.execute("SELECT variants FROM profit_author_cache WHERE owner=? ORDER BY created_at DESC LIMIT 100", (uid,))).fetchall()
+                variants = json.loads(cached[0]) if cached else await author_captions(result, history=[v for row in recent for v in json.loads(row[0])][:100])
+                if not cached:
+                    async with store.connection() as db:
+                        await db.execute("INSERT OR IGNORE INTO profit_author_cache VALUES(?,?,?,?,?)",(uid,trade_id,mode,json.dumps(variants,ensure_ascii=False),int(time.time())))
+                        await db.commit()
+                body = variants[variant]
                 preview = await cb.message.answer_photo(BufferedInputFile(png, filename="profit.png"), caption=body, parse_mode=None)
                 cfg = await store.channel()
                 if not cfg or cfg["owner_id"] != uid:
