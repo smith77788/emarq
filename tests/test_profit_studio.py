@@ -64,6 +64,25 @@ class Studio(unittest.TestCase):
             with Image.open(BytesIO(render(self.result(),"premium",rows))) as im:
                 self.assertEqual(im.size,(1080,1350))
 
+class Approval(unittest.IsolatedAsyncioTestCase):
+    async def test_atomic_approval(self):
+        import hashlib
+        from bot.editor import store
+        from bot.config import settings
+        settings.db_path = "profit-test.db"
+        await store.init()
+        await store.attach(-100123,100,"Test")
+        await store.enable(True)
+        pid = await store.enqueue(-100123,"body","profit",100,status="draft",media_type="photo",media_id="image")
+        rev = hashlib.sha256(b"bodyimage").hexdigest()[:16]
+        self.assertIsNone(await store.claim(pid))
+        self.assertIsNone(await store.claim(pid,profit_revision=rev,profit_owner=200))
+        self.assertIsNone(await store.claim(pid,profit_revision="old",profit_owner=100))
+        self.assertIsNone(await store.claim(now=100))
+        claimed = await store.claim(pid,profit_revision=rev,profit_owner=100)
+        self.assertEqual(claimed["id"],pid)
+        self.assertIsNone(await store.claim(pid,profit_revision=rev,profit_owner=100))
+
 unittest.main()
 '''
     root = Path(__file__).resolve().parents[1]
