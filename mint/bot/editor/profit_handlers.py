@@ -1,0 +1,117 @@
+"""Private owner workflow: select own settled trade, preview, explicitly publish."""
+import asyncio
+import html
+import time
+
+from aiogram import F, Router
+from aiogram.filters import Command
+from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup
+from bot.admin_access import Staff, audit
+from bot.editor import store, service
+from bot.editor.profit_studio import Result, captions, render_png
+from bot.services.auth import ensure_fresh_token
+from bot.services.broker_api import BrokerApi
+
+router = Router(name="profit_studio")
+router.message.filter(F.chat.type == "private", Staff("owner"))
+router.callback_query.filter(F.message.chat.type == "private", Staff("owner"))
+_lock = asyncio.Lock()
+
+
+def keyboard(rows):
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=text, callback_data=data) for text, data in row]
+        for row in rows
+    ])
+
+
+@router.message(Command("profit"))
+async def home(message):
+    await message.answer("AI Profit Studio · выбери свой счёт", reply_markup=keyboard([
+        [("Реальный", "ps:list:real"), ("Демо", "ps:list:demo")],
+    ]))
+
+
+async def fetch_results(uid, mode):
+    token = await ensure_fresh_token(uid)
+    if not token:
+        raise ValueError("Account not connected")
+    async with BrokerApi() as api:
+        data = await api.trades(token, status="closed", is_demo="true" if mode == "demo" else "false", limit=20)
+        assets = {int(a["id"]): a for a in await api.pairs_binary()}
+    out = []
+    for row in data["trades"]:
+        try:
+            result = Result.from_broker(row, assets[int(row["asset_id"])])
+            if result.demo == (mode == "demo"):
+                out.append(result)
+        except (ValueError, KeyError, TypeError, OverflowError):
+            continue
+    return out
+
+
+@router.callback_query(F.data.startswith("ps:"))
+async def action(cb):
+    await cb.answer()
+    uid = cb.from_user.id
+    parts = cb.data.split(":")
+    try:
+        if len(parts) == 3 and parts[1] == "list" and parts[2] in {"real", "demo"}:
+            rows = await fetch_results(uid, parts[2])
+            buttons = [[(f"{r.symbol} · {r.signed}", f"ps:preview:{parts[2]}:{r.trade_id}:0")] for r in rows]
+            await cb.message.answer("Последние закрытые сделки" if rows else "Нет закрытых сделок", reply_markup=keyboard(buttons) if rows else None)
+        elif len(parts) == 5 and parts[1] == "preview" and parts[2] in {"real", "demo"}:
+            mode, trade_id, variant = parts[2], int(parts[3]), int(parts[4]) % 3
+            async with _lock:
+                results = await fetch_results(uid, mode)
+                result = next((r for r in results if r.trade_id == trade_id), None)
+                if result is None:
+                    await cb.message.answer("Сделка не найдена среди последних 20.")
+                    return
+                png = await asyncio.wait_for(render_png(result), timeout=40)
+                body = captions(result)[variant]
+                preview = await cb.message.answer_photo(BufferedInputFile(png, filename="profit.png"), caption=body, parse_mode=None)
+                cfg = await store.channel()
+                if not cfg or cfg["owner_id"] != uid:
+                    await cb.message.answer("Для публикации подключи собственный канал.")
+                    return
+                async with store.connection() as db:
+                    await db.execute("BEGIN IMMEDIATE")
+                    await db.execute("CREATE TABLE IF NOT EXISTS profit_draft (chat_id INTEGER, trade_id INTEGER, post_id INTEGER NOT NULL, PRIMARY KEY(chat_id,trade_id))")
+                    old = await (await db.execute("SELECT post_id FROM profit_draft WHERE chat_id=? AND trade_id=?", (cfg["chat_id"], trade_id))).fetchone()
+                    if old:
+                        pid = old[0]
+                        changed = await db.execute("UPDATE editor_post SET body=?,media_id=? WHERE id=? AND chat_id=? AND status='draft'", (html.escape(body),preview.photo[-1].file_id,pid,cfg["chat_id"]))
+                        if not changed.rowcount:
+                            await cb.message.answer("Для этой сделки публикация уже обработана.")
+                            return
+                    else:
+                        stamp = int(time.time())
+                        while await (await db.execute("SELECT 1 FROM editor_post WHERE chat_id=? AND due_at=?", (cfg["chat_id"],stamp))).fetchone():
+                            stamp += 1
+                        cur = await db.execute("INSERT INTO editor_post(chat_id,body,category,due_at,status,created_at,media_type,media_id) VALUES(?,?,?,?,'draft',?,'photo',?)", (cfg["chat_id"],html.escape(body),"profit",stamp,int(time.time()),preview.photo[-1].file_id))
+                        pid = cur.lastrowid
+                        await db.execute("INSERT INTO profit_draft VALUES(?,?,?)",(cfg["chat_id"],trade_id,pid))
+                    await db.commit()
+                await audit(uid,"profit_draft",pid)
+                await cb.message.answer("Черновик сохранён. Подтверди отправку в канал.",reply_markup=keyboard([
+                    [("Следующий текст",f"ps:preview:{mode}:{trade_id}:{(variant+1)%3}")],
+                    [("Опубликовать",f"ps:send:{pid}")],
+                    [("Назад",f"ps:list:{mode}")],
+                ]))
+        elif len(parts) == 3 and parts[1] == "send":
+            pid = int(parts[2])
+            cfg = await store.channel()
+            if not cfg or cfg["owner_id"] != uid:
+                return
+            async with _lock:
+                async with store.connection() as db:
+                    row = await (await db.execute("SELECT id FROM editor_post WHERE id=? AND chat_id=? AND category='profit' AND status='draft'",(pid,cfg["chat_id"]))).fetchone()
+                if not row:
+                    await cb.message.answer("Черновик недоступен или уже обработан.")
+                    return
+                await audit(uid,"profit_publish_requested",pid)
+                sent = await service.deliver(cb.bot,pid)
+                await cb.message.answer("Опубликовано" if sent else "Не отправлено. Проверь состояние редактора и очередь.")
+    except Exception:
+        await cb.message.answer("Не удалось выполнить операцию. Проверь подключение счёта, API и настройки редактора.")
