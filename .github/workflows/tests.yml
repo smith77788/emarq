@@ -61,6 +61,17 @@ jobs:
           pip install -r requirements.txt -r requirements-ci.txt
       - name: Full release gate
         run: python tools/release_gate.py
+      - name: Render visual acceptance gallery
+        if: success()
+        run: python tools/profit_studio_gallery.py var/profit-qa
+      - name: Upload visual acceptance gallery
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: profit-studio-visual-qa
+          path: var/profit-qa/*.png
+          if-no-files-found: error
+          retention-days: 14
 
   dependency-audit:
     name: dependency audit (pip-audit)
