@@ -74,8 +74,10 @@ def clock(d,x,y):
     d.line((x+16,y+7,x+16,y+17,x+23,y+22),fill=MUTED,width=3,joint="curve")
 
 
-def time_text(value):
-    return value.strftime("%H:%M:%S") if value else "—"
+def time_text(value, reference=None):
+    if not value:
+        return "—"
+    return value.strftime("%d %b %H:%M:%S" if reference and value.date()!=reference.date() else "%H:%M:%S")
 
 
 def elapsed(r):
@@ -114,6 +116,7 @@ def render(rows,mode):
             tag_x=min(744,x+int(d.textlength(pair,font=f))+17)
             d.rounded_rectangle((tag_x,y+29,tag_x+77,y+67),radius=19,fill=LOWER,outline=LINE,width=2)
             text(d,tag_x+38,y+48,"OTC",22,MUTED,500,"mm")
+        text(d,x,y+72,r.closed.strftime("%d %b %Y"),20,MUTED,400)
         side=UP if r.direction=="up" else DOWN
         # Simple direction arrow, not a verification icon.
         yy=y+45
@@ -127,12 +130,12 @@ def render(rows,mode):
         text(d,415,y+101,"Profit",25,MUTED,400)
         c=UP if r.profit>0 else DOWN if r.profit<0 else MUTED
         text(d,415,y+137,cash(r.profit,True),37,c,600,max_width=365)
-        pct=f"{r.profit/r.amount*Decimal(100):+.1f}%"
+        pct=f"{r.profit/r.amount*Decimal(100):+.1f}".removesuffix(".0")+"%"
         d.rounded_rectangle((808,y+132,1008,y+181),radius=24,fill=LOWER,outline=LINE,width=2)
         text(d,908,y+157,pct,25,c,600,"mm",178)
         d.line((43,y+196,1037,y+196),fill=LINE,width=2)
         # Times and duration are strictly sourced, with missing fields shown as unavailable.
-        for j,(label,value) in enumerate((("Opening",time_text(r.opened)),("Closing",time_text(r.closed)),("Duration",elapsed(r)))):
+        for j,(label,value) in enumerate((("Opening",time_text(r.opened,r.closed)),("Closing",time_text(r.closed)),("Duration",elapsed(r)))):
             xx=69+j*325
             if j:
                 d.line((xx-14,y+208,xx-14,y+252),fill=LINE,width=2)
@@ -142,7 +145,7 @@ def render(rows,mode):
     y=height-BOTTOM+12
     d.line((42,y,1038,y),fill=LINE,width=2)
     text(d,42,y+19,f"{len(rows)} selected trades  ·  Broker API data",24,FG,500)
-    text(d,42,y+55,"Independent EMARQ report. Not a broker screenshot.",22,MUTED,400)
+    text(d,42,y+55,"Independent EMARQ report · not a broker screenshot · loss risk.",22,MUTED,400)
     buf=BytesIO()
     im.save(buf,format="PNG",optimize=True)
     return buf.getvalue()
