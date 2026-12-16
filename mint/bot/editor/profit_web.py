@@ -15,7 +15,8 @@ from bot.editor.profit_design import THEMES, render
 from bot.editor.profit_handlers import fetch_results
 from bot.editor.profit_series import example_entries, verified_entries, render_series, series_caption
 from bot.editor.profit_studio import author_captions
-from bot.editor.terminal_reports import FORMATS, render_report, report_captions
+from bot.editor.terminal_reports import FORMATS, render_report, report_captions, period_report, period_captions
+from bot.editor.report_period import fetch_period
 from bot.editor.content import ARTICLES
 from bot.services.broker_api import BrokerApi, BrokerError
 from bot.services import admin_ops, runtime_flags
@@ -104,6 +105,11 @@ async def handle(action, uid, body):
         if action=="profit_generate":
             mode,theme=body.get("mode"),body.get("theme")
             layout=body.get("layout","classic")
+            period=body.get("period","selected")
+            if period not in {"selected","today","7d","30d"}:
+                raise ValueError("Выбери период.")
+            if period!="selected" and (mode not in {"real","demo"} or layout not in {"stats_mobile","stats_desktop"}):
+                raise ValueError("Период доступен для статистики REAL/DEMO.")
             if layout not in {"classic",*FORMATS}:
                 raise ValueError("Выбери формат отчёта.")
             if mode not in {"real","demo","example","text"} or theme not in THEMES:
@@ -116,6 +122,10 @@ async def handle(action, uid, body):
                 elif mode=="text":
                     png=b""
                     captions=[""]
+                elif period!="selected":
+                    rows,start,end=await fetch_period(uid,mode,period)
+                    png=await asyncio.to_thread(period_report,rows,mode,start,end,layout=="stats_desktop")
+                    captions=period_captions(rows,mode,start,end)
                 else:
                     ids=body.get("ids")
                     if not isinstance(ids,list) or not 1<=len(ids)<=8 or len(set(map(str,ids)))!=len(ids):
