@@ -13,7 +13,7 @@ from bot.editor.profit_design import THEMES, render  # noqa: E402
 from bot.editor.content_formats import TOPICS, artwork, topic_for, promo_topic  # noqa: E402
 
 from io import BytesIO  # noqa: E402
-from bot.editor.terminal_reports import FORMATS, render_report  # noqa: E402
+from bot.editor.terminal_reports import FORMATS, render_report, period_report  # noqa: E402
 
 
 def main():
@@ -66,6 +66,17 @@ def main():
             draw.rectangle((0,0,im.width,30),fill="#7e2635")
             draw.text((16,8),"QA FIXTURE - SYNTHETIC DATA - NOT FOR PUBLICATION",fill="white")
             im.save(out/f"terminal-{layout}-{n}.png")
+    for days in (7,30):
+        end=close+timedelta(days=days-1,hours=12)
+        dated=[Result(i+1,r.symbol,True,r.amount,r.profit,r.direction,
+                      close+timedelta(days=i*(days-1)//4,minutes=15),r.asset_id)
+               for i,r in enumerate(fixtures)]
+        for wide in (False,True):
+            im=Image.open(BytesIO(period_report(dated,"demo",close,end,wide))).convert("RGB")
+            draw=ImageDraw.Draw(im)
+            draw.rectangle((0,0,im.width,30),fill="#7e2635")
+            draw.text((16,8),"QA FIXTURE - SYNTHETIC DATA - NOT FOR PUBLICATION",fill="white")
+            im.save(out/f"period-{days}-{'desktop' if wide else 'mobile'}.png")
 
 
 if __name__ == "__main__":
