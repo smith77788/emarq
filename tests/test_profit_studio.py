@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from io import BytesIO
 from PIL import Image
-from bot.editor.profit_studio import Result, captions
+from bot.editor.profit_studio import Result, captions, next_caption
 from bot.editor.profit_design import THEMES, render
 
 class Studio(unittest.TestCase):
@@ -44,6 +44,19 @@ class Studio(unittest.TestCase):
                 self.assertIn(r.signed,caption)
                 self.assertIn("DEMO",caption)
                 self.assertLess(len(caption),1024)
+
+    def test_independent_caption_rotation(self):
+        from html import escape
+        variants = captions(self.result())
+        for index, variant in enumerate(variants):
+            self.assertEqual(next_caption(escape(variant), variants), variants[(index+1)%3])
+        with self.assertRaises(ValueError):
+            next_caption("unknown caption", variants)
+        with self.assertRaises(ValueError):
+            next_caption(variants[0], variants[:2])
+        for mode in (True, False):
+            r = self.result(is_demo=mode)
+            self.assertTrue(all(("DEMO" if mode else "REAL") in v for v in captions(r)))
 
     def test_all_renderers(self):
         outputs = set()
