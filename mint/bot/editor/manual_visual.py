@@ -113,8 +113,40 @@ def render_manual(rows,layout,theme="premium",lang="ru"):
         t(w//2,560,r.symbol,70,anchor="mm",width=w-150)
         t(w//2,745,money(r.profit),100,tint(r.profit),True,anchor="mm",width=w-150)
         t(w//2,950,"Введённое значение" if ru else "Entered value",32,muted,anchor="mm")
-    elif layout in ("history","series"):
-        listing(48,410,w-96,730)
+    elif layout=="history":
+        # Compact ledger: fixed-height entries rather than oversized tiles.
+        t(58,403,"ПАРА" if ru else "PAIR",23,muted)
+        t(w-58,403,"СУММА" if ru else "VALUE",23,muted,anchor="ra")
+        listing(48,451,w-96,min(704,len(rows)*88))
+    elif layout=="series":
+        # Comparison chart, with an actual zero reference for both signs.
+        largest=max((abs(r.profit) for r in rows),default=Decimal(1)) or Decimal(1)
+        left,right=345,w-66
+        zero=(left+right)//2
+        step=min(90,700//len(rows))
+        d.line((zero,430,zero,430+step*len(rows)),fill=muted,width=2)
+        for i,r in enumerate(rows):
+            yy=430+i*step
+            t(48,yy+22,r.symbol,29,width=270)
+            dx=int(abs(r.profit)/largest*((right-left)//2-12))
+            x1,x2=(zero,zero+dx) if r.profit>=0 else (zero-dx,zero)
+            if dx:
+                d.rounded_rectangle((x1,yy+17,x2,yy+45),radius=5,fill=tint(r.profit))
+            t(w-48,yy+55,money(r.profit),21,tint(r.profit),True,anchor="ra",width=320)
+    elif layout in ("daily","weekly"):
+        # Period-themed illustration only: no dates, trade counts or invented time series.
+        count=len(rows)
+        cols=2
+        cell_w=(w-116)//cols
+        cell_h=142
+        for i,r in enumerate(rows):
+            x=48+(i%cols)*(cell_w+20)
+            yy=410+(i//cols)*(cell_h+18)
+            d.rounded_rectangle((x,yy,x+cell_w,yy+cell_h),radius=16,fill=panel)
+            t(x+18,yy+19,r.symbol,29,width=cell_w-36)
+            t(x+18,yy+77,money(r.profit),34,tint(r.profit),True,width=cell_w-36)
+        t(48,1080,("Введено позиций: " if ru else "Entered values: ")+str(count),25,muted)
+        t(48,1123,"Период не подтверждён." if ru else "Period not verified.",24,muted)
     elif layout=="desktop":
         chart(48,410,890,465)
         listing(962,410,w-1010,465)
