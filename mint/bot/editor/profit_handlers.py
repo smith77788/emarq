@@ -11,7 +11,7 @@ from aiogram.filters import Command
 from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup
 from bot.admin_access import Staff, audit
 from bot.editor import store, service
-from bot.editor.profit_studio import Result, author_captions
+from bot.editor.profit_studio import Result, author_captions, next_caption
 from bot.editor.profit_design import THEMES, render
 from bot.services.broker_api import BrokerError
 from bot.services.auth import ensure_fresh_token
@@ -79,9 +79,45 @@ async def action(cb):
                 markup = None
                 if row["status"] == "draft":
                     rev = hashlib.sha256((row["body"]+row["media_id"]).encode()).hexdigest()[:16]
-                    markup = keyboard([[("Подтвердить публикацию",f"ps:send:{row['id']}:{rev}")],
+                    markup = keyboard([[("Следующий текст",f"ps:text:{row['id']}:{rev}")],
+                                       [("Подтвердить публикацию",f"ps:send:{row['id']}:{rev}")],
                                        [("Удалить черновик",f"ps:cancel:{row['id']}:{rev}")]])
                 await cb.message.answer_photo(row["media_id"],caption=row["body"],parse_mode="HTML",reply_markup=markup)
+        elif len(parts) == 4 and parts[1] == "text":
+            cfg = await store.channel()
+            if not cfg or cfg["owner_id"] != uid:
+                return
+            pid = int(parts[2])
+            async with _lock:
+                async with store.connection() as db:
+                    await db.execute("BEGIN IMMEDIATE")
+                    row = await (await db.execute(
+                        "SELECT p.body,p.media_id,d.trade_id FROM editor_post p JOIN profit_draft d "
+                        "ON d.post_id=p.id AND d.chat_id=p.chat_id WHERE p.id=? AND p.chat_id=? "
+                        "AND p.category='profit' AND p.status='draft'",(pid,cfg["chat_id"]))).fetchone()
+                    if not row or hashlib.sha256((row[0]+row[1]).encode()).hexdigest()[:16] != parts[3]:
+                        await cb.message.answer("Открой актуальный черновик.")
+                        return
+                    cached = await (await db.execute(
+                        "SELECT variants,mode FROM profit_author_cache WHERE owner=? AND trade_id=?",
+                        (uid,row["trade_id"]))).fetchall()
+                    matches = [(json.loads(c[0]),c[1]) for c in cached if html.unescape(row["body"]) in json.loads(c[0])]
+                    if len(matches) != 1:
+                        await cb.message.answer("Варианты недоступны. Создай новый предпросмотр.")
+                        return
+                    variants, mode = matches[0]
+                    body = next_caption(row["body"],variants)
+                    escaped = html.escape(body)
+                    revision = hashlib.sha256((escaped+row["media_id"]).encode()).hexdigest()[:16]
+                    # Keep the exact existing Telegram photo, without calling broker, AI or renderer.
+                    await db.execute("UPDATE editor_post SET body=? WHERE id=? AND status='draft'",(escaped,pid))
+                    await db.commit()
+                await cb.message.answer_photo(row["media_id"],caption=body,parse_mode=None,reply_markup=keyboard([
+                    [("Следующий текст",f"ps:text:{pid}:{revision}")],
+                    [("Другой дизайн",f"ps:style:{mode}:{row['trade_id']}")],
+                    [("Опубликовать",f"ps:send:{pid}:{revision}")],
+                    [("Удалить черновик",f"ps:cancel:{pid}:{revision}")],
+                ]))
         elif len(parts) == 4 and parts[1] == "cancel":
             cfg = await store.channel()
             if not cfg or cfg["owner_id"] != uid:
@@ -161,10 +197,11 @@ async def action(cb):
                         await db.execute("INSERT INTO profit_draft VALUES(?,?,?)",(cfg["chat_id"],trade_id,pid))
                     await db.commit()
                 await audit(uid,"profit_draft",pid)
+                revision = hashlib.sha256((html.escape(body)+preview.photo[-1].file_id).encode()).hexdigest()[:16]
                 await cb.message.answer("Черновик сохранён. Подтверди отправку в канал.",reply_markup=keyboard([
-                    [("Следующий текст",f"ps:preview:{mode}:{trade_id}:{(variant+1)%3}:{theme}")],
+                    [("Следующий текст",f"ps:text:{pid}:{revision}")],
                     [("Другой дизайн",f"ps:style:{mode}:{trade_id}")],
-                    [("Опубликовать",f"ps:send:{pid}:{hashlib.sha256((html.escape(body)+preview.photo[-1].file_id).encode()).hexdigest()[:16]}")],
+                    [("Опубликовать",f"ps:send:{pid}:{revision}")],
                     [("Назад",f"ps:list:{mode}")],
                 ]))
         elif len(parts) == 4 and parts[1] == "send":
