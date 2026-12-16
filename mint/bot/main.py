@@ -227,6 +227,8 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     dp.include_router(quick_replies_router)  # «⚡ Быстрый ответ»: шаблоны саппорта по категориям
     from bot.admin_console import router as admin_router
     dp.include_router(admin_router)
+    from bot.editor.profit_handlers import router as profit_router
+    dp.include_router(profit_router)
     extras = settings.mint_extras_enabled  # ШЕФ 09.12: по умолчанию — ровно загруженный MINT, без надстроек
     from bot.services.channel_repost import router as channel_repost_router
     dp.include_router(channel_repost_router)  # посты канала-источника → наш канал (тумблер, выкл. по умолчанию)
