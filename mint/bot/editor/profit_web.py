@@ -15,6 +15,8 @@ from bot.editor.profit_design import THEMES, render
 from bot.editor.profit_handlers import fetch_results
 from bot.editor.profit_series import example_entries, verified_entries, render_series, series_caption
 from bot.editor.profit_studio import author_captions
+from bot.editor.content import ARTICLES
+from bot.services.broker_api import BrokerApi, BrokerError
 from bot.services import admin_ops, runtime_flags
 
 SCHEMA = """
@@ -30,6 +32,13 @@ _render_slots = asyncio.Semaphore(2)
 
 async def init(db):
     await db.executescript(SCHEMA)
+
+
+async def recover():
+    async with store.connection() as db:
+        await init(db)
+        await db.execute("UPDATE profit_web_draft SET status=\'uncertain\',error=\'restart during delivery\' WHERE status=\'sending\'")
+        await db.commit()
 
 
 def fail(message):
@@ -77,7 +86,13 @@ async def handle(action, uid, body):
         if action=="profit_config":
             cfg=await store.channel()
             return {"themes":[{"id":k,"title":v[0]} for k,v in THEMES.items()],
-                    "channel":cfg["title"] if cfg and cfg["owner_id"]==uid else None}
+                    "channel":cfg["title"] if cfg and cfg["owner_id"]==uid else None,
+                    "templates":[{"title":a.title,"text":a.title+"\n\n"+a.body} for a in ARTICLES]}
+        if action=="profit_history":
+            async with store.connection() as db:
+                await init(db)
+                rows=await (await db.execute("SELECT id,mode,created,status,target_name,message_id,substr(COALESCE(text,''),1,120) AS preview FROM profit_web_draft WHERE owner=? ORDER BY created DESC LIMIT 50",(uid,))).fetchall()
+            return {"items":[dict(r) for r in rows]}
         if action=="profit_trades":
             mode=body.get("mode")
             if mode not in {"real","demo"}:
@@ -106,8 +121,18 @@ async def handle(action, uid, body):
                     if len(selected)!=len(ids):
                         raise ValueError("Некоторые сделки не найдены. Обнови список.")
                     if len(selected)==1:
-                        png=await asyncio.to_thread(render,selected[0],theme)
-                        captions=await author_captions(selected[0])
+                        result=selected[0]
+                        candles=[]
+                        try:
+                            end=int(result.closed.timestamp())//60*60*1000
+                            async with BrokerApi() as api:
+                                data=await api.chart(result.asset_id,interval="1m",limit=40,start_time=end-2400000)
+                            raw=data if isinstance(data,list) else data.get("candles",[])
+                            candles=[v for v in raw if isinstance(v,(list,tuple)) and len(v)>=5 and end-2400000<=float(v[0])<end]
+                        except (BrokerError,ValueError,TypeError,KeyError):
+                            pass
+                        png=await asyncio.to_thread(render,result,theme,candles)
+                        captions=await author_captions(result)
                     else:
                         entries=verified_entries(selected,mode,count=len(selected))
                         png=await asyncio.to_thread(render_series,entries,mode,theme)
@@ -126,6 +151,15 @@ async def handle(action, uid, body):
             row=await (await db.execute("SELECT * FROM profit_web_draft WHERE id=? AND owner=?",(did,uid))).fetchone()
         if not row:
             return fail("Черновик не найден.")
+        if action=="profit_open":
+            return {"id":did,"mode":row["mode"],"image":base64.b64encode(row["image"]).decode(),
+                    "captions":json.loads(row["captions"]),"status":row["status"],"text":row["text"],
+                    "button_text":row["button_text"],"button_url":row["button_url"],"target":row["target"]}
+        if action=="profit_cancel":
+            async with store.connection() as db:
+                cur=await db.execute("UPDATE profit_web_draft SET status='cancelled',image=X'' WHERE id=? AND owner=? AND status='draft'",(did,uid))
+                await db.commit()
+            return {"ok":bool(cur.rowcount)}
         if action=="profit_prepare":
             if row["status"]!="draft":
                 return fail("Пост уже обработан.")
@@ -135,6 +169,8 @@ async def handle(action, uid, body):
             if not 0<=index<len(variants):
                 raise ValueError("Выбери текст.")
             note=str(body.get("note","")).strip()
+            if len(note)>3500:
+                raise ValueError("Text too long")
             text=(note+"\n\n" if note and variants[index] else note)+variants[index]
             if not text or len(text)>(1024 if row["image"] else 3500):
                 raise ValueError("Текст пуст или слишком длинный (1024 с фото, 3500 без фото).")
