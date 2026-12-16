@@ -126,8 +126,9 @@ def next_caption(body, variants):
 async def author_captions(result, history=()):
     """LLM selects wording only; monetary facts and disclosures remain deterministic."""
     key = os.getenv("PROFIT_STUDIO_OPENAI_KEY")
+    local = os.getenv("PROFIT_STUDIO_OLLAMA_URL", "").rstrip("/")
     fallback = captions(result)
-    if not key:
+    if not local and not key:
         return fallback
     prompt = ("Напиши три разные короткие вступительные фразы на русском, 5–9 слов каждая. "
               "Стиль уверенного трейдера, позитивный для прибыли, спокойный иначе. "
@@ -137,14 +138,26 @@ async def author_captions(result, history=()):
         prompt += "\\nНе повторяй предыдущие вступления: " + json.dumps(
             [re.split(r"[📊🎯📈]", text, maxsplit=1)[0][:100] for text in history[:100]], ensure_ascii=False)
     try:
-        async with httpx.AsyncClient(timeout=15) as client:
-            response = await client.post("https://api.openai.com/v1/chat/completions",
-                headers={"Authorization": "Bearer " + key},
-                json={"model": os.getenv("PROFIT_STUDIO_MODEL", "gpt-4.1-mini"),
-                      "messages": [{"role": "user", "content": prompt}],
-                      "response_format": {"type": "json_object"}, "max_tokens": 250})
-            response.raise_for_status()
-        lines = json.loads(response.json()["choices"][0]["message"]["content"])["lines"]
+        async with httpx.AsyncClient(timeout=httpx.Timeout(30, connect=3), trust_env=False) as client:
+            if local:
+                # Only the private deployment address is configured by operators.
+                response = await client.post(local + "/api/chat", json={
+                    "model": "qwen2.5:0.5b",
+                    "messages": [{"role": "user", "content": prompt}],
+                    "stream": False, "format": "json",
+                    "options": {"num_predict": 180, "num_ctx": 1024, "temperature": 0.7},
+                    "keep_alive": "1m"})
+                response.raise_for_status()
+                raw = response.json()["message"]["content"]
+            else:
+                response = await client.post("https://api.openai.com/v1/chat/completions",
+                    headers={"Authorization": "Bearer " + key},
+                    json={"model": os.getenv("PROFIT_STUDIO_MODEL", "gpt-4.1-mini"),
+                          "messages": [{"role": "user", "content": prompt}],
+                          "response_format": {"type": "json_object"}, "max_tokens": 250})
+                response.raise_for_status()
+                raw = response.json()["choices"][0]["message"]["content"]
+        lines = json.loads(raw)["lines"]
         if not isinstance(lines, list) or len(lines) != 3 or not all(isinstance(line, str) for line in lines) or len(set(lines)) != 3:
             return fallback
         out = []
