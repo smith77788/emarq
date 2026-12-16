@@ -1,0 +1,113 @@
+# Result cards and captions for the channel (Binodex Broker API)
+
+Images and captions of real trading results for the MINT channel (and the bot), in the form of
+the owner's reference posts. Code lives in the MINT runtime (`mint/bot/services/`).
+
+## Data path (no generated numbers)
+
+```
+Binodex GET /v1/broker/user/trades (is_demo=false, per lead token)   ← trade_sync (every few min)
+        └─ SQLite `trades` (+ open_price / close_price, added by ALTER on old DBs)
+             └─ channel_results.rows(CHANNEL_RESULTS_BUIDS)  → result_model.summarize → Summary
+                  ├─ channel_cards.render_series / render_day / render_table   (Pillow PNG, 1179 px)
+                  └─ channel_copy.series_caption / stats_caption / table_caption (Telegram HTML)
+                       └─ channel_posts (Kyiv schedule, once per slot) → our channel
+```
+
+* `result_model` — pure: `Trade`, `Summary`, `trades_from_api` (rejects rows of the other account
+  kind with `AccountMismatch`, skips pending trades — a trade past expiry without a result is never a
+  loss —, dedupes by id), formatting. Money is `Decimal` everywhere; float is used only for pixels.
+* `channel_cards` — three cards in the platform's look: **Trade History** (series cards, each with its
+  Trade ID so anyone can find it in the platform history), **Statistics** (profit dynamics chart and
+  8 tiles), **trade table** (pair, side, open/close price or time, result, totals). `en` and `ru`.
+  Demo data is labelled (account switch, pill, footer). `sample=True` stamps a red banner and
+  diagonal SAMPLE/ОБРАЗЕЦ watermarks.
+* `channel_copy` — captions and button labels (see below).
+* `broker_api.closed_trades / closed_trades_since` — always send `is_demo` explicitly (the API
+  returns both kinds when it is omitted).
+
+## Posts and schedule (Kyiv time, off by default: `CHANNEL_POSTS_ENABLED` / admin toggle)
+
+| kind | when | content |
+|---|---|---|
+| `daystats` | 09:30 | Statistics card for yesterday + «Статистика бота за …» |
+| `daytrades` | 09:40 | Table of yesterday's trades + exact total |
+| `morning` | 10:00 | text, no figures |
+| `weekstats` | Mon 09:50 | Statistics card for last Mon–Sun |
+| `promo` | Mon, Thu 12:00 | promo code post, only when configured (community form Mon, official form Thu) |
+| `series` | 14:00, 20:00 | latest real series (losses shown), never the same series twice |
+
+No source account or no trades → no post. `/postpreview [kind|all]` (owners only) sends the post to
+the owner's DM instead of the channel and takes no schedule slot.
+
+## Caption rules (`channel_copy`)
+
+Form taken from the references: bold first line with the result («🔥🔥🔥 +$1 350. 5 сделок. Ни одного
+минуса.»), short lines, an empty line, a CTA line with 👇, buttons under the post («🚀 Запустить
+АВТОТРЕЙД ДЕМО» red, «💰 Внести депозит» blue, «✉️ Написать нам»), promo code between arrows
+(«➡️➡️ MINT50 ⬅️⬅️») or as the official «🎁 New bonus just dropped!» post with a
+«Website · iOS app · Android App» links row. Every post ends with a one-line risk note.
+
+Not written, whatever a reference does: that the bot will earn money for the reader or that a deposit
+will make money; projected income tables; counters that are not from data («414 человек уже
+торгуют…»); a persona; personal gifts; countdown timers. 🔥 only when the result is above zero; the
+number of losing trades is always stated; «losses are on the card too» only when the card shows the
+whole series.
+
+## Configuration
+
+| variable | meaning |
+|---|---|
+| `CHANNEL_POSTS_ENABLED`, `CHANNEL_POSTS_LANG` (`en`/`ru`) | autoposts on, caption language |
+| `CHANNEL_CARDS_LANG` (`en` default / `ru`) | language of the cards; `en` = the platform's own UI, as on the reference screenshots |
+| `CHANNEL_RESULTS_BUIDS` | Binodex user id(s) whose real trades are shown |
+| `CHANNEL_RESULTS_DEMO` | ignored: channel posts show real trades only, whatever its value |
+| `BOT_PUBLIC_URL`, `PLATFORM_DEPOSIT_URL` / `PARTNER_REF_URL`, `MANAGER_USERNAME` | button targets; a missing one hides its button |
+| `CHANNEL_PROMO_CODE`, `_PERCENT`, `_TERMS` (+ optional `_UNTIL`, `_MIN_DEPOSIT`, `_MAX_BONUS`) | promo post; all three required, terms in the owner's words; no post after `_UNTIL` |
+| `CHANNEL_WEBSITE_URL`, `CHANNEL_IOS_URL`, `CHANNEL_ANDROID_URL` | links row under promo posts |
+| `CHANNEL_POSTS_TARGETS` | several chats: `-1001234567890:ru,@our_channel_en:en`; empty = the one autopilot channel |
+| `CHANNEL_PREMIUM_EMOJI` (`true` default) | Binodex premium emoji in captions and button icons |
+| `BROKER_API_URL`, `BROKER_CLIENT_ID`, `BROKER_CLIENT_SECRET` | Broker API access (lead tokens come from the bot's OAuth / email-OTP sign-in) |
+
+## Delivery
+
+* **Where:** `CHANNEL_POSTS_TARGETS` (each chat with its own caption language), else the autopilot
+  channel (`/apchannel` → `CHANNEL_ID` → `/channel` → public `COMMUNITY_URL`). The bot must be an
+  admin who can post in a channel, a member who can write in a group. Every target claims its own
+  slots, so one failing chat neither blocks nor repeats another; a series goes to each target once.
+* **Source freshness:** `trade_sync` pulls trades only for accounts whose sign-in to the bot is
+  still valid (it never refreshes tokens in the background, to avoid racing the trading engine).
+  `/postpreview` prints, per source account, until when the sign-in is valid and the last synced
+  trade, so an expired sign-in is visible before the channel goes quiet.
+* **Publish now:** `/postnow kind [ru|en] [@chat|-100…]` (kinds: series, daystats, daytrades,
+  weekstats, promo, promo_official, morning). The owner gets the exact post as a preview plus
+  «Опубликовать» / «Отмена»; only the confirm sends it, to the named chat or to every autopost target.
+  Independent of the schedule and `CHANNEL_POSTS_ENABLED`; a series already in that chat is refused.
+* **Owner preview:** `/postpreview [kind|all] [ru|en] [@chat|-100…]` sends the post to the owner's DM,
+  or to a test chat the owner names; no schedule slot is taken.
+* **Premium emoji:** captions are built with ordinary emoji; on send, `channel_copy.premium` wraps the
+  ones that have a twin in `bot/premium_emoji.py` (the owner's Binodex set; it is the allow-list) in
+  `<tg-emoji>` with the glyph as fallback, and button emoji become `icon_custom_emoji_id`. If Telegram
+  answers Bad Request, the same post is sent again with ordinary emoji. Whether the custom ones
+  render depends on the bot's rights in that chat, so check with `/postpreview … @test_chat`.
+
+## Preview tool
+
+```
+cd mint
+python -m bot.services.result_preview --sample --posts --lang ru --out previews/   # fixture, stamped SAMPLE
+BINODEX_ACCESS_TOKEN=… python -m bot.services.result_preview --api --day 2026-12-16 --posts --out previews/
+python -m bot.services.result_preview --db --day 2026-12-16 --posts --out previews/
+```
+
+`--posts` also draws whole posts (card + caption + buttons, `result_post_mock`) and writes
+`captions-<lang>.html`. The token is read from the environment only and never printed or stored.
+
+## Known gap (not changed here)
+
+`result_shot_mobile.py` / `result_stats_mobile.py` draw **seeded random winning trades** styled as a
+Binodex «Real Account». They are not real trades. Two paths send them to leads in DM:
+`result_push.py` (env `RESULT_PUSH_ENABLED`, off by default) and the base dispatcher
+`push_dispatch` (admin toggle «Диспетчер основы», file flag `push_dispatch.on`), whose default push
+kind is `result`. Whether that toggle is on in production is not visible from the code. These
+pictures should be switched to this real-data path, or the `result` kind turned off.
