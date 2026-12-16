@@ -2,12 +2,13 @@
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from datetime import datetime, timezone
-from html import escape
+from html import escape, unescape
 from pathlib import Path
 import base64
 import re
 import os
 import json
+
 
 import httpx
 
@@ -21,6 +22,7 @@ class Result:
     profit: Decimal
     direction: str
     closed: datetime
+    asset_id: int = 0
 
     @classmethod
     def from_broker(cls, row, asset):
@@ -43,7 +45,7 @@ class Result:
         closed = datetime.fromtimestamp(int(row["close_timestamp"]) / 1000, timezone.utc)
         if closed > datetime.now(timezone.utc):
             raise ValueError("Future settlement")
-        return cls(int(row["id"]), symbol, row["is_demo"], amount, profit, direction, closed)
+        return cls(int(row["id"]), symbol, row["is_demo"], amount, profit, direction, closed, int(row["asset_id"]))
 
     @property
     def mode(self):
@@ -63,7 +65,7 @@ def captions(result):
     return [
         f"{mood}! 📊 {result.symbol}: {result.signed}. Ставка {result.amount:,.2f} USD. "
         f"{result.mode}. Делюсь итогом одной закрытой сделки, а не доходностью за период. "
-        "Рынок остаётся непредсказуемым, поэтому риски всегда учитываю. 🎯 🧭",
+        "Рынок остаётся непредсказуемым, поэтому риск убытка сохраняется. 🎯 🧭",
         f"Итог сделки уже известен. 🎯 {result.symbol}, {result.signed}. "
         f"{result.mode}. Показываю подтверждённый результат при ставке {result.amount:,.2f} USD. "
         "Это отдельная сделка, а не обещание будущей прибыли. 📊 🧭",
@@ -110,7 +112,18 @@ async def render_png(result):
             await browser.close()
 
 
-async def author_captions(result):
+def next_caption(body, variants):
+    """Advance within the immutable verified variants; refuse unknown content."""
+    if not isinstance(variants, list) or len(variants) != 3 or not all(
+            isinstance(v, str) and 0 < len(v) <= 1024 for v in variants):
+        raise ValueError("Invalid stored caption variants")
+    current = unescape(body)
+    if current not in variants:
+        raise ValueError("Caption does not belong to this settlement")
+    return variants[(variants.index(current) + 1) % len(variants)]
+
+
+async def author_captions(result, history=()):
     """LLM selects wording only; monetary facts and disclosures remain deterministic."""
     key = os.getenv("PROFIT_STUDIO_OPENAI_KEY")
     fallback = captions(result)
@@ -120,6 +133,9 @@ async def author_captions(result):
               "Стиль уверенного трейдера, позитивный для прибыли, спокойный иначе. "
               "Без цифр, эмодзи, обещаний, заявлений о действиях автора и торговых стратегиях. "
               "Верни JSON объект с массивом lines. Результат: " + result.outcome)
+    if history:
+        prompt += "\\nНе повторяй предыдущие вступления: " + json.dumps(
+            [re.split(r"[📊🎯📈]", text, maxsplit=1)[0][:100] for text in history[:100]], ensure_ascii=False)
     try:
         async with httpx.AsyncClient(timeout=15) as client:
             response = await client.post("https://api.openai.com/v1/chat/completions",
@@ -129,7 +145,7 @@ async def author_captions(result):
                       "response_format": {"type": "json_object"}, "max_tokens": 250})
             response.raise_for_status()
         lines = json.loads(response.json()["choices"][0]["message"]["content"])["lines"]
-        if not isinstance(lines, list) or len(lines) != 3 or len(set(lines)) != 3:
+        if not isinstance(lines, list) or len(lines) != 3 or not all(isinstance(line, str) for line in lines) or len(set(lines)) != 3:
             return fallback
         out = []
         for line in lines:

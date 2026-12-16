@@ -1,0 +1,238 @@
+"""Owner-scoped visual composer. Exact persisted snapshots, explicit delivery."""
+import asyncio
+import base64
+import hashlib
+import json
+import secrets
+import time
+from urllib.parse import urlsplit
+
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
+from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup
+from bot import admin_access
+from bot.editor import store
+from bot.editor.profit_design import THEMES, render
+from bot.editor.profit_handlers import fetch_results
+from bot.editor.profit_series import example_entries, verified_entries, render_series, series_caption
+from bot.editor.profit_studio import author_captions
+from bot.editor.content import ARTICLES
+from bot.services.broker_api import BrokerApi, BrokerError
+from bot.services import admin_ops, runtime_flags
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS profit_web_draft (
+ id TEXT PRIMARY KEY, owner INTEGER NOT NULL, mode TEXT NOT NULL, image BLOB NOT NULL,
+ captions TEXT NOT NULL, created INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'draft',
+ revision TEXT, text TEXT, button_text TEXT, button_url TEXT, target INTEGER,
+ target_name TEXT, message_id INTEGER, error TEXT
+);
+"""
+_render_slots = asyncio.Semaphore(2)
+
+
+async def init(db):
+    await db.executescript(SCHEMA)
+
+
+async def recover():
+    async with store.connection() as db:
+        await init(db)
+        await db.execute("UPDATE profit_web_draft SET status=\'uncertain\',error=\'restart during delivery\' WHERE status=\'sending\'")
+        await db.commit()
+
+
+def fail(message):
+    return {"error": message}
+
+
+def valid_button(text, url):
+    if bool(text) != bool(url) or len(text)>64 or len(url)>2048:
+        raise ValueError("Укажи подпись и ссылку кнопки (до 64 и 2048 символов).")
+    if url:
+        p = urlsplit(url)
+        if p.scheme!="https" or not p.hostname or p.username or p.password or any(c.isspace() or ord(c)<32 for c in url):
+            raise ValueError("Нужна корректная HTTPS-ссылка.")
+
+
+async def target_for(bot, uid, value):
+    if value=="self":
+        return uid, "Личный чат с ботом"
+    cfg = await store.channel()
+    if value=="channel":
+        if not cfg or cfg["owner_id"]!=uid:
+            raise ValueError("Сначала подключи канал.")
+        value = str(cfg["chat_id"])
+    value = str(value).strip()
+    if not (value.startswith("@") or value.lstrip("-").isdigit()) or len(value)>80:
+        raise ValueError("Укажи @username или Telegram ID чата.")
+    chat = await bot.get_chat(int(value) if value.lstrip("-").isdigit() else value)
+    if chat.type not in {"channel","group","supergroup"}:
+        raise ValueError("Для личной доставки используй «Себе в бот». Другим ботам отправлять нельзя.")
+    member = await bot.get_chat_member(chat.id,uid)
+    if member.status not in {"creator","administrator"}:
+        raise ValueError("Ты должен управлять этим чатом.")
+    me = await bot.get_me()
+    bm = await bot.get_chat_member(chat.id,me.id)
+    if bm.status not in {"creator","administrator","member"} or (
+            chat.type=="channel" and bm.status!="creator" and not getattr(bm,"can_post_messages",False)):
+        raise ValueError("У бота нет прав публикации в чате.")
+    return chat.id, chat.title or str(chat.id)
+
+
+async def handle(action, uid, body):
+    if not await admin_access.allowed(uid,"owner"):
+        return fail("Только владелец.")
+    try:
+        if action=="profit_config":
+            cfg=await store.channel()
+            return {"themes":[{"id":k,"title":v[0]} for k,v in THEMES.items()],
+                    "channel":cfg["title"] if cfg and cfg["owner_id"]==uid else None,
+                    "templates":[{"title":a.title,"text":a.title+"\n\n"+a.body} for a in ARTICLES]}
+        if action=="profit_history":
+            async with store.connection() as db:
+                await init(db)
+                rows=await (await db.execute("SELECT id,mode,created,status,target_name,message_id,substr(COALESCE(text,''),1,120) AS preview FROM profit_web_draft WHERE owner=? ORDER BY created DESC,rowid DESC LIMIT 50",(uid,))).fetchall()
+            return {"items":[dict(r) for r in rows]}
+        if action=="profit_trades":
+            mode=body.get("mode")
+            if mode not in {"real","demo"}:
+                raise ValueError("Выбери счёт.")
+            rows=await fetch_results(uid,mode,limit=100)
+            return {"items":[{"id":str(r.trade_id),"symbol":r.symbol,"profit":r.signed,
+                              "closed":r.closed.isoformat()} for r in rows]}
+        if action=="profit_generate":
+            mode,theme=body.get("mode"),body.get("theme")
+            if mode not in {"real","demo","example","text"} or theme not in THEMES:
+                raise ValueError("Выбери режим и дизайн.")
+            async with _render_slots:
+                if mode=="example":
+                    entries=example_entries(str(body.get("entries",""))[:1000])
+                    png=await asyncio.to_thread(render_series,entries,mode,theme)
+                    captions=[series_caption(entries,mode)]
+                elif mode=="text":
+                    png=b""
+                    captions=[""]
+                else:
+                    ids=body.get("ids")
+                    if not isinstance(ids,list) or not 1<=len(ids)<=8 or len(set(map(str,ids)))!=len(ids):
+                        raise ValueError("Выбери от одной до восьми разных сделок.")
+                    rows=await fetch_results(uid,mode,limit=100)
+                    selected=[r for r in rows if str(r.trade_id) in set(map(str,ids))]
+                    if len(selected)!=len(ids):
+                        raise ValueError("Некоторые сделки не найдены. Обнови список.")
+                    if len(selected)==1:
+                        result=selected[0]
+                        candles=[]
+                        try:
+                            end=int(result.closed.timestamp())//60*60*1000
+                            async with BrokerApi() as api:
+                                data=await api.chart(result.asset_id,interval="1m",limit=40,start_time=end-2400000)
+                            raw=data if isinstance(data,list) else data.get("candles",[])
+                            candles=[v for v in raw if isinstance(v,(list,tuple)) and len(v)>=5 and end-2400000<=float(v[0])<end]
+                        except (BrokerError,ValueError,TypeError,KeyError):
+                            pass
+                        png=await asyncio.to_thread(render,result,theme,candles)
+                        captions=await author_captions(result)
+                    else:
+                        entries=verified_entries(selected,mode,count=len(selected))
+                        png=await asyncio.to_thread(render_series,entries,mode,theme)
+                        captions=[series_caption(entries,mode)]
+            did=secrets.token_hex(16)
+            async with store.connection() as db:
+                await init(db)
+                await db.execute("DELETE FROM profit_web_draft WHERE owner=? AND status='cancelled' AND created<?",(uid,int(time.time())-2592000))
+                await db.execute("INSERT INTO profit_web_draft(id,owner,mode,image,captions,created) VALUES(?,?,?,?,?,?)",
+                                 (did,uid,mode,png,json.dumps(captions,ensure_ascii=False),int(time.time())))
+                await db.commit()
+            return {"id":did,"image":base64.b64encode(png).decode(),"captions":captions}
+        did=str(body.get("id",""))
+        async with store.connection() as db:
+            await init(db)
+            row=await (await db.execute("SELECT * FROM profit_web_draft WHERE id=? AND owner=?",(did,uid))).fetchone()
+        if not row:
+            return fail("Черновик не найден.")
+        if action=="profit_open":
+            return {"id":did,"mode":row["mode"],"image":base64.b64encode(row["image"]).decode(),
+                    "captions":json.loads(row["captions"]),"status":row["status"],"text":row["text"],
+                    "button_text":row["button_text"],"button_url":row["button_url"],"target":row["target"]}
+        if action=="profit_cancel":
+            async with store.connection() as db:
+                cur=await db.execute("UPDATE profit_web_draft SET status='cancelled',image=X'' WHERE id=? AND owner=? AND status='draft'",(did,uid))
+                await db.commit()
+            return {"ok":bool(cur.rowcount)}
+        if action in {"profit_prepare","profit_save"}:
+            if row["status"]!="draft":
+                return fail("Пост уже обработан.")
+            # A user may edit the commentary, but not remove the verified factual caption or example disclosure.
+            variants=json.loads(row["captions"])
+            index=int(body.get("variant",0))
+            if not 0<=index<len(variants):
+                raise ValueError("Выбери текст.")
+            note=str(body.get("note","")).strip()
+            if len(note)>3500:
+                raise ValueError("Text too long")
+            text=(note+"\n\n" if note and variants[index] else note)+variants[index]
+            if (not text and action=="profit_prepare") or len(text.encode("utf-16-le"))//2>(1024 if row["image"] else 3500):
+                raise ValueError("Текст пуст или слишком длинный (1024 с фото, 3500 без фото).")
+            bt,bu=(str(body.get(k,"")).strip() for k in ("button_text","button_url"))
+            valid_button(bt,bu)
+            if action=="profit_save":
+                async with store.connection() as db:
+                    cur=await db.execute("UPDATE profit_web_draft SET revision=NULL,text=?,button_text=?,button_url=?,target=NULL,target_name=NULL WHERE id=? AND owner=? AND status='draft'",
+                                         (text,bt,bu,did,uid))
+                    await db.commit()
+                return {"ok":bool(cur.rowcount)}
+            bot=admin_ops._bot()
+            try:
+                target,name=await target_for(bot,uid,body.get("target","self"))
+            finally:
+                await bot.session.close()
+            if row["mode"]=="example" and target!=uid:
+                return fail("Условные примеры доступны для личного предпросмотра, не для рассылки.")
+            rev=hashlib.sha256(json.dumps([did,text,bt,bu,target],ensure_ascii=False).encode()).hexdigest()
+            async with store.connection() as db:
+                cur=await db.execute("UPDATE profit_web_draft SET revision=?,text=?,button_text=?,button_url=?,target=?,target_name=? WHERE id=? AND owner=? AND status='draft'",
+                                     (rev,text,bt,bu,target,name,did,uid))
+                await db.commit()
+                if not cur.rowcount:
+                    return fail("Пост уже обработан.")
+            return {"revision":rev,"text":text,"target":name,"button_text":bt,"button_url":bu}
+        if action=="profit_send":
+            if runtime_flags.pushes_halted():
+                return fail("Включён стоп-кран рассылок.")
+            if body.get("revision")!=row["revision"] or not row["revision"] or row["status"]!="draft":
+                return fail("Подтверди актуальный предпросмотр.")
+            bot=admin_ops._bot()
+            try:
+                target,_=await target_for(bot,uid,"self" if row["target"]==uid else str(row["target"]))
+                if target!=row["target"]:
+                    return fail("Получатель изменился.")
+                async with store.connection() as db:
+                    cur=await db.execute("UPDATE profit_web_draft SET status='sending' WHERE id=? AND owner=? AND revision=? AND status='draft'",
+                                         (did,uid,row["revision"]))
+                    await db.commit()
+                    if not cur.rowcount:
+                        return fail("Пост уже обработан или изменён.")
+                kb=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=row["button_text"],url=row["button_url"])]]) if row["button_url"] else None
+                status,error,mid="uncertain",None,None
+                try:
+                    if row["image"]:
+                        sent=await bot.send_photo(target,BufferedInputFile(row["image"],filename="profit.png"),caption=row["text"],parse_mode=None,reply_markup=kb)
+                    else:
+                        sent=await bot.send_message(target,row["text"],parse_mode=None,reply_markup=kb)
+                    status,mid="sent",sent.message_id
+                except (TelegramBadRequest,TelegramForbiddenError,TelegramRetryAfter) as exc:
+                    status,error="failed",type(exc).__name__
+                except Exception as exc:
+                    error=type(exc).__name__
+                finally:
+                    async with store.connection() as db:
+                        await db.execute("UPDATE profit_web_draft SET status=?,error=?,message_id=? WHERE id=? AND status='sending'",(status,error,mid,did))
+                        await db.commit()
+                await admin_access.audit(uid,"profit_web_"+status,target)
+                return {"status":status,"message_id":mid}
+            finally:
+                await bot.session.close()
+    except (ValueError,TypeError,TelegramBadRequest,TelegramForbiddenError):
+        return fail("Проверь параметры, выбранные сделки и права бота в чате.")
+    return fail("Неизвестное действие.")

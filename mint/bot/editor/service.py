@@ -74,15 +74,15 @@ async def notify_owner(bot, text):
             log.warning('Could not notify channel owner')
 
 
-async def deliver(bot, post_id=None):
+async def deliver(bot, post_id=None, *, profit_revision=None, profit_owner=None):
     if not settings.editor_posts_enabled:     # в канал идут только посты MINT
         return False
     async with _publish_lock:
-        post = await store.claim(post_id)
+        post = await store.claim(post_id, profit_revision=profit_revision, profit_owner=profit_owner)
         if post is None:
             return False
         try:
-            kb = keyboard(post['id'])
+            kb = None if post['category'] == 'profit' else keyboard(post['id'])
             image = Path(__file__).resolve().parents[3] / 'assets/cards/in-market.jpg'
             if post.get('media_type') == 'photo':
                 sent = await bot.send_photo(post['chat_id'], post['media_id'], caption=post['body'], parse_mode='HTML', reply_markup=kb)
@@ -95,7 +95,10 @@ async def deliver(bot, post_id=None):
         except TelegramRetryAfter as exc:
             # Telegram explicitly rejected this request; no message was accepted.
             async with store.connection() as db:
-                await db.execute("UPDATE editor_post SET status='queued',due_at=? WHERE id=? AND status='sending'", (int(time.time()) + exc.retry_after + 2, post['id']))
+                if post['category'] == 'profit':
+                    await db.execute("UPDATE editor_post SET status='draft',error='rate_limited' WHERE id=? AND status='sending'", (post['id'],))
+                else:
+                    await db.execute("UPDATE editor_post SET status='queued',due_at=? WHERE id=? AND status='sending'", (int(time.time()) + exc.retry_after + 2, post['id']))
                 await db.commit()
             return False
         except (TelegramForbiddenError, TelegramBadRequest) as exc:

@@ -8,7 +8,9 @@ pydantic==2.13.5
 uvicorn[standard]==0.54.0
 aiosqlite==0.22.1
 cryptography==50.0.1
-ccxt==4.5.94
+# Temporary security candidate: last upstream release before mandatory orjson.
+# Requires full regression and exchange TESTNET acceptance before deploy.
+ccxt==4.5.64
 pandas==3.0.5
 numpy==2.2.6
 pandas-ta==0.4.71b0  # optional at runtime: native RSI/MACD are used if it fails to import
@@ -29,3 +31,5 @@ pytest-cov==7.1.0  # coverage floor gate (tools/coverage_floor.py)
 pydantic-settings==2.15.0
 aiohttp==3.14.5
 playwright==1.62.0
+
+CairoSVG==2.9.1

@@ -265,6 +265,8 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     await antispam.load()
     from bot.editor import store as editor_store
     await editor_store.init()
+    from bot.editor.profit_web import recover as recover_profit_web
+    await recover_profit_web()
     from bot.league import store as league_store
     await league_store.init()
     from bot.floor import store as hall_store
