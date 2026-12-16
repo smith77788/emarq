@@ -221,6 +221,13 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
             st,p=await self.call('owner','profit_prepare',id=did,note='First',button_text='Go',button_url='https://example.org',target='self')
             self.assertIn('revision',p)
             old=p['revision']
+            st,saved=await self.call('owner','profit_save',id=did,note='Saved',button_text='Go',button_url='https://example.org')
+            self.assertTrue(saved['ok'])
+            st,opened=await self.call('owner','profit_open',id=did)
+            self.assertEqual(opened['text'],'Saved')
+            st,bad=await self.call('owner','profit_send',id=did,revision=old)
+            self.assertIn('error',bad)
+            bot.send_message.assert_not_called()
             st,p=await self.call('owner','profit_prepare',id=did,note='Second',button_text='Go',button_url='https://example.org',target='self')
             self.assertNotEqual(p['revision'],old)
             st,bad=await self.call('owner','profit_send',id=did,revision=old)
