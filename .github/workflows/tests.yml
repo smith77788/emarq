@@ -32,6 +32,8 @@ jobs:
           python-version-file: .python-version   # same interpreter as Railway
       - name: Engineering guard (stdlib only)
         run: python tools/guard.py
+      - name: Visual admin JavaScript syntax
+        run: node --check mint/web/admin_ui/admin.js
       - name: Deploy config invariants (stdlib only)
         run: python tools/check_config.py
       - name: Ruff (bug rules from ruff.toml)
