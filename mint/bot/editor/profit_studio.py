@@ -111,7 +111,7 @@ async def render_png(result):
             await browser.close()
 
 
-async def author_captions(result):
+async def author_captions(result, history=()):
     """LLM selects wording only; monetary facts and disclosures remain deterministic."""
     key = os.getenv("PROFIT_STUDIO_OPENAI_KEY")
     fallback = captions(result)
@@ -121,6 +121,9 @@ async def author_captions(result):
               "Стиль уверенного трейдера, позитивный для прибыли, спокойный иначе. "
               "Без цифр, эмодзи, обещаний, заявлений о действиях автора и торговых стратегиях. "
               "Верни JSON объект с массивом lines. Результат: " + result.outcome)
+    if history:
+        prompt += "\\nНе повторяй предыдущие вступления: " + json.dumps(
+            [text.split("📊")[0][:100] for text in history[:100]], ensure_ascii=False)
     try:
         async with httpx.AsyncClient(timeout=15) as client:
             response = await client.post("https://api.openai.com/v1/chat/completions",
