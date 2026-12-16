@@ -87,8 +87,14 @@ async def handle(action, uid, body):
         return fail("Только владелец.")
     try:
         if action=="profit_config":
+            from bot.config import settings
             cfg=await store.channel()
-            return {"manual_formats":[{"id":k,"title":v[0]} for k,v in manual_visual.FORMATS.items()], "pairs":list(manual_visual.PAIRS), "formats":[{"id":k,"title":v} for k,v in FORMATS.items()], "themes":[{"id":k,"title":v[0]} for k,v in THEMES.items()],
+            platform=str(settings.broker_platform_url).strip()
+            try:
+                valid_button("Платформа",platform)
+            except ValueError:
+                platform=""
+            return {"platform_url":platform,"manual_formats":[{"id":k,"title":v[0]} for k,v in manual_visual.FORMATS.items()], "pairs":list(manual_visual.PAIRS), "formats":[{"id":k,"title":v} for k,v in FORMATS.items()], "themes":[{"id":k,"title":v[0]} for k,v in THEMES.items()],
                     "channel":cfg["title"] if cfg and cfg["owner_id"]==uid else None,
                     "templates":[{"title":a.title,"text":a.title+"\n\n"+a.body} for a in ARTICLES]}
         if action=="profit_capture":
