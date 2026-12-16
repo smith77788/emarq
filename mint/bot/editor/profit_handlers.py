@@ -2,13 +2,17 @@
 import asyncio
 import html
 import time
+import logging
+import hashlib
 
 from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup
 from bot.admin_access import Staff, audit
 from bot.editor import store, service
-from bot.editor.profit_studio import Result, author_captions, render_png
+from bot.editor.profit_studio import Result, author_captions
+from bot.editor.profit_design import THEMES, render
+from bot.services.broker_api import BrokerError
 from bot.services.auth import ensure_fresh_token
 from bot.services.broker_api import BrokerApi
 
@@ -16,6 +20,7 @@ router = Router(name="profit_studio")
 router.message.filter(F.chat.type == "private", Staff("owner"))
 router.callback_query.filter(F.message.chat.type == "private", Staff("owner"))
 _lock = asyncio.Lock()
+log = logging.getLogger(__name__)
 
 
 def keyboard(rows):
@@ -58,17 +63,32 @@ async def action(cb):
     try:
         if len(parts) == 3 and parts[1] == "list" and parts[2] in {"real", "demo"}:
             rows = await fetch_results(uid, parts[2])
-            buttons = [[(f"{r.symbol} · {r.signed}", f"ps:preview:{parts[2]}:{r.trade_id}:0")] for r in rows]
+            buttons = [[(f"{r.symbol} · {r.signed}", f"ps:style:{parts[2]}:{r.trade_id}")] for r in rows]
             await cb.message.answer("Последние закрытые сделки" if rows else "Нет закрытых сделок", reply_markup=keyboard(buttons) if rows else None)
-        elif len(parts) == 5 and parts[1] == "preview" and parts[2] in {"real", "demo"}:
-            mode, trade_id, variant = parts[2], int(parts[3]), int(parts[4]) % 3
+        elif len(parts) == 4 and parts[1] == "style" and parts[2] in {"real", "demo"}:
+            mode, trade_id = parts[2], int(parts[3])
+            await cb.message.answer("Выбери оформление карточки", reply_markup=keyboard([
+                [(spec[0], f"ps:preview:{mode}:{trade_id}:0:{name}")] for name,spec in THEMES.items()
+            ]))
+        elif len(parts) == 6 and parts[1] == "preview" and parts[2] in {"real", "demo"} and parts[5] in THEMES:
+            mode, trade_id, variant, theme = parts[2], int(parts[3]), int(parts[4]) % 3, parts[5]
             async with _lock:
                 results = await fetch_results(uid, mode)
                 result = next((r for r in results if r.trade_id == trade_id), None)
                 if result is None:
                     await cb.message.answer("Сделка не найдена среди последних 20.")
                     return
-                png = await asyncio.wait_for(render_png(result), timeout=40)
+                rows = []
+                try:
+                    async with BrokerApi() as api:
+                        end = int(result.closed.timestamp()) // 60 * 60
+                        data = await api.chart(result.asset_id, interval="1m", limit=40, start_time=(end-40*60)*1000)
+                        raw = data if isinstance(data,list) else data.get("candles",[])
+                        rows = [row for row in raw if isinstance(row,(list,tuple)) and len(row)>=5
+                                and 0 < float(row[0]) <= (end-60)*1000]
+                except (BrokerError, ValueError, TypeError, KeyError):
+                    log.info("Historical candles unavailable for result card")
+                png = await asyncio.wait_for(asyncio.to_thread(render,result,theme,rows), timeout=30)
                 body = (await author_captions(result))[variant]
                 preview = await cb.message.answer_photo(BufferedInputFile(png, filename="profit.png"), caption=body, parse_mode=None)
                 cfg = await store.channel()
@@ -95,23 +115,25 @@ async def action(cb):
                     await db.commit()
                 await audit(uid,"profit_draft",pid)
                 await cb.message.answer("Черновик сохранён. Подтверди отправку в канал.",reply_markup=keyboard([
-                    [("Следующий текст",f"ps:preview:{mode}:{trade_id}:{(variant+1)%3}")],
-                    [("Опубликовать",f"ps:send:{pid}")],
+                    [("Следующий текст",f"ps:preview:{mode}:{trade_id}:{(variant+1)%3}:{theme}")],
+                    [("Другой дизайн",f"ps:style:{mode}:{trade_id}")],
+                    [("Опубликовать",f"ps:send:{pid}:{hashlib.sha256((html.escape(body)+preview.photo[-1].file_id).encode()).hexdigest()[:16]}")],
                     [("Назад",f"ps:list:{mode}")],
                 ]))
-        elif len(parts) == 3 and parts[1] == "send":
+        elif len(parts) == 4 and parts[1] == "send":
             pid = int(parts[2])
             cfg = await store.channel()
             if not cfg or cfg["owner_id"] != uid:
                 return
             async with _lock:
                 async with store.connection() as db:
-                    row = await (await db.execute("SELECT id FROM editor_post WHERE id=? AND chat_id=? AND category='profit' AND status='draft'",(pid,cfg["chat_id"]))).fetchone()
-                if not row:
-                    await cb.message.answer("Черновик недоступен или уже обработан.")
+                    row = await (await db.execute("SELECT body,media_id FROM editor_post WHERE id=? AND chat_id=? AND category='profit' AND status='draft'",(pid,cfg["chat_id"]))).fetchone()
+                if not row or hashlib.sha256((row[0]+row[1]).encode()).hexdigest()[:16] != parts[3]:
+                    await cb.message.answer("Черновик изменён или уже обработан. Открой актуальный предпросмотр.")
                     return
                 await audit(uid,"profit_publish_requested",pid)
                 sent = await service.deliver(cb.bot,pid)
                 await cb.message.answer("Опубликовано" if sent else "Не отправлено. Проверь состояние редактора и очередь.")
     except Exception:
+        log.exception("Profit studio operation failed")
         await cb.message.answer("Не удалось выполнить операцию. Проверь подключение счёта, API и настройки редактора.")
