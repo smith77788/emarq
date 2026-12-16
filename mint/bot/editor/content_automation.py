@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 from bot import admin_access
 from bot.editor import store
-from bot.editor.content_formats import AUTO_TOPICS, TOPICS, artwork, promo_topic, variants
+from bot.editor.content_formats import AUTO_TOPICS, TOPICS, artwork, promo_topic, topic_for, variants
 from bot.editor.profit_design import THEMES
 from bot.editor.profit_series import verified_entries, render_series, series_caption
 from bot.services import runtime_flags
@@ -18,7 +18,7 @@ log = logging.getLogger(__name__)
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS content_policy (
  owner INTEGER PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0, hours TEXT NOT NULL DEFAULT '10:00,18:00',
- theme TEXT NOT NULL DEFAULT 'premium', results_mode TEXT NOT NULL DEFAULT 'off',
+ theme TEXT NOT NULL DEFAULT 'premium', results_mode TEXT NOT NULL DEFAULT 'off', language TEXT NOT NULL DEFAULT 'ru',
  button_text TEXT NOT NULL DEFAULT '', button_url TEXT NOT NULL DEFAULT '',
  last_error TEXT
 );
@@ -96,32 +96,36 @@ async def handle(action,uid,body):
                 jobs=await (await db.execute("SELECT d.draft_id,d.due_at,d.status,d.error FROM content_delivery d WHERE d.owner=? ORDER BY due_at DESC LIMIT 30",(uid,))).fetchall()
             return {"topics":[{"id":k,"title":v.title} for k,v in TOPICS.items()],
                     "themes":[{"id":k,"title":v[0]} for k,v in THEMES.items()],
-                    "policy":dict(p) if p else {"enabled":0,"hours":"10:00,18:00","theme":"premium","results_mode":"off","button_text":"","button_url":"","last_error":None},
+                    "policy":dict(p) if p else {"enabled":0,"hours":"10:00,18:00","theme":"premium","results_mode":"off","language":"ru","button_text":"","button_url":"","last_error":None},
                     "deliveries":[dict(j) for j in jobs]}
         if action=="content_policy":
             enabled=body.get("enabled")
             theme,mode=body.get("theme"),body.get("results_mode")
-            if type(enabled) is not bool or theme not in THEMES or mode not in {"off","real","demo"}:
+            language=body.get("language","ru")
+            if type(enabled) is not bool or theme not in THEMES or mode not in {"off","real","demo"} or language not in {"ru","en"}:
                 raise ValueError("Некорректные настройки.")
             hours=parse_hours(body.get("hours",""))
             bt,bu=(str(body.get(k,"")).strip() for k in ("button_text","button_url"))
             valid_button(bt,bu)
             async with store.connection() as db:
                 await init(db)
-                await db.execute("INSERT INTO content_policy(owner,enabled,hours,theme,results_mode,button_text,button_url) VALUES(?,?,?,?,?,?,?) ON CONFLICT(owner) DO UPDATE SET enabled=excluded.enabled,hours=excluded.hours,theme=excluded.theme,results_mode=excluded.results_mode,button_text=excluded.button_text,button_url=excluded.button_url,last_error=NULL",(uid,int(enabled),hours,theme,mode,bt,bu))
+                await db.execute("INSERT INTO content_policy(owner,enabled,hours,theme,results_mode,language,button_text,button_url) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(owner) DO UPDATE SET enabled=excluded.enabled,hours=excluded.hours,theme=excluded.theme,results_mode=excluded.results_mode,language=excluded.language,button_text=excluded.button_text,button_url=excluded.button_url,last_error=NULL",(uid,int(enabled),hours,theme,mode,language,bt,bu))
                 await db.commit()
             await admin_access.audit(uid,"content_policy_saved")
             return {"ok":True}
         if action=="content_create":
             kind,theme=body.get("kind"),body.get("theme")
+            language=body.get("language","ru")
+            if language not in {"ru","en"}:
+                raise ValueError("Выбери язык.")
             if theme not in THEMES:
                 raise ValueError("Выбери оформление.")
             expires=None
             if kind=="promo":
-                topic=promo_topic(body.get("code",""),body.get("terms",""),body.get("expires",""),body.get("source",""))
+                topic=promo_topic(body.get("code",""),body.get("terms",""),body.get("expires",""),body.get("source",""),language=language)
                 expires=int(datetime.fromisoformat(str(body["expires"]).replace("Z","+00:00")).timestamp())
             elif kind in TOPICS:
-                topic=TOPICS[kind]
+                topic=topic_for(kind,language)
             else:
                 raise ValueError("Выбери формат.")
             async with _lock:
@@ -185,14 +189,21 @@ async def generate_due(policy,now):
     if mode!="off" and index==0:
         # Keep gains and losses together; describe the selection, not an account-wide total.
         from bot.editor.profit_handlers import fetch_results
-        rows=await fetch_results(uid,mode,limit=100)
+        try:
+            rows=await fetch_results(uid,mode,limit=100)
+        except Exception as exc:
+            rows=[]
+            log.warning("Content results unavailable: %s",type(exc).__name__)
+            async with store.connection() as db:
+                await db.execute("UPDATE content_policy SET last_error=? WHERE owner=?",("Broker data unavailable; editorial fallback",uid))
+                await db.commit()
         recent=[r for r in rows if 0<=(now-r.closed).total_seconds()<86400]
         if recent:
             entries=verified_entries(recent,mode,count=8)
-            png=await asyncio.to_thread(render_series,entries,mode,theme)
-            captions=[series_caption(entries,mode)]
+            png=await asyncio.to_thread(render_series,entries,mode,theme,policy["language"])
+            captions=[series_caption(entries,mode,language=policy["language"])]
             return await save_draft(uid,mode,png,captions,slot=slot,button_text=bt,button_url=bu)
-    topic=TOPICS[AUTO_TOPICS[(local.date().toordinal()*3+index)%len(AUTO_TOPICS)]]
+    topic=topic_for(AUTO_TOPICS[(local.date().toordinal()*3+index)%len(AUTO_TOPICS)],policy["language"])
     png=await asyncio.to_thread(artwork,topic,theme)
     return await save_draft(uid,"editorial",png,variants(topic),slot=slot,button_text=bt,button_url=bu)
 
