@@ -15,6 +15,7 @@ class Topic:
     kicker: str
     points: tuple[str, ...]
     text: str
+    language: str = "ru"
 
 
 TOPICS = {
@@ -44,10 +45,42 @@ TOPICS = {
                        "Перед подключением приложения убедись в его подлинности. Никому не передавай пароли, коды входа и секретные ключи."),
 }
 
+EN_TOPICS = {
+    "guide": Topic("How copy trading works","COPY\nTRADING","GUIDE / 01",
+                   ("Review trader history","Check position size","Review stop conditions"),
+                   "Copy trading mirrors another trader's operations, but does not guarantee the same outcome. Check fees, limits and risks before connecting.","en"),
+    "math": Topic("Copy trading math","POSITION\nSIZE","EXPLAINER / 02",
+                  ("Multiplier ×0.1","Original position: 100 USD","Illustrative copy: 10 USD"),
+                  "Illustrative position sizing: 100 USD × 0.1 = 10 USD before platform limits. This is not a profit forecast; losses are possible.","en"),
+    "risk": Topic("Risk control","KNOW\nYOUR RISK","CHECKLIST / 03",
+                  ("Check the account type","Define an acceptable loss","Review limits and fees"),
+                  "Understand the terms of each instrument before using it. Automation does not remove risk, and past results do not predict future returns.","en"),
+    "product": Topic("Explore the app","YOUR\nTRADING JOURNAL","PRODUCT / 04",
+                      ("Open the app","Review a practice scenario","Explore available modes"),
+                      "Start exploring BLACKBOX in its practice mode. Review the steps and results of a scenario; a simulation is not evidence of real returns.","en"),
+    "market": Topic("Markets and OTC","MARKETS\nAND OTC","MARKET / 05",
+                     ("Check trading hours","Review quote sources","Compare settlement rules"),
+                     "OTC instruments may differ from exchange markets in hours, pricing sources and terms. Check the availability of specific instruments on the platform.","en"),
+    "community": Topic("Community questions","LET'S\nEXPLORE","COMMUNITY / 06",
+                        ("How to read a report?","How to identify DEMO?","What limits apply?"),
+                        "What questions do you have about the interface or trading reports? Send them to support. We will use them to prepare the next guides.","en"),
+    "report": Topic("Reading results","BEYOND\nTHE PROFIT","JOURNAL / 07",
+                     ("Complete time period","Gains and losses","Fees and drawdown"),
+                     "A single winning trade does not describe a strategy's return. Consider all trades, fees, losses and the reporting period.","en"),
+    "security": Topic("Account security","CHECK\nYOUR ACCESS","SECURITY / 08",
+                       ("Use the official address","Review permissions","Keep credentials private"),
+                       "Verify an application's authenticity before connecting it. Never share passwords, login codes or secret keys.","en"),
+}
 AUTO_TOPICS = tuple(TOPICS)
 
 
-def promo_topic(code, terms, expires, source, now=None):
+def topic_for(kind, language):
+    if language not in {"ru","en"}:
+        raise ValueError("Unsupported language")
+    return (EN_TOPICS if language=="en" else TOPICS)[kind]
+
+
+def promo_topic(code, terms, expires, source, now=None, language="ru"):
     """Only an operator-entered documented offer, with actual expiration and restrictions."""
     import re
     from urllib.parse import urlsplit
@@ -61,6 +94,8 @@ def promo_topic(code, terms, expires, source, now=None):
     if end.tzinfo is None or end <= (now or datetime.now(timezone.utc)):
         raise ValueError("Укажи будущий срок действия с часовым поясом.")
     until=end.astimezone(timezone.utc).strftime("%d.%m.%Y %H:%M UTC")
+    if language=="en":
+        return Topic("Offer terms",code,"OFFER / TERMS",("Review activation rules","Check withdrawal restrictions","Expires: "+until),f"Code {code}. Terms entered by the editor: {terms}\nExpires {until}. Source: {source}\nA bonus does not guarantee returns; restrictions apply.","en")
     return Topic("Условия предложения",code,"OFFER / УСЛОВИЯ",
                  ("Проверь правила активации", "Уточни ограничения вывода", "Срок: "+until),
                  f"Код {code}. Условия, внесённые редактором: {terms}\nДействует до {until}. Источник: {source}\nБонус не является гарантией дохода; действуют ограничения.")
@@ -110,15 +145,19 @@ def artwork(topic,theme="premium"):
         for j,line in enumerate(lines):
             d.text((222,y+72+(j-(len(lines)-1)/2)*46),line,font=f,fill=fg,anchor="lm")
     d.line((72,1030,1008,1030),fill=muted,width=1)
-    d.text((72,1065),"РЕДАКЦИОННЫЙ МАТЕРИАЛ",font=font(24,True),fill=accent)
-    d.text((72,1120),"Условия и доступность проверяй на платформе.",font=font(27),fill=muted)
-    d.text((72,1175),"Торговля связана с риском убытков.",font=font(27),fill=muted)
+    d.text((72,1065),"EDITORIAL MATERIAL" if topic.language=="en" else "РЕДАКЦИОННЫЙ МАТЕРИАЛ",font=font(24,True),fill=accent)
+    d.text((72,1120),"Check terms and availability on the platform." if topic.language=="en" else "Условия и доступность проверяй на платформе.",font=font(27),fill=muted)
+    d.text((72,1175),"Trading involves a risk of loss." if topic.language=="en" else "Торговля связана с риском убытков.",font=font(27),fill=muted)
     buf=BytesIO()
     img.save(buf,format="PNG",optimize=True)
     return buf.getvalue()
 
 
 def variants(topic):
+    if topic.language=="en":
+        return [f"📌 {topic.title}\n\n{topic.text}\n\n🔎 Review the terms. 🧭",
+                f"🔎 {topic.title}\n\n{topic.text}\n\n📌 Save for later. 🧭",
+                f"🧭 {topic.title}\n\n{topic.text}\n\n📌 Check the details. 🔎"]
     return [f"📌 {topic.title}\n\n{topic.text}\n\n🔎 Изучи условия. 🧭",
             f"🔎 {topic.title}\n\n{topic.text}\n\n📌 Сохрани для разбора. 🧭",
             f"🧭 {topic.title}\n\n{topic.text}\n\n📌 Проверь детали. 🔎"]
