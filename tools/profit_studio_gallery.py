@@ -10,6 +10,7 @@ sys.path.insert(0, str(ROOT / "mint"))
 from PIL import Image, ImageDraw  # noqa: E402
 from bot.editor.profit_studio import Result  # noqa: E402
 from bot.editor.profit_design import THEMES, render  # noqa: E402
+from bot.editor.content_formats import TOPICS, artwork, topic_for, promo_topic  # noqa: E402
 
 from io import BytesIO  # noqa: E402
 
@@ -39,6 +40,20 @@ def main():
                 im.save(out / f"{theme}-{result.outcome.lower()}-{chart_mode}.png")
                 sheet.paste(im.resize((270, 338), Image.Resampling.LANCZOS), (col * 270, row * 338))
         sheet.save(out / f"contact-sheet-{chart_mode}.png")
+
+    sheet=Image.new("RGB",(5*270,4*338),"#20242c")
+    for li,lang in enumerate(("ru","en")):
+        topics=[(k,topic_for(k,lang)) for k in TOPICS]
+        topics.append(("promo",promo_topic("QA_EXAMPLE","Illustrative terms only; not an active offer.","2099-01-01T00:00:00Z","https://example.org/terms",language=lang)))
+        for i,(kind,topic) in enumerate(topics):
+            theme=list(THEMES)[i%len(THEMES)]
+            im=Image.open(BytesIO(artwork(topic,theme))).convert("RGB")
+            draw=ImageDraw.Draw(im)
+            draw.rectangle((0,0,1080,34),fill="#7e2635")
+            draw.text((16,8),"QA FIXTURE - NOT FOR PUBLICATION",fill="white")
+            im.save(out/f"editorial-{lang}-{kind}.png")
+            sheet.paste(im.resize((270,338),Image.Resampling.LANCZOS),((i%5)*270,(li*2+i//5)*338))
+    sheet.save(out/"contact-sheet-editorial.png")
 
 
 if __name__ == "__main__":
