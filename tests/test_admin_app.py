@@ -199,6 +199,24 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('opaque_private_diagnostic', json.dumps(d))
         self.assertNotIn('sensitive_provider_exception', json.dumps(d))
 
+    async def test_manual_scenario_composer(self):
+        from unittest.mock import patch, AsyncMock
+        from bot.editor import profit_web
+        st,cfg=await self.call('owner','profit_config')
+        self.assertEqual(len(cfg['manual_formats']),7)
+        self.assertIn('EUR/USD',cfg['pairs'])
+        with patch.object(profit_web,'fetch_results',AsyncMock(side_effect=AssertionError("manual mode must not call broker"))):
+            st,d=await self.call('owner','profit_generate',mode='example',theme='premium',
+                                 manual_layout='desktop',language='en',entries='EUR/USD 125; BTC/USD 250')
+        self.assertEqual(st,200)
+        self.assertTrue(d['image'])
+        self.assertIn('+375.00 USD',d['captions'][0])
+        self.assertIn('No actual executions',d['captions'][0])
+        self.assertEqual((await self.call('editor','profit_generate',mode='example',theme='premium'))[0],403)
+        st,bad=await self.call('owner','profit_generate',mode='example',theme='premium',
+                               manual_layout='single',entries='EUR/USD 1; BTC/USD 2')
+        self.assertIn('error',bad)
+
     async def test_terminal_report_composer(self):
         from unittest.mock import patch, AsyncMock
         from datetime import datetime, timezone
