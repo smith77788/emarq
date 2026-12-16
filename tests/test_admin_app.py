@@ -261,6 +261,52 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('error',(await profit_web.handle('profit_open',300,{'id':did})))
         self.assertEqual((await self.call('editor','channel_schedule',zone='UTC',hours='12:00'))[0],403)
 
+    async def test_content_studio_automation(self):
+        from datetime import datetime, timezone, timedelta
+        from zoneinfo import ZoneInfo
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        from bot.editor import content_automation as ca
+        self.assertEqual((await self.call('editor','content_config'))[0],403)
+        st,c=await self.call('owner','content_config')
+        self.assertEqual(len(c['topics']),8)
+        self.assertEqual(c['policy']['enabled'],0)
+        st,d=await self.call('owner','content_create',kind='guide',theme='gold',language='en')
+        self.assertIn('id',d)
+        st,p=await self.call('owner','profit_open',id=d['id'])
+        self.assertIn('How copy trading works',p['captions'][0])
+        self.assertTrue(p['image'])
+        self.assertEqual(p['mode'],'editorial')
+        st,bad=await self.call('owner','content_create',kind='promo',theme='premium',code='ABC',terms='Terms entered by the editor',source='https://example.org/terms',expires='2020-01-01T00:00:00Z')
+        self.assertIn('error',bad)
+        st,p=await self.call('owner','content_policy',enabled=True,hours='10:00,18:00',theme='premium',results_mode='off',language='en',button_text='Learn',button_url='https://example.org')
+        self.assertTrue(p['ok'])
+        async with store.connection() as db:
+            policy=await (await db.execute("SELECT * FROM content_policy WHERE owner=100")).fetchone()
+        now=datetime(2026,1,5,10,0,tzinfo=ZoneInfo('Europe/Kyiv')).astimezone(timezone.utc)
+        first=await ca.generate_due(policy,now)
+        self.assertTrue(first)
+        self.assertIsNone(await ca.generate_due(policy,now))
+        st,auto=await self.call('owner','profit_open',id=first)
+        self.assertEqual(auto['button_text'],'Learn')
+        self.assertIn('🧭',auto['captions'][0])
+        bot=SimpleNamespace(session=SimpleNamespace(close=AsyncMock()),send_photo=AsyncMock(return_value=SimpleNamespace(message_id=99)))
+        with patch.object(admin_ops,'_bot',return_value=bot):
+            st,p=await self.call('owner','profit_prepare',id=first,target='self')
+            self.assertIn('revision',p)
+            future=datetime.now(timezone.utc)+timedelta(minutes=3)
+            st,bad=await self.call('owner','content_schedule',id=first,revision='stale',when=future.isoformat())
+            self.assertIn('error',bad)
+            st,good=await self.call('owner','content_schedule',id=first,revision=p['revision'],when=future.isoformat())
+            self.assertTrue(good['ok'])
+            bot.send_photo.assert_not_called()
+            await ca.deliver_due(int(future.timestamp()))
+            bot.send_photo.assert_called_once()
+            await ca.deliver_due(int(future.timestamp()))
+            bot.send_photo.assert_called_once()
+        st,latest=await self.call('owner','content_config')
+        self.assertEqual(latest['deliveries'][0]['status'],'sent')
+
     async def test_page_shell(self):
         text = await (await self.client.get('/admin-app')).text()
         self.assertIn('const SECTIONS=', text); self.assertIn('id="psgenerate"',text); self.assertIn('profit_history',text); self.assertNotIn('/*__JS__*/', text); self.assertNotIn('/*__CSS__*/', text)
