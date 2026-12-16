@@ -91,6 +91,17 @@ async def handle(action, uid, body):
             return {"manual_formats":[{"id":k,"title":v[0]} for k,v in manual_visual.FORMATS.items()], "pairs":list(manual_visual.PAIRS), "formats":[{"id":k,"title":v} for k,v in FORMATS.items()], "themes":[{"id":k,"title":v[0]} for k,v in THEMES.items()],
                     "channel":cfg["title"] if cfg and cfg["owner_id"]==uid else None,
                     "templates":[{"title":a.title,"text":a.title+"\n\n"+a.body} for a in ARTICLES]}
+        if action=="profit_capture":
+            from bot.editor.source_capture import decode_capture, CAPTIONS
+            async with _render_slots:
+                png=await asyncio.to_thread(decode_capture,body.get("image"))
+            did=secrets.token_hex(16)
+            async with store.connection() as db:
+                await init(db)
+                await db.execute("INSERT INTO profit_web_draft(id,owner,mode,image,captions,created) VALUES(?,?,?,?,?,?)",
+                                 (did,uid,"capture",png,json.dumps(CAPTIONS,ensure_ascii=False),int(time.time())))
+                await db.commit()
+            return {"id":did,"mode":"capture","image":base64.b64encode(png).decode(),"captions":CAPTIONS}
         if action=="profit_history":
             async with store.connection() as db:
                 await init(db)
@@ -216,8 +227,8 @@ async def handle(action, uid, body):
                 target,name=await target_for(bot,uid,body.get("target","self"))
             finally:
                 await bot.session.close()
-            if row["mode"]=="example" and target!=uid:
-                return fail("Условные примеры доступны для личного предпросмотра, не для рассылки.")
+            if row["mode"] in {"example","capture"} and target!=uid:
+                return fail("Иллюстрации и загруженные снимки доступны только для личного просмотра.")
             rev=hashlib.sha256(json.dumps([did,text,bt,bu,target],ensure_ascii=False).encode()).hexdigest()
             async with store.connection() as db:
                 cur=await db.execute("UPDATE profit_web_draft SET revision=?,text=?,button_text=?,button_url=?,target=?,target_name=? WHERE id=? AND owner=? AND status='draft'",
@@ -236,6 +247,8 @@ async def handle(action, uid, body):
                 target,_=await target_for(bot,uid,"self" if row["target"]==uid else str(row["target"]))
                 if target!=row["target"]:
                     return fail("Получатель изменился.")
+                if row["mode"] in {"example","capture"} and target!=uid:
+                    return fail("Только личный просмотр.")
                 async with store.connection() as db:
                     cur=await db.execute("UPDATE profit_web_draft SET status='sending' WHERE id=? AND owner=? AND revision=? AND status='draft'",
                                          (did,uid,row["revision"]))
@@ -245,7 +258,9 @@ async def handle(action, uid, body):
                 kb=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=row["button_text"],url=row["button_url"])]]) if row["button_url"] else None
                 status,error,mid="uncertain",None,None
                 try:
-                    if row["image"]:
+                    if row["mode"]=="capture":
+                        sent=await bot.send_document(target,BufferedInputFile(row["image"],filename="platform-capture.png"),caption=row["text"],parse_mode=None,reply_markup=kb)
+                    elif row["image"]:
                         sent=await bot.send_photo(target,BufferedInputFile(row["image"],filename="profit.png"),caption=row["text"],parse_mode=None,reply_markup=kb)
                     else:
                         sent=await bot.send_message(target,row["text"],parse_mode=None,reply_markup=kb)
