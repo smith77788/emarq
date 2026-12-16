@@ -114,7 +114,7 @@ class Studio(unittest.TestCase):
         self.assertEqual(data["volume"],Decimal("30"))
         self.assertEqual(data["cumulative"],[Decimal(0),Decimal("8.50"),Decimal("-1.50"),Decimal("-1.50")])
         self.assertEqual((data["wins"],data["losses"],data["streak"]),(1,1,1))
-        for layout,size in (("history",(1080,1030)),("stats_mobile",(1080,1350)),("stats_desktop",(1600,960))):
+        for layout,size in (("history",(1080,1148)),("stats_mobile",(1080,1350)),("stats_desktop",(1600,960))):
             with Image.open(BytesIO(render_report(rows,"demo",layout))) as im:
                 self.assertEqual(im.size,size)
                 im.verify()
@@ -126,6 +126,21 @@ class Studio(unittest.TestCase):
             selected_results([a,self.result(id=2,is_demo=False)],"demo")
         with self.assertRaises(ValueError):
             selected_results([a,self.result(id=1,profit="0")],"demo")
+
+    def test_history_layout_edge_cases(self):
+        from bot.editor.history_layout import render,cash,elapsed,flag,WIDTH,TOP,ROW,BOTTOM
+        a=self.result(id=1,is_demo=True,open_timestamp=1699999985000)
+        self.assertEqual(elapsed(a),"15 sec")
+        self.assertEqual(cash(Decimal("-250.00"),True),"-$250.00")
+        self.assertEqual(cash(Decimal("225"),True),"+$225.00")
+        self.assertEqual(flag("USD").size,(60,60))
+        rows=[self.result(id=i+1,profit="-10" if i%2 else "8.50") for i in range(8)]
+        for values in ([a],rows):
+            with Image.open(BytesIO(render(values,"demo"))) as im:
+                self.assertEqual(im.size,(WIDTH,TOP+ROW*len(values)+BOTTOM))
+                im.verify()
+        with self.assertRaises(ValueError):
+            render([a],"real")
 
     def test_manual_visual_formats(self):
         from bot.editor.manual_visual import FORMATS,prepare,totals,render_manual,make_captions
