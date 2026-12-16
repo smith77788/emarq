@@ -199,6 +199,63 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('opaque_private_diagnostic', json.dumps(d))
         self.assertNotIn('sensitive_provider_exception', json.dumps(d))
 
+    async def test_original_capture_private_only(self):
+        import base64
+        from io import BytesIO
+        from PIL import Image
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from bot.editor import profit_web
+        original=Image.new("RGB",(320,640),"#222939")
+        original.putpixel((10,10),(1,2,3))
+        buf=BytesIO()
+        original.save(buf,format="PNG")
+        encoded=base64.b64encode(buf.getvalue()).decode("ascii")
+        self.assertEqual((await self.call('editor','profit_capture',image=encoded))[0],403)
+        self.assertEqual((await self.call('lead','profit_capture',image=encoded))[0],403)
+        st,bad=await self.call('owner','profit_capture',image='not base64')
+        self.assertIn('error',bad)
+        st,d=await self.call('owner','profit_capture',image=encoded)
+        self.assertEqual(st,200)
+        self.assertEqual(d['mode'],'capture')
+        with Image.open(BytesIO(base64.b64decode(d['image']))) as rendered:
+            self.assertEqual(rendered.size,original.size)
+            self.assertEqual(rendered.tobytes(),original.tobytes())
+        did=d['id']
+        bot=SimpleNamespace(session=SimpleNamespace(close=AsyncMock()),
+                            send_document=AsyncMock(return_value=SimpleNamespace(message_id=77)))
+        with patch.object(admin_ops,'_bot',return_value=bot):
+            with patch.object(profit_web,'target_for',AsyncMock(return_value=(-100,'Channel'))):
+                st,p=await self.call('owner','profit_prepare',id=did,target='channel')
+                self.assertIn('error',p)
+            st,p=await self.call('owner','profit_prepare',id=did,target='self')
+            self.assertIn('revision',p)
+            from datetime import datetime,timedelta,timezone
+            st,bad=await self.call('owner','content_schedule',id=did,revision=p['revision'],when=(datetime.now(timezone.utc)+timedelta(hours=1)).isoformat())
+            self.assertIn('error',bad)
+            st,sent=await self.call('owner','profit_send',id=did,revision=p['revision'])
+            self.assertEqual(sent['status'],'sent')
+            bot.send_document.assert_awaited_once()
+            self.assertEqual(bot.send_document.call_args.args[0],100)
+
+    async def test_manual_scenario_composer(self):
+        from unittest.mock import patch, AsyncMock
+        from bot.editor import profit_web
+        st,cfg=await self.call('owner','profit_config')
+        self.assertEqual(len(cfg['manual_formats']),7)
+        self.assertIn('EUR/USD',cfg['pairs'])
+        with patch.object(profit_web,'fetch_results',AsyncMock(side_effect=AssertionError("manual mode must not call broker"))):
+            st,d=await self.call('owner','profit_generate',mode='example',theme='premium',
+                                 manual_layout='desktop',language='en',entries='EUR/USD 125; BTC/USD 250')
+        self.assertEqual(st,200)
+        self.assertTrue(d['image'])
+        self.assertIn('+375.00 USD',d['captions'][0])
+        self.assertIn('No actual executions',d['captions'][0])
+        self.assertEqual((await self.call('editor','profit_generate',mode='example',theme='premium'))[0],403)
+        st,bad=await self.call('owner','profit_generate',mode='example',theme='premium',
+                               manual_layout='single',entries='EUR/USD 1; BTC/USD 2')
+        self.assertIn('error',bad)
+
     async def test_terminal_report_composer(self):
         from unittest.mock import patch, AsyncMock
         from datetime import datetime, timezone

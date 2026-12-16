@@ -23,17 +23,17 @@ async def collect(api,token,mode,start,end):
     assets={int(a["id"]):a for a in await api.pairs_binary()}
     seen=set()
     results=[]
-    first_ids=None
+    first_rows=None
     async def page_at(offset):
         data=await api.trades(token,status="closed",is_demo="true" if mode=="demo" else "false",limit=PAGE,offset=offset)
-        rows=data if isinstance(data,list) else data.get("trades")
+        rows=data if isinstance(data,list) else data.get("trades") if isinstance(data,dict) else None
         if not isinstance(rows,list) or len(rows)>PAGE:
             raise ValueError("Не удалось подтвердить полноту истории.")
         return rows
     for page in range(MAX_PAGES):
         rows=await page_at(page*PAGE)
         if page==0:
-            first_ids=[str(r["id"]) for r in rows]
+            first_rows=rows
         for row in rows:
             tid=str(row["id"])
             if tid in seen:
@@ -48,7 +48,7 @@ async def collect(api,token,mode,start,end):
             break
     else:
         raise ValueError("История превышает лимит отчёта. Полный итог не подтверждён.")
-    if [str(r["id"]) for r in await page_at(0)]!=first_ids:
+    if await page_at(0)!=first_rows:
         raise ValueError("История изменилась при загрузке. Повтори отчёт.")
     return sorted(results,key=lambda r:(r.closed,r.trade_id))
 

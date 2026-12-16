@@ -149,7 +149,7 @@ async def handle(action,uid,body):
                 row=await (await db.execute("SELECT status,revision,mode FROM profit_web_draft WHERE id=? AND owner=?",(did,uid))).fetchone()
                 if not row or row["status"]!="draft" or not revision or row["revision"]!=revision:
                     raise ValueError("Подготовь актуальный предпросмотр.")
-                if row["mode"]=="example":
+                if row["mode"] in {"example","capture"}:
                     raise ValueError("Условный пример нельзя планировать.")
                 existing=await (await db.execute("SELECT status FROM content_delivery WHERE draft_id=?",(did,))).fetchone()
                 if existing and existing["status"] not in {"pending","cancelled","failed"}:

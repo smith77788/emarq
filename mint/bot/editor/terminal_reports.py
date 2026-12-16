@@ -73,31 +73,8 @@ def footer(d,w,h):
 
 
 def history(rows,mode):
-    w,h=1080,310+len(rows)*240
-    im=Image.new("RGB",(w,h),BG)
-    d=ImageDraw.Draw(im)
-    header(d,w,mode,"Trade history")
-    for i,r in enumerate(reversed(rows)):
-        y=190+i*240
-        d.rounded_rectangle((42,y,w-42,y+222),radius=15,fill=PANEL,outline=LINE,width=2)
-        d.text((65,y+23),r.symbol,font=fit(d,r.symbol,650,38),fill=FG)
-        d.text((w-66,y+28),r.direction.upper(),font=font(28),fill=GREEN if r.direction=="up" else RED,anchor="ra")
-        d.text((65,y+80),"Stake",font=font(23),fill=MUTED)
-        d.text((65,y+110),f"{r.amount:,.2f} USD",font=fit(d,f"{r.amount:,.2f} USD",320,33,True),fill=FG)
-        d.text((415,y+80),"Net P/L",font=font(23),fill=MUTED)
-        d.text((415,y+110),signed(r.profit),font=fit(d,signed(r.profit),420,33,True),fill=color(r.profit))
-        pct=f"{r.profit/r.amount*100:+.1f}%"
-        d.text((w-66,y+115),pct,font=fit(d,pct,145,28),fill=color(r.profit),anchor="ra")
-        d.line((42,y+155,w-42,y+155),fill=LINE,width=2)
-        duration=str(int((r.closed-r.opened).total_seconds()))+" s" if r.opened else "—"
-        items=(("Opened",r.opened.strftime("%H:%M:%S") if r.opened else "—"),("Closed",r.closed.strftime("%H:%M:%S")),("Duration",duration))
-        for j,(label,value) in enumerate(items):
-            x=65+j*325
-            d.text((x,y+165),label,font=font(19),fill=MUTED)
-            d.text((x,y+190),value,font=font(23,True),fill=FG)
-    # footer is placed after the last complete row, never obscuring settlement details.
-    footer(d,w,h)
-    return save(im)
+    from bot.editor.history_layout import render
+    return render(rows,mode)
 
 
 def stats(rows,mode,wide=False):

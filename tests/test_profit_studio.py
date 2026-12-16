@@ -114,7 +114,7 @@ class Studio(unittest.TestCase):
         self.assertEqual(data["volume"],Decimal("30"))
         self.assertEqual(data["cumulative"],[Decimal(0),Decimal("8.50"),Decimal("-1.50"),Decimal("-1.50")])
         self.assertEqual((data["wins"],data["losses"],data["streak"]),(1,1,1))
-        for layout,size in (("history",(1080,1030)),("stats_mobile",(1080,1350)),("stats_desktop",(1600,960))):
+        for layout,size in (("history",(1080,1148)),("stats_mobile",(1080,1350)),("stats_desktop",(1600,960))):
             with Image.open(BytesIO(render_report(rows,"demo",layout))) as im:
                 self.assertEqual(im.size,size)
                 im.verify()
@@ -126,6 +126,50 @@ class Studio(unittest.TestCase):
             selected_results([a,self.result(id=2,is_demo=False)],"demo")
         with self.assertRaises(ValueError):
             selected_results([a,self.result(id=1,profit="0")],"demo")
+
+    def test_history_layout_edge_cases(self):
+        from bot.editor.history_layout import render,cash,elapsed,flag,WIDTH,TOP,ROW,BOTTOM
+        a=self.result(id=1,is_demo=True,open_timestamp=1699999985000)
+        self.assertEqual(elapsed(a),"15 sec")
+        self.assertEqual(cash(Decimal("-250.00"),True),"-$250.00")
+        self.assertEqual(cash(Decimal("225"),True),"+$225.00")
+        self.assertEqual(flag("USD").size,(60,60))
+        rows=[self.result(id=i+1,profit="-10" if i%2 else "8.50") for i in range(8)]
+        for values in ([a],rows):
+            with Image.open(BytesIO(render(values,"demo"))) as im:
+                self.assertEqual(im.size,(WIDTH,TOP+ROW*len(values)+BOTTOM))
+                im.verify()
+        with self.assertRaises(ValueError):
+            render([a],"real")
+
+    def test_manual_visual_formats(self):
+        from bot.editor.manual_visual import FORMATS,prepare,totals,render_manual,make_captions
+        rows=prepare("EUR/USD +125.25; BTC/USD +240; XAU/USD -10.25","history")
+        self.assertEqual(totals(rows),Decimal("355.00"))
+        for invalid in ("NaN","1e9","100.001"):
+            with self.assertRaises(ValueError):
+                prepare("EUR/USD "+invalid,"single")
+        with self.assertRaises(ValueError):
+            prepare("EUR/USD 1; BTC/USD 2","single")
+        for layout in FORMATS:
+            values=rows[:1] if layout=="single" else rows
+            for lang in ("ru","en"):
+                image=render_manual(values,layout,"premium",lang)
+                with Image.open(BytesIO(image)) as im:
+                    n=len(values)
+                    heights={"single":880,"history":610+n*88,"series":620+n*88,"daily":630+n*88,"weekly":610+((n+1)//2)*160,"mobile":1180,"desktop":1050}
+                    self.assertEqual(im.size,(1600 if layout=="desktop" else 1080,heights[layout]))
+                    im.verify()
+                captions=make_captions(values,lang)
+                self.assertEqual(len(set(captions)),3)
+                self.assertTrue(all(("не реальные сделки" if lang=="ru" else "No actual executions") in c for c in captions))
+        for theme in THEMES:
+            with Image.open(BytesIO(render_manual(rows,"history",theme))) as im:
+                im.verify()
+        extremes=prepare("; ".join(["XAU/USD OTC +999999999999.99"]*8),"history")
+        for layout in FORMATS:
+            with Image.open(BytesIO(render_manual(extremes[:1] if layout=="single" else extremes,layout,"light"))) as im:
+                im.verify()
 
 class Period(unittest.IsolatedAsyncioTestCase):
     async def test_period_pagination(self):
