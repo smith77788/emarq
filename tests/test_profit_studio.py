@@ -141,13 +141,19 @@ class Studio(unittest.TestCase):
             for lang in ("ru","en"):
                 image=render_manual(values,layout,"premium",lang)
                 with Image.open(BytesIO(image)) as im:
-                    self.assertEqual(im.size,(1600,1050) if layout=="desktop" else (1080,1350))
+                    n=len(values)
+                    heights={"single":880,"history":610+n*88,"series":620+n*88,"daily":630+n*88,"weekly":610+((n+1)//2)*160,"mobile":1180,"desktop":1050}
+                    self.assertEqual(im.size,(1600 if layout=="desktop" else 1080,heights[layout]))
                     im.verify()
                 captions=make_captions(values,lang)
                 self.assertEqual(len(set(captions)),3)
                 self.assertTrue(all(("не реальные сделки" if lang=="ru" else "No actual executions") in c for c in captions))
         for theme in THEMES:
             with Image.open(BytesIO(render_manual(rows,"history",theme))) as im:
+                im.verify()
+        extremes=prepare("; ".join(["XAU/USD OTC +999999999999.99"]*8),"history")
+        for layout in FORMATS:
+            with Image.open(BytesIO(render_manual(extremes[:1] if layout=="single" else extremes,layout,"light"))) as im:
                 im.verify()
 
 class Period(unittest.IsolatedAsyncioTestCase):
