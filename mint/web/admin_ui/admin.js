@@ -20,6 +20,7 @@ const SECTIONS=[
  {id:"home",group:"",icon:"🏠",label:"Главное",desc:"Что требует внимания прямо сейчас и быстрые действия.",staff:true,draw:home},
  {id:"leads",group:G_WORK,icon:"👥",label:"Лиды",desc:"Поиск и сегменты. В карточке: минты, заметки, сообщение от бота, бан.",draw:leads},
  {id:"push",group:G_WORK,icon:"📣",label:"Рассылки",desc:"Сообщение сегменту лидов: проба себе, запуск, история.",draw:push},
+ {id:"profit",group:G_CONTENT,icon:"📊",label:"Profit Studio",desc:"Карточки сделок, серии, текст, кнопка и отправка.",draw:profitStudio},
  {id:"chan",group:G_CONTENT,icon:"📰",label:"Канал",desc:"Очередь публикаций и пауза постинга.",staff:true,draw:chan},
  {id:"links",group:G_CONTENT,icon:"🔗",label:"Ссылки",desc:"Менеджер, реф-ссылка, пополнение, канал. Меняются сразу, без деплоя.",draw:links},
  {id:"stats",group:G_DATA,icon:"📈",label:"Статистика",desc:"Депозиты по постбэкам, 14 дней, воронка и Partner API Binodex.",draw:stats},
@@ -211,3 +212,35 @@ async function chan(v){const d=await api("channel");if(!d.connected){v.innerHTML
 
 (async()=>{if(!tg||!tg.initData){$("#view").innerHTML='<div class="alert bad">Открой панель из Telegram: /admin → «Открыть панель».</div>';$("#secL").textContent="Нет доступа";return}
  try{ME=await api("me");head();render()}catch(e){$("#view").innerHTML=`<div class="alert bad">${esc(e.message)}</div>`;$("#secL").textContent="Нет доступа"}})();
+
+async function profitStudio(v,active=()=>true){
+ const config=await api("profit_config");if(config.error)throw Error(config.error);
+ v.innerHTML=`<div class="ps-workspace"><div class="ps-form"><h2>1. Материал</h2><div class="card ps-fields">
+ <label>Тип публикации<select id="psmode"><option value="real">Реальные сделки</option><option value="demo">Учебные сделки DEMO</option><option value="example">Условный пример — только себе</option><option value="text">Только текст</option></select></label>
+ <div id="psreal"><input id="psfilter" placeholder="Поиск торговой пары"><div class="line"><button class="ghost" id="psload">Загрузить сделки</button><span class="mut" id="pscount">Выбрано 0/8</span></div><div id="psitems" class="ps-items"></div></div>
+ <div id="psexample" hidden><div class="mut">Произвольные суммы. Изображение всегда помечено как условное.</div><div id="psrows"></div><button class="ghost" id="psadd">+ Торговая пара</button></div>
+ <label>Оформление<select id="pstheme">${config.themes.map(t=>`<option value="${esc(t.id)}">${esc(t.title)}</option>`).join("")}</select></label>
+ <button id="psgenerate">Создать предпросмотр</button></div>
+ <h2>2. Текст и кнопка</h2><div class="card ps-fields"><label>Вариант текста<select id="psvariant" disabled></select></label><div class="mut" id="psfacts"></div>
+ <label>Твой текст<textarea id="psnote" rows="4" placeholder="Добавь авторский текст"></textarea></label>
+ <label>Подпись кнопки<input id="psbt" maxlength="64" placeholder="Например: Открыть бота"></label><label>Ссылка кнопки<input id="psbu" type="url" placeholder="https://t.me/…"></label></div>
+ <h2>3. Получатель</h2><div class="card ps-fields"><select id="pstarget"><option value="self">Себе в бот</option>${config.channel?`<option value="channel">${esc(config.channel)}</option>`:""}<option value="chat">Другой канал / группа</option></select><input id="pschat" hidden placeholder="@username или -100…"><button id="psprepare" disabled>Подготовить отправку</button></div></div>
+ <div class="ps-preview"><h2>Предпросмотр</h2><div class="card ps-fields"><img id="psimage" alt="Карточка" hidden><div id="psbody" class="ps-body mut">Создай материал, чтобы увидеть его здесь.</div><div id="psbutton" class="ps-button" hidden></div><div class="mut" id="psstatus" role="status"></div><button id="pssend" disabled>Подтвердить и отправить</button></div></div></div>`;
+ const q=s=>v.querySelector(s), val=s=>q(s).value;
+ let trades=[], picked=new Set(), draft=null, approved=null, busy=false, loadRun=0;
+ function invalidate(){approved=null;q("#pssend").disabled=true;q("#psstatus").textContent=""}
+ function resetDraft(){draft=null;invalidate();q("#psprepare").disabled=true;q("#psvariant").disabled=true;q("#psfacts").textContent="";q("#psimage").hidden=true;preview()}
+ function preview(){const facts=draft?.captions[Number(val("#psvariant"))]||"";q("#psfacts").textContent=facts;q("#psbody").textContent=[val("#psnote").trim(),facts].filter(Boolean).join("\n\n")||"Предпросмотр текста";q("#psbutton").hidden=!val("#psbt");q("#psbutton").textContent=val("#psbt");}
+ function rows(){const f=val("#psfilter").trim().toUpperCase();q("#pscount").textContent="Выбрано "+picked.size+"/8";q("#psitems").innerHTML=trades.filter(t=>t.symbol.toUpperCase().includes(f)).map(t=>`<label class="ps-trade"><input type="checkbox" data-id="${esc(t.id)}" ${picked.has(t.id)?"checked":""}><span>${esc(t.symbol)}<small>${esc(t.closed.slice(0,16).replace("T"," "))} UTC</small></span><b>${esc(t.profit)}</b></label>`).join("")||'<div class="mut">Нет сделок</div>';q("#psitems").querySelectorAll("input").forEach(el=>el.onchange=()=>{if(el.checked&&picked.size>=8){el.checked=false;return toast("Максимум 8 сделок")}el.checked?picked.add(el.dataset.id):picked.delete(el.dataset.id);resetDraft();rows()})}
+ function addRow(){const box=q("#psrows");if(box.children.length>=8)return toast("Максимум 8 позиций");const el=document.createElement("div");el.className="ps-entry";el.innerHTML='<input aria-label="Торговая пара" placeholder="EUR/USD"><input aria-label="Результат USD" inputmode="decimal" placeholder="+150"><button class="ghost" aria-label="Удалить">×</button>';el.querySelector("button").onclick=()=>{el.remove();resetDraft()};el.querySelectorAll("input").forEach(i=>i.oninput=resetDraft);box.appendChild(el);resetDraft()}
+ async function run(fn){if(busy)return;busy=true;const buttons=[...v.querySelectorAll("button")],disabled=buttons.map(b=>b.disabled);buttons.forEach(b=>b.disabled=true);try{await fn()}catch(e){if(active())toast(e.message)}finally{busy=false;buttons.forEach((b,i)=>b.disabled=disabled[i]);q("#psprepare").disabled=!draft;q("#pssend").disabled=!approved}}
+ async function load(){const n=++loadRun,mode=val("#psmode");await run(async()=>{const d=await api("profit_trades",{mode});if(!active()||n!==loadRun||mode!==val("#psmode")||d.error)return;trades=d.items;picked.clear();resetDraft();rows()})}
+ q("#psmode").onchange=()=>{loadRun++;trades=[];picked.clear();const m=val("#psmode");q("#psreal").hidden=!["real","demo"].includes(m);q("#psexample").hidden=m!=="example";q("#pstheme").disabled=m==="text";if(m==="example")q("#pstarget").value="self";q("#pschat").hidden=val("#pstarget")!=="chat";resetDraft();rows()};
+ q("#psload").onclick=load;q("#psfilter").oninput=rows;q("#psadd").onclick=addRow;q("#pstheme").onchange=resetDraft;
+ for(const id of ["#psnote","#psbt","#psbu","#pschat","#psvariant"]){q(id).oninput=()=>{invalidate();preview()}}
+ q("#pstarget").onchange=()=>{q("#pschat").hidden=val("#pstarget")!=="chat";invalidate()};
+ q("#psgenerate").onclick=()=>run(async()=>{resetDraft();const mode=val("#psmode"),theme=val("#pstheme"),ids=[...picked];const entries=[...q("#psrows").children].map(e=>[...e.querySelectorAll("input")].map(i=>i.value.trim()).join(" ")).join(";");const d=await api("profit_generate",{mode,theme,ids,entries});if(!active()||d.error)return;draft=d;q("#psvariant").innerHTML=d.captions.map((_,i)=>`<option value="${i}">Вариант ${i+1}</option>`).join("");q("#psvariant").disabled=d.captions.length<2;q("#psimage").hidden=!d.image;if(d.image)q("#psimage").src="data:image/png;base64,"+d.image;preview()});
+ q("#psprepare").onclick=()=>run(async()=>{invalidate();if(!draft)return;const d=await api("profit_prepare",{id:draft.id,variant:Number(val("#psvariant")),note:val("#psnote"),button_text:val("#psbt"),button_url:val("#psbu"),target:val("#pstarget")==="chat"?val("#pschat"):val("#pstarget")});if(!active()||d.error)return;approved=d;q("#psbody").textContent=d.text;q("#psstatus").textContent="Готово к отправке: "+d.target});
+ q("#pssend").onclick=()=>run(async()=>{if(!draft||!approved)return;if(!await ask("Отправить именно этот пост: "+approved.target+"?"))return;const d=await api("profit_send",{id:draft.id,revision:approved.revision});if(!active()||d.error)return;approved=null;draft=null;q("#psstatus").textContent=d.status==="sent"?"Отправлено · сообщение "+d.message_id:d.status==="uncertain"?"Доставка не подтверждена. Проверь чат; не отправляй повторно.":"Telegram отклонил отправку."});
+ addRow();preview();
+}
