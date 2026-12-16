@@ -47,3 +47,53 @@ def test_platform_override_never_uses_landing_or_untrusted_url_forms(track_url, 
     mod, settings = track_url
     monkeypatch.setattr(settings, "platform_app_url", override)
     assert mod.target("plat") == expected
+
+
+@pytest.mark.asyncio
+async def test_platform_click_stays_available_during_sqlite_writer_contention(
+    track_url, monkeypatch, tmp_path,
+):
+    import sqlite3
+    import time
+    import runpy
+
+    from aiohttp.test_utils import make_mocked_request
+
+    tracker, settings = track_url
+    from cryptography.fernet import Fernet
+
+    monkeypatch.setattr(settings, "token_encryption_secret", Fernet.generate_key().decode())
+    out_generic = runpy.run_path(str(MINT / "web" / "oauth_app.py"))["out_generic"]
+    path = tmp_path / "isolated-mint.sqlite"
+    monkeypatch.setattr(settings, "db_path", str(path))
+    monkeypatch.setattr(settings, "platform_app_url", "https://broker.fixture.invalid/trade?mode=demo")
+    lead = 4242
+    with sqlite3.connect(path) as setup:
+        setup.executescript(
+            "CREATE TABLE lead_actions(tg_id, kind, action, ts, detail); "
+            "CREATE TABLE leads(tg_id, relaunch_at); "
+            "INSERT INTO leads VALUES(4242,-1);"
+        )
+
+    def request(sig):
+        return make_mocked_request("GET", f"/out/plat?u={lead}&h={sig}", match_info={"kind": "plat"})
+
+    sig = tracker.sign(lead, "plat")
+    with sqlite3.connect(path) as hold:
+        hold.execute("BEGIN IMMEDIATE")
+        start = time.monotonic()
+        response = await out_generic(request(sig))
+        elapsed = time.monotonic() - start
+        hold.rollback()
+    assert response.status == 200 and response.headers["Referrer-Policy"] == "no-referrer"
+    assert 'href="https://broker.fixture.invalid/trade?mode=demo"' in response.text
+    print(f"synthetic file-backed writer lock: {elapsed:.3f}s")
+    assert elapsed < 1.2, f"optional click logging blocked navigation for {elapsed:.3f}s"
+    with sqlite3.connect(path) as db:
+        assert db.execute("SELECT count(*) FROM lead_actions").fetchone()[0] == 0
+        assert db.execute("SELECT relaunch_at FROM leads").fetchone()[0] == -1
+    assert (await out_generic(request("wrong"))).status == 200
+    assert (await out_generic(request(sig))).status == 200
+    with sqlite3.connect(path) as db:
+        assert db.execute("SELECT tg_id, action FROM lead_actions").fetchall() == [(lead, "out:plat")]
+        assert db.execute("SELECT relaunch_at FROM leads").fetchone()[0] == 1

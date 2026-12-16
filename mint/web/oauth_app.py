@@ -188,7 +188,11 @@ async def out_generic(request: web.Request) -> web.Response:
         tg_id = 0
     if tg_id and track_url.verify(tg_id, kind, request.query.get("h", "")):
         try:
-            await log_action(tg_id, "app", f"out:{kind}")
+            if kind == "plat":
+                # This trace is optional; the terminal must not inherit the default 5s busy wait.
+                await log_action(tg_id, "app", "out:plat", sqlite_timeout_s=0.2)
+            else:
+                await log_action(tg_id, "app", f"out:{kind}")
         except Exception as exc:  # noqa: BLE001 — лог не должен ломать переход
             logger.warning("out_generic log failed tg=%s kind=%s: %s", tg_id, kind, exc)
     if kind == "mgr" and dst.startswith("https://t.me/"):
