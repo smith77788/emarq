@@ -199,6 +199,24 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('opaque_private_diagnostic', json.dumps(d))
         self.assertNotIn('sensitive_provider_exception', json.dumps(d))
 
+    async def test_terminal_report_composer(self):
+        from unittest.mock import patch, AsyncMock
+        from datetime import datetime, timezone
+        from decimal import Decimal
+        from bot.editor.profit_studio import Result
+        from bot.editor import profit_web
+        rows=[Result(1,"EUR/USD OTC",False,Decimal("150"),Decimal("135"),"up",datetime(2025,1,1,tzinfo=timezone.utc),7),
+              Result(2,"USD/JPY",False,Decimal("150"),Decimal("-150"),"down",datetime(2025,1,1,tzinfo=timezone.utc),8)]
+        st,cfg=await self.call('owner','profit_config')
+        self.assertEqual(len(cfg['formats']),3)
+        with patch.object(profit_web,'fetch_results',AsyncMock(return_value=rows)):
+            for layout in ('history','stats_mobile','stats_desktop'):
+                st,d=await self.call('owner','profit_generate',mode='real',theme='premium',ids=['1','2'],layout=layout)
+                self.assertEqual(st,200)
+                self.assertTrue(d['image'])
+                self.assertIn('-15.00 USD',d['captions'][0])
+            st,d=await self.call('owner','profit_generate',mode='demo',theme='premium',ids=['1','2'],layout='history')
+            self.assertIn('error',d)
     async def test_profit_visual_composer(self):
         from types import SimpleNamespace
         from unittest.mock import patch
