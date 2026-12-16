@@ -15,7 +15,6 @@ from bot.editor.profit_studio import Result, author_captions, next_caption
 from bot.editor.profit_design import THEMES, render
 from bot.editor.profit_series import example_entries, verified_entries, render_series, series_caption
 from bot.services.broker_api import BrokerError
-from bot.services.auth import ensure_fresh_token
 from bot.services.broker_api import BrokerApi
 
 router = Router(name="profit_studio")
@@ -43,6 +42,7 @@ async def home(message):
 
 
 async def fetch_results(uid, mode, limit=20):
+    from bot.services.auth import ensure_fresh_token
     token = await ensure_fresh_token(uid)
     if not token:
         raise ValueError("Account not connected")
