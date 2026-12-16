@@ -50,3 +50,24 @@ svg text{fill:var(--mut);font-size:9px}
 .empty{color:var(--mut);text-align:center;padding:24px 0}
 .kv{font-family:ui-monospace,Menlo,monospace;font-size:11.5px;word-break:break-all;color:var(--tx)}
 .line{display:flex;gap:8px;margin-top:8px}
+
+/* Profit Studio: compact mobile-first editing, sticky preview on larger screens. */
+.ps-workspace{display:grid;gap:12px;max-width:1100px;margin:auto}
+.ps-fields{display:grid;gap:10px;padding:12px}
+.ps-fields label{display:grid;gap:5px;font-size:12px;color:var(--mut)}
+.ps-fields [hidden]{display:none!important}
+.ps-fields input,.ps-fields select,.ps-fields textarea{min-height:42px;font-size:16px}
+.ps-fields button{min-height:42px}
+.ps-fields button:disabled{opacity:.4;cursor:default}
+.ps-items{max-height:300px;overflow:auto;margin-top:8px}
+.ps-trade{display:flex!important;align-items:center;gap:10px!important;padding:9px 2px;border-bottom:1px solid var(--line)}
+.ps-trade input{width:20px;min-height:20px;accent-color:var(--acc)}
+.ps-trade span{flex:1;min-width:0;color:var(--tx);overflow-wrap:anywhere}
+.ps-trade small{display:block;color:var(--mut)}
+.ps-trade b{color:var(--tx);white-space:nowrap;font-size:12px}
+.ps-entry{display:grid;grid-template-columns:1fr 1fr 42px;gap:6px;margin-bottom:8px}
+.ps-entry input{min-width:0}
+.ps-preview img{display:block;width:100%;max-height:680px;object-fit:contain;border-radius:8px}
+.ps-body{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--tx);font-size:14px;line-height:1.5}
+.ps-button{background:var(--card2);color:#9dc6ff;border:1px solid var(--line);border-radius:9px;text-align:center;padding:12px;overflow-wrap:anywhere}
+@media(min-width:760px){.ps-workspace{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}.ps-preview{position:sticky;top:76px}}
