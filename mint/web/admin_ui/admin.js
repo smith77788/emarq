@@ -263,12 +263,12 @@ async function profitStudio(v,active=()=>true){
 async function contentStudio(v,active=()=>true){
  const data=await api("content_config");if(data.error)throw Error(data.error);const p=data.policy;
  v.innerHTML=`<div class="ps-workspace"><div class="ps-form"><h2>Создать материал</h2><div class="card ps-fields">
- <label>Формат<select id="ctKind">${data.topics.map(t=>`<option value="${esc(t.id)}">${esc(t.title)}</option>`).join("")}<option value="promo">Документированное предложение</option></select></label>
+ <label>Язык<select id="ctLang"><option value="ru">Русский</option><option value="en">English</option></select></label><label>Формат<select id="ctKind">${data.topics.map(t=>`<option value="${esc(t.id)}">${esc(t.title)}</option>`).join("")}<option value="promo">Документированное предложение</option></select></label>
  <label>Дизайн<select id="ctTheme">${data.themes.map(t=>`<option value="${esc(t.id)}">${esc(t.title)}</option>`).join("")}</select></label>
  <div class="ps-fields" id="ctPromo" hidden><div class="mut">Только действующие условия из официального источника. Без обещаний прибыли.</div><label>Промокод<input id="ctCode" maxlength="24"></label><label>Существенные условия<textarea id="ctTerms" maxlength="480" rows="4"></textarea></label><label>Официальный источник<input id="ctSource" type="url"></label><label>Срок действия (местное время)<input id="ctExpires" type="datetime-local"></label></div>
  <button id="ctMake">Создать и открыть редактор</button><button class="ghost" id="ctProfit">Карточки подтверждённых сделок</button></div>
  <h2>Автопилот черновиков</h2><div class="card ps-fields"><label class="ps-trade"><input id="ctEnabled" type="checkbox" ${p.enabled?"checked":""}><span>Создавать черновики по расписанию</span></label>
- <label>Время (Europe/Kyiv), до 3 слотов<input id="ctHours" placeholder="10:00,18:00"></label>
+ <label>Язык автопилота<select id="ctAutoLang"><option value="ru">Русский</option><option value="en">English</option></select></label><label>Время (Europe/Kyiv), до 3 слотов<input id="ctHours" placeholder="10:00,18:00"></label>
  <label>Дизайн<select id="ctAutoTheme">${data.themes.map(t=>`<option value="${esc(t.id)}">${esc(t.title)}</option>`).join("")}</select></label>
  <label>Первый слот дня<select id="ctMode"><option value="off">Редакционный пост</option><option value="real">Последние реальные сделки</option><option value="demo">Последние DEMO-сделки</option></select></label>
  <label>Кнопка по умолчанию<input id="ctBT" maxlength="64"></label><label>Ссылка<input id="ctBU" type="url"></label>
@@ -276,11 +276,11 @@ async function contentStudio(v,active=()=>true){
  <button id="ctSave">Сохранить правила</button><div class="mut" id="ctState">${esc(p.last_error||"")}</div></div></div>
  <div class="ps-preview"><h2>Запланированные публикации</h2><div class="card ps-fields">${data.deliveries.map(x=>`<div class="row"><div class="t"><b>${dt(x.due_at)}</b><div class="mut">${esc(x.status)} ${esc(x.error||"")}</div></div>${x.status==="pending"?`<button class="ghost sm" data-stop="${esc(x.draft_id)}">Отменить</button>`:""}</div>`).join("")||'<div class="mut">Нет запланированных публикаций</div>'}<button class="ghost" id="ctDrafts">Открыть черновики и историю</button></div></div></div>`;
  const q=s=>v.querySelector(s),val=s=>q(s).value;
- q("#ctHours").value=p.hours;q("#ctAutoTheme").value=p.theme;q("#ctMode").value=p.results_mode;q("#ctBT").value=p.button_text;q("#ctBU").value=p.button_url;
+ q("#ctAutoLang").value=p.language||"ru";q("#ctLang").value=p.language||"ru";q("#ctHours").value=p.hours;q("#ctAutoTheme").value=p.theme;q("#ctMode").value=p.results_mode;q("#ctBT").value=p.button_text;q("#ctBU").value=p.button_url;
  q("#ctKind").onchange=()=>q("#ctPromo").hidden=val("#ctKind")!=="promo";
  q("#ctProfit").onclick=q("#ctDrafts").onclick=()=>go("profit");
  let busy=false;async function run(fn){if(busy)return;busy=true;const btn=[...v.querySelectorAll("button")];btn.forEach(b=>b.disabled=true);try{await fn()}catch(e){if(active())toast(e.message)}finally{busy=false;btn.forEach(b=>b.disabled=false)}}
- q("#ctMake").onclick=()=>run(async()=>{const kind=val("#ctKind");let body={kind,theme:val("#ctTheme")};if(kind==="promo"){const expires=new Date(val("#ctExpires"));if(Number.isNaN(expires.getTime()))return toast("Укажи срок действия");Object.assign(body,{code:val("#ctCode"),terms:val("#ctTerms"),source:val("#ctSource"),expires:expires.toISOString()})}const r=await api("content_create",body);if(r.id&&active())go("profit",{draft:r.id})});
- q("#ctSave").onclick=()=>run(async()=>{const r=await api("content_policy",{enabled:q("#ctEnabled").checked,hours:val("#ctHours"),theme:val("#ctAutoTheme"),results_mode:val("#ctMode"),button_text:val("#ctBT"),button_url:val("#ctBU")});if(r.ok&&active()){q("#ctState").textContent="Правила сохранены";toast("Сохранено")}});
+ q("#ctMake").onclick=()=>run(async()=>{const kind=val("#ctKind");let body={kind,theme:val("#ctTheme"),language:val("#ctLang")};if(kind==="promo"){const expires=new Date(val("#ctExpires"));if(Number.isNaN(expires.getTime()))return toast("Укажи срок действия");Object.assign(body,{code:val("#ctCode"),terms:val("#ctTerms"),source:val("#ctSource"),expires:expires.toISOString()})}const r=await api("content_create",body);if(r.id&&active())go("profit",{draft:r.id})});
+ q("#ctSave").onclick=()=>run(async()=>{const r=await api("content_policy",{enabled:q("#ctEnabled").checked,hours:val("#ctHours"),theme:val("#ctAutoTheme"),results_mode:val("#ctMode"),language:val("#ctAutoLang"),button_text:val("#ctBT"),button_url:val("#ctBU")});if(r.ok&&active()){q("#ctState").textContent="Правила сохранены";toast("Сохранено")}});
  v.querySelectorAll("[data-stop]").forEach(b=>b.onclick=()=>run(async()=>{if(!await ask("Отменить запланированную отправку?"))return;const r=await api("content_unschedule",{id:b.dataset.stop});if(r.ok&&active())go("content")}));
 }
