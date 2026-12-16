@@ -1,0 +1,353 @@
+"""Captions for channel posts, written in the form of the reference posts.
+
+The owner's reference posts (MINT AUTOBOT / MINT TRADE community / the official BinoDex
+channel) share one form: a bold first line with the result («🔥🔥🔥 +$1 350. 5 сделок.»),
+two or three short lines, an empty line, a CTA line with 👇, buttons under the post.
+Promo posts put the code between arrows («➡️➡️ MINT50 ⬅️⬅️») or in a bold headline, and the
+official format ends with a «Website | iOS app | Android App» links row.
+
+This module keeps that form and changes only what the agreed limits rule out. Every figure
+comes from a ``Summary`` built from Broker API trades; nothing here invents a number.
+Not written, whatever the references do:
+
+* that the bot will earn money for the reader, or that a deposit will make money
+  («Пополни счёт — и бот начнёт зарабатывать для тебя» → «Посмотри, как он торгует, на демо»);
+* projected income tables («with $500 you'll make +$1000 a week»);
+* counters that do not come from data («414 человек уже торгуют на реале»);
+* a persona («Hey, my name is Leo Vega…»), a personal gift or a countdown timer.
+
+A promo post is built only from the code, bonus and terms the owner put in config, and its
+deadline only from the configured end date. Pure stdlib: no aiogram, no settings.
+
+Captions are written with ordinary emoji. ``premium()`` swaps the ones that have a Binodex premium
+(custom) emoji in ``bot.premium_emoji`` for ``<tg-emoji>`` tags, keeping the ordinary emoji inside
+as the fallback; the sender keeps the plain text to resend if Telegram refuses the custom ones.
+"""
+from __future__ import annotations
+
+import html
+import re
+from dataclasses import dataclass
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+
+from bot import premium_emoji as pe
+from bot.services.result_model import CENT, Summary
+
+FIRE = "🔥🔥🔥"
+MINUS = "−"
+MONTHS_RU = ("января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа",
+             "сентября", "октября", "ноября", "декабря")
+MONTHS_EN = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+RISK = {
+    "ru": "<i>Прошлые результаты не гарантируют будущих. Можно потерять депозит.</i>",
+    "en": "<i>Past results don't guarantee future ones. You can lose your deposit.</i>",
+}
+
+
+def _lang(lang: str) -> str:
+    return "ru" if lang == "ru" else "en"
+
+
+# ─────────────────────────── numbers ───────────────────────────
+
+def money(x: Decimal, lang: str = "en", sign: bool = False) -> str:
+    """'+$1 350' / '+$712.50' (ru) and '+$1,350' / '+$712.50' (en): cents only when there are any."""
+    q = Decimal(x).quantize(CENT, rounding=ROUND_HALF_UP)
+    body = f"{abs(q):,.2f}"
+    if body.endswith(".00"):
+        body = body[:-3]
+    if _lang(lang) == "ru":
+        body = body.replace(",", " ")
+    pre = ("+" if q > 0 else MINUS if q < 0 else "") if sign else (MINUS if q < 0 else "")
+    return f"{pre}${body}"
+
+
+def plural_ru(n: int, one: str, few: str, many: str) -> str:
+    n100, n10 = n % 100, n % 10
+    if n10 == 1 and n100 != 11:
+        return one
+    if 2 <= n10 <= 4 and not 12 <= n100 <= 14:
+        return few
+    return many
+
+
+def trades_word(n: int, lang: str) -> str:
+    if _lang(lang) == "ru":
+        return f"{n} {plural_ru(n, 'сделка', 'сделки', 'сделок')}"
+    return f"{n} trade{'s' if n != 1 else ''}"
+
+
+def day_label(d: date, lang: str) -> str:
+    return f"{d.day} {MONTHS_RU[d.month - 1]}" if _lang(lang) == "ru" else f"{MONTHS_EN[d.month - 1]} {d.day}"
+
+
+def _day(s: Summary) -> date | None:
+    return date.fromisoformat(s.day) if s.day else None
+
+
+def _counts(s: Summary, lang: str) -> str:
+    """'13 сделок · 9 в плюс · 3 в минус · 1 возврат' — losses always shown, even 0."""
+    if _lang(lang) == "ru":
+        out = f"{trades_word(s.n, lang)} · {s.wins} в плюс · {s.losses} в минус"
+        if s.refunds:
+            out += f" · {s.refunds} {plural_ru(s.refunds, 'возврат', 'возврата', 'возвратов')}"
+        return out
+    out = f"{trades_word(s.n, lang)} · {s.wins} won · {s.losses} lost"
+    return out + (f" · {s.refunds} refunded" if s.refunds else "")
+
+
+def _head(s: Summary) -> str:
+    """Fire only for a result above zero: a red day is not dressed up."""
+    return f"{FIRE} " if s.net > 0 else ""
+
+
+# ─────────────────────────── result posts ───────────────────────────
+
+def series_caption(s: Summary, lang: str = "en", shown: int = 3) -> str:
+    """Reference: «🔥🔥🔥 +$1 350. 5 сделок. Ноль ошибок. / Бот зарабатывал, пока ты листал ленту. /
+    Серию собрал сам — от входа до закрытия. // 👇 Пополни счёт — и бот начнёт зарабатывать для тебя.»
+
+    ``shown`` is how many trades the card draws in full: when a series is longer, the caption
+    does not claim that every trade is on the picture (the card's bottom line has the totals)."""
+    lang = _lang(lang)
+    asset = html.escape(s.asset or "")
+    net = money(s.net, lang, sign=True)
+    whole = s.n <= shown
+    if lang == "ru":
+        tail = "Ни одного минуса." if not s.losses else f"Минусов: {s.losses}."
+        lines = [f"{_head(s)}<b>{net}. {trades_word(s.n, lang).capitalize()}. {tail}</b>",
+                 f"{asset}, {s.wins} из {s.n} в плюс."]
+        if s.recovered:
+            lines.append("Первая ушла в минус, серия закрылась в плюс.")
+        if s.refunds:
+            lines.append(f"Возвратов: {s.refunds} (ставка вернулась, ±0).")
+        acc = "на демо-счёте (виртуальные деньги)" if s.demo else "на реальном счёте"
+        lines.append(f"Серия бота {acc} — от входа до закрытия"
+                     + (", минусы тоже на картинке." if whole and s.losses else "."))
+        lines += ["", "👇 Посмотри, как бот торгует, на демо — без депозита."]
+    else:
+        tail = "Zero losses." if not s.losses else f"{s.losses} lost."
+        lines = [f"{_head(s)}<b>{net}. {trades_word(s.n, lang).capitalize()}. {tail}</b>",
+                 f"{asset}, {s.wins} of {s.n} in profit."]
+        if s.recovered:
+            lines.append("The first one lost, the series still closed in profit.")
+        if s.refunds:
+            lines.append(f"Refunds: {s.refunds} (stake returned, ±0).")
+        acc = "our demo account (virtual money)" if s.demo else "our real account"
+        lines.append(f"The bot's series on {acc}, entry to close"
+                     + (", losses on the card too." if whole and s.losses else "."))
+        lines += ["", "👇 Watch it trade on demo first — no deposit needed."]
+    return _with_risk(lines, lang)
+
+
+def _with_risk(lines: list[str], lang: str) -> str:
+    return "\n".join(lines + ["", RISK[lang]])
+
+
+def stats_caption(s: Summary, lang: str = "en", *, week: bool = False, help_line: bool = False) -> str:
+    """Reference: «My trading stats for this week 🔥 // Profit: +$8,947» + a quote block
+    «If something's not working - don't be shy, just DM me…». The persona («me») becomes «us»."""
+    lang = _lang(lang)
+    d = _day(s)
+    when = s.period if (week or not d) else day_label(d, lang)
+    fire = " 🔥" if s.net > 0 else ""
+    if lang == "ru":
+        title = f"Статистика бота за {'неделю ' if week else ''}{when}{fire}"
+        acc = " (демо-счёт, виртуальные деньги)" if s.demo else ""
+        lines = [title, "", f"<b>Профит: {money(s.net, lang, sign=True)}</b>{acc}", _counts(s, lang),
+                 f"Прибыльных: {s.win_rate}% · объём: {money(s.volume, lang)}"]
+        if help_line:
+            lines += ["", "<blockquote>Что-то не получается — напиши нам, поможем всё настроить 👇</blockquote>"]
+    else:
+        title = f"Bot stats for {'the week ' if week else ''}{when}{fire}"
+        acc = " (demo account, virtual money)" if s.demo else ""
+        lines = [title, "", f"<b>Profit: {money(s.net, lang, sign=True)}</b>{acc}", _counts(s, lang),
+                 f"Win rate: {s.win_rate}% · volume: {money(s.volume, lang)}"]
+        if help_line:
+            lines += ["", "<blockquote>If something's not working, just DM us and we'll help you set it up 👇"
+                          "</blockquote>"]
+    return _with_risk(lines, lang)
+
+
+def table_caption(s: Summary, lang: str = "en", shown: int = 15) -> str:
+    lang = _lang(lang)
+    d = _day(s)
+    when = day_label(d, lang) if d else s.period
+    if lang == "ru":
+        lines = [f"📊 <b>Все сделки бота за {when}: {money(s.net, lang, sign=True)}</b>", _counts(s, lang),
+                 "Каждая строка — сделка со счёта, минусы тоже."]
+        if s.n > shown:
+            lines.append(f"На картинке последние {shown}, итог — по всем {s.n}.")
+    else:
+        lines = [f"📊 <b>Every bot trade of {when}: {money(s.net, lang, sign=True)}</b>", _counts(s, lang),
+                 "Each row is a trade from the account, losses too."]
+        if s.n > shown:
+            lines.append(f"The image shows the latest {shown}; the total covers all {s.n}.")
+    if s.demo:
+        lines.append("Демо-счёт: виртуальные деньги." if lang == "ru" else "Demo account: virtual money.")
+    return _with_risk(lines, lang)
+
+
+# ─────────────────────────── promo posts ───────────────────────────
+
+@dataclass(frozen=True)
+class Promo:
+    """A promo code exactly as the owner configured it (CHANNEL_PROMO_*)."""
+    code: str
+    percent: int
+    terms: str                       # the owner's own short summary of the real terms
+    until: date | None = None        # last day the code works; None → no date is written
+    min_deposit: Decimal | None = None
+    max_bonus: Decimal | None = None
+
+    def active(self, today: date) -> bool:
+        return bool(self.code and self.percent > 0 and self.terms) and (self.until is None or today <= self.until)
+
+
+@dataclass(frozen=True)
+class Links:
+    website: str = ""
+    ios: str = ""
+    android: str = ""
+
+
+def links_row(links: Links, lang: str = "en") -> str:
+    """Official format: «🌍 Website 📱 iOS app 🤖 Android App» — only links that are configured."""
+    items = [("🌍", "Website" if lang != "ru" else "Сайт", links.website),
+             ("📱", "iOS app", links.ios), ("🤖", "Android App", links.android)]
+    parts = [f'{icon} <a href="{html.escape(url, quote=True)}">{name}</a>' for icon, name, url in items if url]
+    return "  ".join(parts)
+
+
+def _example(p: Promo, lang: str) -> str:
+    """«Deposit $100 - get $150» from the configured percent; respects min deposit and cap."""
+    base = max(Decimal(100), p.min_deposit or Decimal(0))
+    bonus = (base * p.percent / 100).quantize(CENT, rounding=ROUND_HALF_UP)
+    if p.max_bonus is not None:
+        bonus = min(bonus, p.max_bonus)
+    if lang == "ru":
+        return f"Вносишь 💲{money(base, lang)[1:]} — на балансе 💲{money(base + bonus, lang)[1:]} (бонус {money(bonus, lang)})"
+    return f"Deposit 💲{money(base, lang)[1:]} - get 💲{money(base + bonus, lang)[1:]} ({money(bonus, lang)} bonus)"
+
+
+def _until(p: Promo, lang: str) -> str:
+    if p.until is None:
+        return ""
+    return (f"Действует до {day_label(p.until, lang)} включительно." if lang == "ru"
+            else f"Valid until {day_label(p.until, lang)}, inclusive.")
+
+
+def promo_caption(p: Promo, lang: str = "en", links: Links | None = None, style: str = "community") -> str:
+    """Two reference forms.
+
+    community: «➡️➡️ MINT50 ⬅️⬅️ / AN EXCLUSIVE PROMO CODE FOR MY PARTNERS ☑️⭐ / …»
+    official:  «🎁 New bonus just dropped! / BIN75 - Get +75% on your deposit. / … / Website iOS Android»
+    """
+    lang = _lang(lang)
+    code = f"<code>{html.escape(p.code)}</code>"
+    cap = f" (до {money(p.max_bonus, lang)})" if lang == "ru" and p.max_bonus else (
+        f" (up to {money(p.max_bonus, lang)})" if p.max_bonus else "")
+    terms = html.escape(p.terms.strip())
+    until = _until(p, lang)
+    if style == "official":
+        if lang == "ru":
+            lines = ["🎁 Новый бонус!", "", f"{code} <b>— +{p.percent}% к депозиту{cap}.</b>", "", terms]
+            lines += [until, "", f"Нажми на {code}, чтобы скопировать промокод."]
+        else:
+            lines = ["🎁 New bonus just dropped!", "", f"{code} <b>- Get +{p.percent}% on your deposit{cap}.</b>",
+                     "", terms]
+            lines += [until, "", f"Tap {code} to copy the promo code."]
+    else:
+        if lang == "ru":
+            lines = [f"➡️➡️ {code} ⬅️⬅️", "", "<b>ПРОМОКОД ДЛЯ НАШЕГО КОМЬЮНИТИ</b> ✅⭐", "",
+                     f"+{p.percent}% к депозиту{cap}.", _example(p, lang), "", terms, until, "",
+                     "Нажми на код, чтобы скопировать 👇"]
+        else:
+            lines = [f"➡️➡️ {code} ⬅️⬅️", "", "<b>A PROMO CODE FOR OUR COMMUNITY</b> ✅⭐", "",
+                     f"+{p.percent}% on your deposit{cap}.", _example(p, lang), "", terms, until, "",
+                     "Tap the code to copy it 👇"]
+    row = links_row(links, lang) if links else ""
+    out = "\n".join(line for i, line in enumerate(lines) if line or (i and lines[i - 1]))
+    out = out.replace("\n\n\n", "\n\n").strip()
+    if row:
+        out += "\n\n" + row
+    return out + "\n\n" + RISK[lang]
+
+
+# ─────────────────────────── button labels ───────────────────────────
+# Reference buttons: «🚀 Запустить АВТОТРЕЙД ДЕМО» (red), «💰 Внести депозит» (blue),
+# «JOIN TO COPYTRADING», «START COPYTRADING», «TEXT ME», «Binodex App ↗».
+BUTTONS = {
+    "ru": {"demo": "🚀 Запустить АВТОТРЕЙД ДЕМО", "deposit": "💰 Внести депозит", "join": "💎 Регистрация",
+           "help": "📨 Написать нам", "bonus": "🎁 Активировать бонус"},
+    "en": {"demo": "🚀 START COPYTRADING", "deposit": "💰 DEPOSIT", "join": "💎 JOIN US",
+           "help": "📨 TEXT US", "bonus": "🎁 ACTIVATE BONUS"},
+}
+
+
+def button(key: str, lang: str = "en") -> str:
+    return BUTTONS[_lang(lang)][key]
+
+
+# kind → [(button key, style)] in order; a button whose link isn't configured is dropped by the caller.
+LAYOUT = {
+    "series": (("demo", "danger"), ("deposit", "primary")),
+    "daytrades": (("demo", "danger"), ("deposit", "primary")),
+    "daystats": (("demo", "danger"), ("deposit", "primary"), ("help", None)),
+    "weekstats": (("demo", "danger"), ("deposit", "primary"), ("help", None)),
+    "promo": (("bonus", "success"), ("demo", None)),
+}
+
+
+def buttons_for(kind: str, lang: str, available: set[str]) -> list[tuple[str, str, str | None]]:
+    """[(key, label, style)] for ``kind``, keeping only buttons whose target link exists."""
+    return [(k, button(k, lang), st) for k, st in LAYOUT.get(kind, ()) if k in available]
+
+
+# ─────────────────────────── premium (custom) emoji ───────────────────────────
+# Ordinary glyph → Binodex premium emoji id from ``bot.premium_emoji`` (ids the owner sent the bot;
+# the registry is the allow-list, ``pe.emoji`` refuses anything else). Glyphs with no premium twin
+# in the registry (➡️ ⬅️ 💲 ☀️ ☕) stay ordinary.
+PREMIUM: dict[str, str] = {
+    "🔥": pe.FIRE, "👇": pe.FINGER_DOWN, "🚀": pe.ROCKET, "💰": pe.MONEY, "🎁": pe.GIFT,
+    "💎": pe.DIAMOND, "✅": pe.CHECK, "⭐": pe.STAR, "📱": pe.PHONE, "🤖": pe.ROBOT,
+    "📨": pe.INCOMING_ENVELOPE, "🌍": pe.GLOBE, "📊": pe.CHART_BARS, "📈": pe.CHART_UP,
+    "⚡": pe.BOLT, "👋": pe.HAND_WAVE,
+}
+_GLYPH = re.compile("(" + "|".join(re.escape(g) for g in sorted(PREMIUM, key=len, reverse=True)) + ")\ufe0f?")
+_TAG = re.compile(r"(<[^>]+>)")
+
+
+def premium(text: str) -> str:
+    """Telegram HTML with every known glyph wrapped in ``<tg-emoji>`` (fallback = the glyph itself).
+
+    Only text between tags is touched: never a tag, an attribute or the inside of ``<code>`` / an
+    existing ``<tg-emoji>``. Clients that can't show custom emoji show the glyph, so the post reads
+    the same either way."""
+    out: list[str] = []
+    skip = 0
+    for part in _TAG.split(text):
+        if part.startswith("<") and part.endswith(">"):
+            name = part[1:].split(None, 1)[0].rstrip(">").lower() if len(part) > 2 else ""
+            if name in ("code", "tg-emoji", "pre"):
+                skip += 1
+            elif name in ("/code", "/tg-emoji", "/pre"):
+                skip = max(0, skip - 1)
+            out.append(part)
+        elif skip or not part:
+            out.append(part)
+        else:
+            out.append(_GLYPH.sub(lambda m: pe.emoji(PREMIUM[m.group(1)], m.group(0)), part))
+    return "".join(out)
+
+
+def split_icon(label: str) -> tuple[str, str | None]:
+    """Button label → (label, premium icon id). «🚀 START» → («START», ROCKET id); no twin → (label, None).
+
+    Telegram draws ``icon_custom_emoji_id`` in front of the text, so the glyph leaves the label."""
+    m = _GLYPH.match(label)
+    if not m:
+        return label, None
+    return label[m.end():].lstrip(), PREMIUM[m.group(1)]
