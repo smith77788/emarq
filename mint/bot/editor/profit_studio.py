@@ -21,6 +21,7 @@ class Result:
     profit: Decimal
     direction: str
     closed: datetime
+    asset_id: int = 0
 
     @classmethod
     def from_broker(cls, row, asset):
@@ -43,7 +44,7 @@ class Result:
         closed = datetime.fromtimestamp(int(row["close_timestamp"]) / 1000, timezone.utc)
         if closed > datetime.now(timezone.utc):
             raise ValueError("Future settlement")
-        return cls(int(row["id"]), symbol, row["is_demo"], amount, profit, direction, closed)
+        return cls(int(row["id"]), symbol, row["is_demo"], amount, profit, direction, closed, int(row["asset_id"]))
 
     @property
     def mode(self):
@@ -129,7 +130,7 @@ async def author_captions(result):
                       "response_format": {"type": "json_object"}, "max_tokens": 250})
             response.raise_for_status()
         lines = json.loads(response.json()["choices"][0]["message"]["content"])["lines"]
-        if not isinstance(lines, list) or len(lines) != 3 or len(set(lines)) != 3:
+        if not isinstance(lines, list) or len(lines) != 3 or not all(isinstance(line, str) for line in lines) or len(set(lines)) != 3:
             return fallback
         out = []
         for line in lines:
