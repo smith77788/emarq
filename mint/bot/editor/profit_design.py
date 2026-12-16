@@ -4,7 +4,21 @@ from pathlib import Path
 from io import BytesIO
 import math
 
+
 from PIL import Image, ImageDraw, ImageFont
+
+
+@lru_cache(maxsize=12)
+def _logo_bytes(width, dark):
+    import cairosvg
+    svg = (ROOT / 'mint/bot/assets/binui/logo.svg').read_bytes()
+    if dark:
+        svg = svg.replace(b'fill="white"', b'fill="#172536"')
+    return cairosvg.svg2png(bytestring=svg, output_width=width)
+
+
+def brand_logo(width, dark=False):
+    return Image.open(BytesIO(_logo_bytes(width,dark))).convert('RGBA')
 
 ROOT = Path(__file__).resolve().parents[3]
 SIZE = (1080, 1350)
@@ -71,13 +85,24 @@ def render(result, theme="premium", rows=None):
     d.ellipse((530,-180,1420,710),outline=panel,width=90)
     d.ellipse((650,-60,1300,590),outline=panel,width=2)
     d.line((68,148,1012,148),fill=panel,width=2)
-    d.text((68,58),"BinoDex",font=font(48),fill=fg)
+    logo = brand_logo(270, theme == "light")
+    img.paste(logo,(68,45),logo)
+    mark = brand_logo(760, theme == "light")
+    mark.putalpha(mark.getchannel("A").point(lambda a: int(a*.06)))
+    img.paste(mark,(290,165),mark)
     d.text((1012,78),"TRADE JOURNAL  /  01",font=font(20,True),fill=muted,anchor="ra")
     d.text((68,188),"DEMO / УЧЕБНЫЙ СЧЁТ" if result.demo else "REAL / РЕАЛЬНЫЙ СЧЁТ",font=font(25),fill=accent)
     d.text((68,246),result.symbol,font=fit(d,result.symbol,940,72),fill=fg)
     d.text((68,340),"ЧИСТЫЙ РЕЗУЛЬТАТ · "+result.outcome,font=font(25),fill=muted)
     d.text((68,386),result.signed,font=fit(d,result.signed,940,112,True),fill=outcome)
-    d.rounded_rectangle((68,535,1012,945),radius=28,fill=panel)
+    if theme == "terminal":
+        d.rectangle((68,535,1012,945),fill=panel,outline=accent,width=1)
+    elif theme == "minimal":
+        d.line((68,535,1012,535),fill=muted,width=1)
+    elif theme == "gold":
+        d.rounded_rectangle((68,535,1012,945),radius=8,fill=panel,outline=accent,width=2)
+    else:
+        d.rounded_rectangle((68,535,1012,945),radius=28,fill=panel)
     d.text((100,560),"РЫНОЧНЫЕ ДАННЫЕ",font=font(22),fill=muted)
     if not chart(d,rows,(104,625,976,893),positive,negative,muted):
         d.text((540,754),"Свечи недоступны",font=font(32),fill=muted,anchor="mm")
