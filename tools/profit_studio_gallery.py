@@ -14,6 +14,7 @@ from bot.editor.content_formats import TOPICS, artwork, topic_for, promo_topic  
 
 from io import BytesIO  # noqa: E402
 from bot.editor.terminal_reports import FORMATS, render_report, period_report  # noqa: E402
+from bot.editor import manual_visual  # noqa: E402
 
 
 def main():
@@ -77,6 +78,11 @@ def main():
             draw.rectangle((0,0,im.width,30),fill="#7e2635")
             draw.text((16,8),"QA FIXTURE - SYNTHETIC DATA - NOT FOR PUBLICATION",fill="white")
             im.save(out/f"period-{days}-{'desktop' if wide else 'mobile'}.png")
+
+    for layout in manual_visual.FORMATS:
+        entries=manual_visual.prepare("EUR/USD +125" if layout=="single" else "EUR/USD +125; GBP/USD +240; BTC/USD -10",layout)
+        for lang in ("ru","en"):
+            (out/f"manual-{layout}-{lang}.png").write_bytes(manual_visual.render_manual(entries,layout,"premium",lang))
 
 
 if __name__ == "__main__":
