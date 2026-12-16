@@ -46,6 +46,7 @@ def kb(rows, back=True):
 async def commands(bot, uid):
     await bot.set_my_commands([BotCommand(command='admin', description='Администрирование BLACKBOX'),
                               BotCommand(command='channel', description='Канал и редактор'),
+                              BotCommand(command='profit', description='AI Profit Studio'),
                               BotCommand(command='start', description='Приложение')], scope=BotCommandScopeChat(chat_id=uid))
 
 
@@ -67,6 +68,7 @@ async def home(message, uid):
             [('Расписание', 'ad:schedule'), ('Аналитика', 'ad:analytics')],
             [('Настройки редактора', 'ad:editor'), ('Отменённые посты','ad:archive')]]
     if role == 'owner':
+        rows += [[('AI Profit Studio', 'ad:profit')]]
         rows += [[('Пользователи', 'ad:users:0'), ('Найти пользователя', 'ad:search')],
                  [('Доступы', 'ad:roles'), ('Состояние системы', 'ad:system')],
                  [('Ссылки и менеджер', 'ad:links'), ('Журнал действий', 'ad:audit:0')]]
@@ -151,6 +153,10 @@ async def action(cb: CallbackQuery, state: FSMContext):
         return
     if name == 'home':
         await home(cb.message, uid)
+    elif name == 'profit':
+        if await access.allowed(uid, 'owner'):
+            from bot.editor.profit_handlers import home as profit_home
+            await profit_home(cb.message)
     elif name == 'channel':
         from bot.editor.handlers import dashboard
         await dashboard(cb.message)
