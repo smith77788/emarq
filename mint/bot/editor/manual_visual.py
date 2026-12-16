@@ -1,10 +1,12 @@
 """Manual scenario illustrations. No broker identity, fabricated executions, or verified claims."""
 from decimal import Decimal
 from io import BytesIO
+import re
 
 from PIL import Image, ImageDraw
 from bot.editor.profit_design import THEMES, font, fit
 from bot.editor.profit_series import example_entries
+from bot.editor.history_layout import FLAGS, flag
 
 FORMATS = {
     "single": ("Один пример", "Single scenario"),
@@ -87,7 +89,15 @@ def render_manual(rows,layout,theme="premium",lang="ru"):
         for i,r in enumerate(rows):
             yy=y+i*step
             d.rounded_rectangle((x,yy,x+width,yy+step-8),radius=12,fill=panel)
-            t(x+20,yy+(step-8)//2,r.symbol,32,anchor="lm",width=width//2-40)
+            pair=re.fullmatch(r"([A-Z]{3})/([A-Z]{3})(?: OTC)?",r.symbol)
+            label_x=x+20
+            if pair and all(code in FLAGS for code in pair.groups()) and width>=700:
+                size=min(44,step-18)
+                for j,code in enumerate(pair.groups()):
+                    icon=flag(code).resize((size,size),Image.Resampling.LANCZOS)
+                    im.paste(icon,(x+18+j*(size*2//3),yy+(step-8-size)//2),icon)
+                label_x+=size*2//3+size+12
+            t(label_x,yy+(step-8)//2,r.symbol,30,anchor="lm",width=width//2-(label_x-x)-10)
             value=money(r.profit)
             t(x+width-20,yy+(step-8)//2,value,32,tint(r.profit),True,anchor="rm",width=width//2-40)
     def chart(x,y,width,height):
