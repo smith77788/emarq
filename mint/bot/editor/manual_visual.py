@@ -55,7 +55,12 @@ def render_manual(rows,layout,theme="premium",lang="ru"):
     if not 1<=len(rows)<=8 or (layout=="single" and len(rows)!=1):
         raise ValueError("Invalid count")
     _,bg,panel,fg,muted,accent=THEMES[theme]
-    w,h=(1600,1050) if layout=="desktop" else (1080,1350)
+    n=len(rows)
+    w=1600 if layout=="desktop" else 1080
+    heights={"single":880,"history":610+n*88,"series":620+n*88,
+             "daily":630+n*88,"weekly":610+((n+1)//2)*160,
+             "mobile":1180,"desktop":1050}
+    h=heights[layout]
     im=Image.new("RGB",(w,h),bg)
     d=ImageDraw.Draw(im)
     green="#087c59" if theme=="light" else "#83efba"
@@ -68,13 +73,15 @@ def render_manual(rows,layout,theme="premium",lang="ru"):
     ru=lang=="ru"
     # Disclosure appears at the top, in the central value label and at the bottom.
     banner="УСЛОВНЫЙ ПРИМЕР · НЕ РЕАЛЬНЫЕ СДЕЛКИ" if ru else "ILLUSTRATION · NOT ACTUAL TRADES"
-    d.rectangle((0,0,w,86),fill="#75422a")
-    t(w//2,43,banner,32,"#ffffff",anchor="mm",width=w-64)
+    d.rectangle((0,0,w,72),fill=panel)
+    d.line((0,71,w,71),fill=accent,width=2)
+    t(w//2,36,banner,32,fg,anchor="mm",width=w-64)
     t(48,112,"EMARQ / SCENARIO LAB",23,muted,True)
     t(48,169,FORMATS[layout][0 if ru else 1],48,width=w-96)
     total=totals(rows)
-    t(48,243,"УСЛОВНАЯ СУММА" if ru else "ILLUSTRATIVE TOTAL",24,muted)
-    t(48,288,money(total),80,tint(total),True,width=w-96)
+    if layout!="single":
+        t(48,243,"УСЛОВНАЯ СУММА" if ru else "ILLUSTRATIVE TOTAL",24,muted)
+        t(48,288,money(total),80,tint(total),True,width=w-96)
     def listing(x,y,width,height):
         step=height//len(rows)
         for i,r in enumerate(rows):
@@ -109,10 +116,10 @@ def render_manual(rows,layout,theme="premium",lang="ru"):
         t(right,bottom+20,str(len(rows)),19,muted,anchor="ra")
     if layout=="single":
         r=rows[0]
-        d.rounded_rectangle((48,465,w-48,1070),radius=32,fill=panel)
-        t(w//2,560,r.symbol,70,anchor="mm",width=w-150)
-        t(w//2,745,money(r.profit),100,tint(r.profit),True,anchor="mm",width=w-150)
-        t(w//2,950,"Введённое значение" if ru else "Entered value",32,muted,anchor="mm")
+        d.rounded_rectangle((48,270,w-48,690),radius=26,fill=panel)
+        t(w//2,355,r.symbol,64,anchor="mm",width=w-150)
+        t(w//2,485,money(r.profit),104,tint(r.profit),True,anchor="mm",width=w-150)
+        t(w//2,615,"УСЛОВНАЯ СУММА" if ru else "ILLUSTRATIVE VALUE",30,muted,anchor="mm")
     elif layout=="history":
         # Compact ledger: fixed-height entries rather than oversized tiles.
         t(58,403,"ПАРА" if ru else "PAIR",23,muted)
@@ -133,7 +140,10 @@ def render_manual(rows,layout,theme="premium",lang="ru"):
             if dx:
                 d.rounded_rectangle((x1,yy+17,x2,yy+45),radius=5,fill=tint(r.profit))
             t(w-48,yy+55,money(r.profit),21,tint(r.profit),True,anchor="ra",width=320)
-    elif layout in ("daily","weekly"):
+    elif layout=="daily":
+        t(48,402,"Введённые значения" if ru else "Entered values",26,muted)
+        listing(48,452,w-96,n*88)
+    elif layout=="weekly":
         # Period-themed illustration only: no dates, trade counts or invented time series.
         count=len(rows)
         cols=2
@@ -145,21 +155,20 @@ def render_manual(rows,layout,theme="premium",lang="ru"):
             d.rounded_rectangle((x,yy,x+cell_w,yy+cell_h),radius=16,fill=panel)
             t(x+18,yy+19,r.symbol,29,width=cell_w-36)
             t(x+18,yy+77,money(r.profit),34,tint(r.profit),True,width=cell_w-36)
-        t(48,1080,("Введено позиций: " if ru else "Entered values: ")+str(count),25,muted)
-        t(48,1123,"Период не подтверждён." if ru else "Period not verified.",24,muted)
+        t(48,h-172,("Введено позиций: " if ru else "Entered values: ")+str(count),25,muted)
     elif layout=="desktop":
         chart(48,410,890,465)
         listing(962,410,w-1010,465)
     else:
-        chart(48,410,w-96,430)
+        chart(48,410,w-96,340)
         metrics=[("Позиций" if ru else "Entries",str(len(rows))),
                  ("Наибольшая сумма" if ru else "Largest value",money(max(r.profit for r in rows)))]
         for i,(label,value) in enumerate(metrics):
             x=48+i*500
-            d.rounded_rectangle((x,866,x+484,1030),radius=14,fill=panel)
-            t(x+18,890,label,24,muted,width=448)
-            t(x+18,945,value,36,fg,True,width=448)
-        t(48,1070,"Без данных о времени и фактических исполнениях." if ru else "No execution times or actual fills supplied.",24,muted,width=w-96)
+            d.rounded_rectangle((x,774,x+484,955),radius=14,fill=panel)
+            t(x+18,800,label,24,muted,width=448)
+            t(x+18,850,value,36,fg,True,width=448)
+        t(48,982,"Без данных о времени и фактических исполнениях." if ru else "No execution times or actual fills supplied.",24,muted,width=w-96)
     d.line((48,h-130,w-48,h-130),fill=muted,width=1)
     t(48,h-102,"ДАННЫЕ ВВЕДЕНЫ ВРУЧНУЮ" if ru else "MANUALLY ENTERED VALUES",25,fg,True)
     t(48,h-59,"Не подтверждённая доходность. Возможны убытки." if ru else "Not verified performance. Losses are possible.",24,muted,width=w-96)
