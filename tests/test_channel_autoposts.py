@@ -253,6 +253,57 @@ class Autoposts(unittest.IsolatedAsyncioTestCase):
         self.assertIn("our real account", cap)
         self.assertNotIn("demo account", cap.lower())
 
+    async def test_postnow_preview_then_confirm_publishes(self):
+        settings.admin_tg_ids = "4242"
+        settings.channel_promo_code = "MINT50"; settings.channel_promo_percent = 50
+        settings.channel_promo_terms = "Min deposit $20."
+        settings.channel_posts_targets = "-1003000000001:ru,@our_channel_en:en"
+        msg = SimpleNamespace(from_user=SimpleNamespace(id=4242), answer=AsyncMock(), answer_photo=AsyncMock(),
+                              bot=self.bot)
+        await cp.cmd_postnow(msg, SimpleNamespace(args="promo_official"))
+        self.bot.send_message.assert_not_awaited()                      # nothing published before the confirm
+        previews = [c.args[0] for c in msg.answer.await_args_list]
+        self.assertTrue(any("<code>MINT50</code>" in p for p in previews))
+        kb = msg.answer.await_args.kwargs["reply_markup"]
+        go = kb.inline_keyboard[0][0].callback_data
+        self.assertTrue(go.startswith("cpn:go:"))
+        stranger = SimpleNamespace(from_user=SimpleNamespace(id=1), data=go, answer=AsyncMock(),
+                                   message=SimpleNamespace(edit_text=AsyncMock()), bot=self.bot)
+        await cp.cb_postnow(stranger)
+        self.bot.send_message.assert_not_awaited()                      # only an owner can confirm
+        cq = SimpleNamespace(from_user=SimpleNamespace(id=4242), data=go, answer=AsyncMock(),
+                             message=SimpleNamespace(edit_text=AsyncMock()), bot=self.bot)
+        await cp.cb_postnow(cq)
+        sent = {c.args[0]: c.args[1] for c in self.bot.send_message.await_args_list}
+        self.assertEqual(set(sent), {-1003000000001, "@our_channel_en"})
+        self.assertIn("Новый бонус", sent[-1003000000001])
+        self.assertIn("New bonus", sent["@our_channel_en"])
+        await cp.cb_postnow(cq)                                          # a second press does nothing
+        self.assertEqual(self.bot.send_message.await_count, 2)
+
+    async def test_postnow_one_chat_and_language_and_cancel(self):
+        settings.admin_tg_ids = "4242"
+        settings.channel_results_buids = "555"
+        await add(1, 555, 100, 92, time.time() - 600)
+        msg = SimpleNamespace(from_user=SimpleNamespace(id=4242), answer=AsyncMock(), answer_photo=AsyncMock(),
+                              bot=self.bot)
+        await cp.cmd_postnow(msg, SimpleNamespace(args="series ru @test_chan"))
+        cap = msg.answer_photo.await_args.kwargs["caption"]
+        self.assertIn("сделк", cap)
+        kb = msg.answer.await_args.kwargs["reply_markup"]
+        cancel = kb.inline_keyboard[0][1].callback_data
+        cq = SimpleNamespace(from_user=SimpleNamespace(id=4242), data=cancel, answer=AsyncMock(),
+                             message=SimpleNamespace(edit_text=AsyncMock()), bot=self.bot)
+        await cp.cb_postnow(cq)
+        self.bot.send_photo.assert_not_awaited()
+        await cp.cmd_postnow(msg, SimpleNamespace(args="series ru @test_chan"))
+        go = msg.answer.await_args.kwargs["reply_markup"].inline_keyboard[0][0].callback_data
+        cq.data = go
+        await cp.cb_postnow(cq)
+        self.assertEqual(self.bot.send_photo.await_args.args[0], "@test_chan")
+        await cp.cmd_postnow(msg, SimpleNamespace(args="series ru @test_chan"))   # same series again: refused
+        self.assertIn("Публиковать нечего", msg.answer.await_args.args[0])
+
 unittest.main(argv=["x"], exit=True)
 '''
     env = {**os.environ, 'PYTHONPATH': str(Path(__file__).resolve().parents[1] / 'mint'),

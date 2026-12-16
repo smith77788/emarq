@@ -29,16 +29,17 @@ from __future__ import annotations
 import asyncio
 import html
 import logging
+import secrets
 import tempfile
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from aiogram import Router
+from aiogram import F, Router
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandObject
-from aiogram.types import FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import CallbackQuery, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from bot.config import settings
 from bot.services import channel_results as results
@@ -292,14 +293,17 @@ async def build(kind: str, now: float, lg: str | None = None, tag: str = "") -> 
         day = datetime.fromtimestamp(now, results.KYIV).toordinal()
         texts = MORNING[lg]
         return Post(kind, lg, f"{texts[day % len(texts)]}\n\n{MORNING_RISK[lg]}")
-    if kind == "promo":
+    if kind in ("promo", "promo_community", "promo_official"):
         p = promo()
         today = datetime.fromtimestamp(now, results.KYIV).date()
         if p is None or not p.active(today):
             return None
         from bot.services import channel_copy
-        style = "official" if today.weekday() == 3 else "community"
-        return Post(kind, lg, channel_copy.promo_caption(p, lg, links(), style))
+        if kind == "promo":       # по расписанию: четверг — официальный анонс, понедельник — комьюнити
+            style = "official" if today.weekday() == 3 else "community"
+        else:
+            style = kind.split("_", 1)[1]
+        return Post("promo", lg, channel_copy.promo_caption(p, lg, links(), style))
     var = Path(tempfile.gettempdir()) / "mint-channel"
     from bot.services import channel_cards
     help_line = bool(_help_url())
@@ -362,9 +366,10 @@ def _to_chat(bot, chat):
 
 
 async def publish(bot, kind: str, now: float, key: str | None = None,
-                  chat=None, lg: str | None = None, tag: str | None = None) -> str:
+                  chat=None, lg: str | None = None, tag: str | None = None, post: Post | None = None) -> str:
     """Опубликовать ``kind`` один раз за ``key`` в одну цель: posted / skipped / duplicate / failed / off.
-    Без chat — первая цель из ``targets()`` (старое поведение: один канал)."""
+    Без chat — первая цель из ``targets()`` (старое поведение: один канал). ``post`` — уже собранный
+    пост (ручная публикация: уходит ровно то, что владелец видел в превью)."""
     if chat is None:
         found = targets()
         if not found:
@@ -376,7 +381,7 @@ async def publish(bot, kind: str, now: float, key: str | None = None,
     if not await _claim(kind, slot, now):
         return "duplicate"
     try:
-        post = await build(kind, now, lg, tag)
+        post = post or await build(kind, now, lg, tag)
         if post is None:
             await _settle(kind, slot, 0)       # нечего постить честно: помним, не повторяем
             return "skipped"
@@ -421,13 +426,22 @@ async def scheduler_loop(bot) -> None:
 
 
 # ─────────────────────────── /postpreview: owner checks a post before it goes out ───────────────────────────
-PREVIEW_KINDS = ("series", "daystats", "daytrades", "weekstats", "promo", "morning")
+PREVIEW_KINDS = ("series", "daystats", "daytrades", "weekstats", "promo", "promo_official", "morning")
+_NO_PROMO = "промокод не задан (нужны CHANNEL_PROMO_CODE, _PERCENT, _TERMS) или срок вышел"
 NOTHING = {
-    "series": "нет реальной серии за последние сутки",
+    "series": "нет новой реальной серии за последние сутки (или она уже была в этом чате)",
     "daystats": "нет сделок за вчера", "daytrades": "нет сделок за вчера",
     "weekstats": "нет сделок за прошлую неделю",
-    "promo": "промокод не задан (нужны CHANNEL_PROMO_CODE, _PERCENT, _TERMS) или срок вышел",
+    "promo": _NO_PROMO, "promo_official": _NO_PROMO,
 }
+KIND_RU = {"series": "серия", "daystats": "статистика за вчера", "daytrades": "все сделки за вчера",
+           "weekstats": "статистика за неделю", "promo": "промокод (комьюнити)",
+           "promo_official": "промокод (официальный анонс)", "morning": "утренний пост"}
+
+
+def _manual(kind: str) -> str:
+    """Ручной вид → вид сборки: «promo» вручную — всегда формат комьюнити (без привязки к дню недели)."""
+    return "promo_community" if kind == "promo" else kind
 
 
 def _when(ts: int) -> str:
@@ -489,7 +503,7 @@ async def cmd_postpreview(message: Message, command: CommandObject) -> None:
             await message.answer(f"{kind}: CHANNEL_RESULTS_BUIDS пуст — реальных сделок для поста нет.")
             continue
         try:
-            post = await build(kind, now, lg)
+            post = await build(_manual(kind), now, lg)
         except Exception as exc:  # noqa: BLE001 — превью не должно ронять бота
             logger.warning("post preview %s failed: %s", kind, exc)
             await message.answer(f"{kind}: не получилось собрать пост ({type(exc).__name__}).")
@@ -505,3 +519,125 @@ async def cmd_postpreview(message: Message, command: CommandObject) -> None:
                                  f"{html.escape(str(exc)[:120])}).")
     where = "тебе в личку" if dest is None else f"в {html.escape(str(dest))}"
     await message.answer(f"Это превью: отправлено {where}, слоты расписания не заняты.")
+
+
+# ─────────────────────────── /postnow: publish right now, after a preview and a confirm ───────────────────────────
+PENDING_TTL_S = 30 * 60
+_pending: dict[str, dict] = {}
+STATUS_RU = {"posted": "опубликовано", "skipped": "нечего публиковать", "duplicate": "уже опубликовано",
+             "failed": "Telegram не принял (бот админ этого чата?)", "off": "чат не задан"}
+USAGE = ("Опубликовать пост сейчас:\n/postnow вид [ru|en] [@чат или -100…]\n"
+         "Виды: " + ", ".join(f"{k} — {v}" for k, v in KIND_RU.items()) + ".\n"
+         "Без чата — во все чаты автопостов (CHANNEL_POSTS_TARGETS или канал автопилота), "
+         "без языка — язык каждого чата. Сначала придёт превью и кнопка подтверждения.")
+
+
+def _dm(message: Message):
+    async def photo(file, caption, kb):
+        return await message.answer_photo(file, caption=caption, reply_markup=kb, parse_mode="HTML")
+
+    async def text(body, kb):
+        return await message.answer(body, reply_markup=kb, parse_mode="HTML", disable_web_page_preview=True)
+    return photo, text
+
+
+def _name(chat, lg: str) -> str:
+    return f"{html.escape(str(chat))} ({lg})"
+
+
+@router.message(Command("postnow"))
+async def cmd_postnow(message: Message, command: CommandObject) -> None:
+    """/postnow вид [ru|en] [@чат|-100…] — собрать пост, показать превью владельцу и после кнопки
+    «Опубликовать» отправить в выбранный чат (или во все чаты автопостов). Не зависит от расписания
+    и CHANNEL_POSTS_ENABLED; серия, уже опубликованная в этот чат, второй раз не уходит."""
+    from bot.autopilot import core
+    if not await core.is_owner(message.from_user.id):
+        return
+    args = (command.args or "").split()
+    kind = next((a.lower() for a in args if a.lower() in PREVIEW_KINDS), None)
+    lg = next((a.lower() for a in args if a.lower() in ("ru", "en")), None)
+    dest = next((c for c in (_chat(a) for a in args) if c is not None), None)
+    unknown = [a for a in args if a.lower() not in PREVIEW_KINDS + ("ru", "en") and _chat(a) is None]
+    if kind is None or unknown:
+        await message.answer(html.escape(USAGE), parse_mode="HTML")
+        return
+    configured = targets()
+    if dest is None:
+        chosen = [(c, lg or tl, tag) for c, tl, tag in configured]
+    else:
+        tag = next((tg for c, _tl, tg in configured if c == dest), f"@{dest}")
+        default_lg = next((tl for c, tl, _tg in configured if c == dest), lang())
+        chosen = [(dest, lg or default_lg, tag)]
+    if not chosen:
+        await message.answer("Чат не задан: впиши CHANNEL_POSTS_TARGETS или CHANNEL_ID (или /apchannel), "
+                             "либо укажи чат в команде: /postnow series @канал")
+        return
+    if kind in PHOTO and not results.source_buids():
+        await message.answer("CHANNEL_RESULTS_BUIDS пуст — реальных сделок для поста нет.")
+        return
+    now = time.time()
+    if kind in PHOTO:
+        for line in await _source_lines(now):
+            await message.answer(line)
+    ready, skipped = [], []
+    for chat, clg, tag in chosen:
+        try:
+            post = await build(_manual(kind), now, clg, tag)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("postnow %s build failed: %s", kind, exc)
+            skipped.append(f"{_name(chat, clg)}: не получилось собрать пост ({type(exc).__name__})")
+            continue
+        if post is None:
+            skipped.append(f"{_name(chat, clg)}: {NOTHING.get(kind, 'нечего показать')}")
+        else:
+            ready.append((chat, tag, post))
+    if not ready:
+        await message.answer("Публиковать нечего.\n" + "\n".join(skipped), parse_mode="HTML")
+        return
+    shown: set[str] = set()
+    for _chat_, _tag, post in ready:          # превью: по одному на язык, ровно то, что уйдёт
+        if post.lang in shown:
+            continue
+        shown.add(post.lang)
+        try:
+            await send(post, *_dm(message))
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("postnow preview %s failed: %s", kind, exc)
+    token = secrets.token_hex(4)
+    for old in [k for k, v in _pending.items() if now - v["at"] > PENDING_TTL_S]:
+        _pending.pop(old, None)
+    _pending[token] = {"uid": message.from_user.id, "kind": _manual(kind), "at": now, "items": ready}
+    where = ", ".join(_name(c, p.lang) for c, _t, p in ready)
+    text = f"Опубликовать «{KIND_RU[kind]}» в: {where}?"
+    if skipped:
+        text += "\nНе уйдёт: " + "; ".join(skipped)
+    kb = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="Опубликовать", callback_data=f"cpn:go:{token}", style="success"),
+        InlineKeyboardButton(text="Отмена", callback_data=f"cpn:x:{token}")]])
+    await message.answer(text, reply_markup=kb, parse_mode="HTML")
+
+
+@router.callback_query(F.data.startswith("cpn:"))
+async def cb_postnow(cq: CallbackQuery) -> None:
+    from bot.autopilot import core
+    if not await core.is_owner(cq.from_user.id):
+        await cq.answer()
+        return
+    parts = (cq.data or "").split(":")
+    action, token = (parts[1], parts[2]) if len(parts) == 3 else ("", "")
+    item = _pending.pop(token, None)
+    if item is None or item["uid"] != cq.from_user.id or time.time() - item["at"] > PENDING_TTL_S:
+        await cq.answer("Превью устарело — набери /postnow ещё раз", show_alert=True)
+        return
+    if action != "go":
+        await cq.message.edit_text("Отменено, ничего не отправлено.")
+        await cq.answer()
+        return
+    await cq.answer("Публикую…")
+    now = time.time()
+    key = datetime.fromtimestamp(now, results.KYIV).strftime("%Y-%m-%d") + f"#manual-{token}"
+    lines = []
+    for chat, tag, post in item["items"]:
+        status = await publish(cq.bot, item["kind"], now, key, chat, post.lang, tag, post)
+        lines.append(f"{_name(chat, post.lang)}: {STATUS_RU.get(status, status)}")
+    await cq.message.edit_text("Готово.\n" + "\n".join(lines), parse_mode="HTML")

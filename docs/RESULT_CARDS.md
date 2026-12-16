@@ -79,6 +79,10 @@ whole series.
   still valid (it never refreshes tokens in the background, to avoid racing the trading engine).
   `/postpreview` prints, per source account, until when the sign-in is valid and the last synced
   trade, so an expired sign-in is visible before the channel goes quiet.
+* **Publish now:** `/postnow kind [ru|en] [@chat|-100…]` (kinds: series, daystats, daytrades,
+  weekstats, promo, promo_official, morning). The owner gets the exact post as a preview plus
+  «Опубликовать» / «Отмена»; only the confirm sends it, to the named chat or to every autopost target.
+  Independent of the schedule and `CHANNEL_POSTS_ENABLED`; a series already in that chat is refused.
 * **Owner preview:** `/postpreview [kind|all] [ru|en] [@chat|-100…]` sends the post to the owner's DM,
   or to a test chat the owner names; no schedule slot is taken.
 * **Premium emoji:** captions are built with ordinary emoji; on send, `channel_copy.premium` wraps the
