@@ -179,7 +179,7 @@ async def action(cb):
                     await cb.message.answer("Черновик изменён или уже обработан. Открой актуальный предпросмотр.")
                     return
                 await audit(uid,"profit_publish_requested",pid)
-                sent = await service.deliver(cb.bot,pid)
+                sent = await service.deliver(cb.bot,pid,profit_revision=parts[3],profit_owner=uid)
                 await cb.message.answer("Опубликовано" if sent else "Не отправлено. Проверь состояние редактора и очередь.")
     except Exception:
         log.exception("Profit studio operation failed")
