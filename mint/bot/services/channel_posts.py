@@ -181,8 +181,9 @@ def _deposit_url() -> str:
 
 
 def _help_url() -> str:
-    name = (settings.manager_username or "").lstrip("@").strip()
-    return f"https://t.me/{name}" if name else ""
+    """«Написать нам»: тот же менеджер, что у бота («Ссылки» в админке → MANAGER_USERNAME → SUPPORT_URL)."""
+    from bot.services import bot_links
+    return bot_links.manager_url()
 
 
 def _button(label: str, url: str, style: str | None, premium: bool) -> InlineKeyboardButton:

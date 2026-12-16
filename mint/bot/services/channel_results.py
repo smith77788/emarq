@@ -50,7 +50,13 @@ def source_buids() -> list[int]:
 
 
 def source_demo() -> bool:
-    return bool(settings.channel_results_demo)
+    """Always False: channel posts show only the REAL account's trades (owner's rule, 16.12).
+
+    CHANNEL_RESULTS_DEMO is kept in config so an old Railway value doesn't break the start, but it
+    is ignored here — a demo series must never reach the channel, labelled or not."""
+    if settings.channel_results_demo:
+        logger.warning("CHANNEL_RESULTS_DEMO=true is ignored: channel posts use real trades only")
+    return False
 
 
 async def rows(buids: list[int], demo: bool, since: int, until: int) -> list[Trade]:

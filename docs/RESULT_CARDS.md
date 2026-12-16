@@ -61,7 +61,7 @@ whole series.
 | `CHANNEL_POSTS_ENABLED`, `CHANNEL_POSTS_LANG` (`en`/`ru`) | autoposts on, caption language |
 | `CHANNEL_CARDS_LANG` (`en` default / `ru`) | language of the cards; `en` = the platform's own UI, as on the reference screenshots |
 | `CHANNEL_RESULTS_BUIDS` | Binodex user id(s) whose real trades are shown |
-| `CHANNEL_RESULTS_DEMO` | `true` → that account's demo trades, labelled demo |
+| `CHANNEL_RESULTS_DEMO` | ignored: channel posts show real trades only, whatever its value |
 | `BOT_PUBLIC_URL`, `PLATFORM_DEPOSIT_URL` / `PARTNER_REF_URL`, `MANAGER_USERNAME` | button targets; a missing one hides its button |
 | `CHANNEL_PROMO_CODE`, `_PERCENT`, `_TERMS` (+ optional `_UNTIL`, `_MIN_DEPOSIT`, `_MAX_BONUS`) | promo post; all three required, terms in the owner's words; no post after `_UNTIL` |
 | `CHANNEL_WEBSITE_URL`, `CHANNEL_IOS_URL`, `CHANNEL_ANDROID_URL` | links row under promo posts |
