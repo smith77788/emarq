@@ -127,6 +127,29 @@ class Studio(unittest.TestCase):
         with self.assertRaises(ValueError):
             selected_results([a,self.result(id=1,profit="0")],"demo")
 
+    def test_manual_visual_formats(self):
+        from bot.editor.manual_visual import FORMATS,prepare,totals,render_manual,make_captions
+        rows=prepare("EUR/USD +125.25; BTC/USD +240; XAU/USD -10.25","history")
+        self.assertEqual(totals(rows),Decimal("355.00"))
+        for invalid in ("NaN","1e9","100.001"):
+            with self.assertRaises(ValueError):
+                prepare("EUR/USD "+invalid,"single")
+        with self.assertRaises(ValueError):
+            prepare("EUR/USD 1; BTC/USD 2","single")
+        for layout in FORMATS:
+            values=rows[:1] if layout=="single" else rows
+            for lang in ("ru","en"):
+                image=render_manual(values,layout,"premium",lang)
+                with Image.open(BytesIO(image)) as im:
+                    self.assertEqual(im.size,(1600,1050) if layout=="desktop" else (1080,1350))
+                    im.verify()
+                captions=make_captions(values,lang)
+                self.assertEqual(len(set(captions)),3)
+                self.assertTrue(all(("не реальные сделки" if lang=="ru" else "No actual executions") in c for c in captions))
+        for theme in THEMES:
+            with Image.open(BytesIO(render_manual(rows,"history",theme))) as im:
+                im.verify()
+
 class Period(unittest.IsolatedAsyncioTestCase):
     async def test_period_pagination(self):
         from unittest.mock import AsyncMock
