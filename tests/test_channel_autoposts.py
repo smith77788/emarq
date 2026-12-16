@@ -48,6 +48,12 @@ class Autoposts(unittest.IsolatedAsyncioTestCase):
         settings.channel_posts_lang = "en"
         settings.channel_results_buids = ""
         settings.channel_results_demo = False
+        settings.platform_deposit_url = ""
+        settings.manager_username = ""
+        settings.channel_promo_code = ""; settings.channel_promo_percent = 0
+        settings.channel_promo_terms = ""; settings.channel_promo_until = ""
+        settings.channel_promo_min_deposit = ""; settings.channel_promo_max_bonus = ""
+        settings.channel_website_url = ""; settings.channel_ios_url = ""; settings.channel_android_url = ""
         await init_db(); core.reset(); await core.init(); await channel.init()
         trade_sync._ready = False; await trade_sync.ensure_table()
         await cp.init(); cp._failed.clear()
@@ -89,10 +95,16 @@ class Autoposts(unittest.IsolatedAsyncioTestCase):
         await add(3, 999, 900, 828, t0 + 90)          # someone else's account: never shown
         out = await cp.tick(self.bot, kyiv(2026, 12, 10, 14, 5))
         self.assertEqual(out, [("series", "posted")])
-        cap = self.bot.send_photo.await_args.kwargs["caption"]
-        self.assertIn("first trade ❌ but recovery ✅", cap)
-        self.assertIn("+$84", cap)
-        self.assertIn("Losing trades: 1", cap)
+        kw = self.bot.send_photo.await_args.kwargs
+        cap = kw["caption"]
+        self.assertTrue(cap.startswith("🔥🔥🔥 <b>+$84. 2 trades. 1 lost.</b>"), cap)
+        self.assertIn("1 of 2 in profit", cap)
+        self.assertIn("The first one lost, the series still closed in profit.", cap)
+        self.assertIn("losses on the card too", cap)
+        self.assertIn("lose your deposit", cap)
+        self.assertNotIn("earn", cap.lower())
+        urls = [b.url for row in kw["reply_markup"].inline_keyboard for b in row]
+        self.assertEqual(urls, ["https://t.me/our_bot?start=channel", "https://bdclick.app/smart/OURS"])
         # the same series is not posted again at 20:00
         out = await cp.tick(self.bot, kyiv(2026, 12, 10, 20, 5))
         self.assertEqual(out, [("series", "skipped")])
@@ -106,8 +118,62 @@ class Autoposts(unittest.IsolatedAsyncioTestCase):
         out = await cp.tick(self.bot, kyiv(2026, 12, 10, 9, 35))
         self.assertEqual(out, [("daystats", "posted")])
         cap = self.bot.send_photo.await_args.kwargs["caption"]
-        self.assertIn("Итог дня 09.12: −$8", cap)
-        self.assertIn("в минус: 1", cap)
+        self.assertTrue(cap.startswith("Статистика бота за 9 декабря\n"), cap)   # no 🔥 on a red day
+        self.assertIn("<b>Профит: −$8</b>", cap)
+        self.assertIn("2 сделки · 1 в плюс · 1 в минус", cap)
+        self.assertNotIn("blockquote", cap)        # no manager configured → no «напиши нам»
+        self.assertNotIn("зарабат", cap)
+
+    async def test_week_stats_on_monday(self):
+        settings.channel_results_buids = "555"
+        settings.manager_username = "@our_manager"
+        await add(1, 555, 100, 92, kyiv(2026, 12, 7, 15, 0))       # Mon of the last full week
+        await add(2, 555, 100, 92, kyiv(2026, 12, 13, 22, 0))      # Sun
+        await add(3, 555, 100, -100, kyiv(2026, 12, 14, 8, 0))     # this week: not counted
+        tue = await cp.tick(self.bot, kyiv(2026, 12, 15, 9, 55))
+        self.assertNotIn("weekstats", [k for k, _ in tue])                          # Tuesday: no week post
+        out = await cp.tick(self.bot, kyiv(2026, 12, 14, 9, 55))
+        self.assertIn(("weekstats", "posted"), out)
+        cap = self.bot.send_photo.await_args.kwargs["caption"]
+        self.assertIn("Bot stats for the week Dec 7–13 🔥", cap)
+        self.assertIn("<b>Profit: +$184</b>", cap)
+        self.assertIn("<blockquote>", cap)
+        urls = [b.url for row in self.bot.send_photo.await_args.kwargs["reply_markup"].inline_keyboard for b in row]
+        self.assertIn("https://t.me/our_manager", urls)
+
+    async def test_promo_only_with_real_config(self):
+        mon = kyiv(2026, 12, 14, 12, 5)
+        settings.channel_promo_code = "MINT50"; settings.channel_promo_percent = 50
+        self.assertNotIn(("promo", "posted"), await cp.tick(self.bot, mon))   # no terms → no post
+        settings.channel_promo_terms = "Min deposit $20. Bonus needs x50 trading volume within 14 days."
+        settings.channel_promo_until = "2026-12-13"
+        self.assertNotIn(("promo", "posted"), await cp.tick(self.bot, mon + 3600))   # expired
+        settings.channel_promo_until = "2026-12-20"
+        cp_mon2 = kyiv(2026, 12, 17, 12, 5)                                         # Thursday: official form
+        self.assertIn(("promo", "posted"), await cp.tick(self.bot, cp_mon2))
+        text = self.bot.send_message.await_args.args[1]
+        self.assertIn("<code>MINT50</code>", text)
+        self.assertIn("+50%", text)
+        self.assertIn("x50 trading volume", text)
+        self.assertIn("Valid until Dec 20, inclusive.", text)
+        self.assertNotIn("earn", text.lower())
+
+    async def test_postpreview_goes_to_owner_not_channel(self):
+        settings.channel_results_buids = "555"
+        settings.admin_tg_ids = "4242"
+        await add(1, 555, 100, 92, time.time() - 600)
+        msg = SimpleNamespace(from_user=SimpleNamespace(id=4242), answer=AsyncMock(), answer_photo=AsyncMock())
+        await cp.cmd_postpreview(msg, SimpleNamespace(args="series"))
+        msg.answer_photo.assert_awaited_once()
+        self.assertIn("🔥🔥🔥", msg.answer_photo.await_args.kwargs["caption"])
+        self.bot.send_photo.assert_not_awaited()
+        async with aiosqlite.connect(_db_file()) as db:
+            n = (await (await db.execute("SELECT COUNT(*) FROM channel_autopost")).fetchone())[0]
+        self.assertEqual(n, 0)                                       # no slot taken
+        stranger = SimpleNamespace(from_user=SimpleNamespace(id=1), answer=AsyncMock(), answer_photo=AsyncMock())
+        await cp.cmd_postpreview(stranger, SimpleNamespace(args="series"))
+        stranger.answer.assert_not_awaited()
+        stranger.answer_photo.assert_not_awaited()
 
     async def test_failed_send_releases_slot(self):
         self.bot.send_message.side_effect = RuntimeError("chat not found")

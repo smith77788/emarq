@@ -40,9 +40,24 @@ class Settings(BaseSettings):
     # Выключено по умолчанию; тумблер «Автопосты в канал» в админке перекрывает. Язык постов: en|ru.
     channel_posts_enabled: bool = Field(default=False)
     channel_posts_lang: str = Field(default="en")
+    # Язык самих карточек. По умолчанию en — как интерфейс платформы на скриншотах-референсах
+    # (подпись к посту при этом на CHANNEL_POSTS_LANG). ru — полностью русские карточки.
+    channel_cards_lang: str = Field(default="en")
     # Binodex user id счёта(ов), чьи РЕАЛЬНЫЕ сделки показываем в канале («,»). Пусто → только утренние посты.
     channel_results_buids: str = Field(default="")
     channel_results_demo: bool = Field(default=False)   # true → брать демо-сделки этого счёта (подпись «демо»)
+    # Промокод для постов канала — ровно как его выдала платформа. Пост идёт, только если заданы
+    # код, процент и условия (своими словами владельца); после CHANNEL_PROMO_UNTIL — не идёт.
+    channel_promo_code: str = Field(default="")
+    channel_promo_percent: int = Field(default=0)
+    channel_promo_terms: str = Field(default="")
+    channel_promo_until: str = Field(default="")          # YYYY-MM-DD, последний день действия
+    channel_promo_min_deposit: str = Field(default="")    # «$» строкой, Decimal (без float)
+    channel_promo_max_bonus: str = Field(default="")
+    # Ряд ссылок «Website | iOS app | Android App» под промо-постом (пустые не показываются).
+    channel_website_url: str = Field(default="")         # пусто → PARTNER_REF_URL
+    channel_ios_url: str = Field(default="")
+    channel_android_url: str = Field(default="")
     # Репост из канала-источника (бот — его админ) в наш канал с нашими ссылками и подписью источника.
     channel_repost_enabled: bool = Field(default=False)
     channel_repost_source: str = Field(default="")        # -100… или @username канала-источника
