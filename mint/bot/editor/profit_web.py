@@ -160,6 +160,10 @@ async def handle(action, uid, body):
                 cur=await db.execute("UPDATE profit_web_draft SET status='cancelled',image=X'' WHERE id=? AND owner=? AND status='draft'",(did,uid))
                 await db.commit()
             return {"ok":bool(cur.rowcount)}
+        if action in {"profit_prepare","profit_send"}:
+            from bot.editor.content_automation import offer_expired
+            if await offer_expired(did):
+                return fail("Срок предложения истёк. Создай новый актуальный материал.")
         if action in {"profit_prepare","profit_save"}:
             if row["status"]!="draft":
                 return fail("Пост уже обработан.")
