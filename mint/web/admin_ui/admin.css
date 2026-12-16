@@ -71,3 +71,36 @@ svg text{fill:var(--mut);font-size:9px}
 .ps-body{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--tx);font-size:14px;line-height:1.5}
 .ps-button{background:var(--card2);color:#9dc6ff;border:1px solid var(--line);border-radius:9px;text-align:center;padding:12px;overflow-wrap:anywhere}
 @media(min-width:760px){.ps-workspace{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}.ps-preview{position:sticky;top:76px}}
+
+/* Focused mobile composer: one task at a time, no inactive form blocks. */
+.ps-compact{gap:10px;max-width:1020px}
+.ps-compact [hidden]{display:none!important}
+.ps-compact .ps-form,.ps-compact .ps-preview,.ps-compact #pspost{display:grid;gap:10px;min-width:0}
+.ps-compact .ps-fields{padding:12px;gap:8px}
+.ps-compact .ps-top,.ps-compact .ps-total{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ps-compact .ps-top strong{font-size:16px;font-weight:650}
+.ps-compact .ps-top button,.ps-compact .ps-total button{min-height:36px}
+.ps-compact .ps-total strong{font-size:16px;color:#83efba;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.ps-compact .ps-manual{display:grid;gap:8px;min-width:0}
+.ps-compact .ps-entry,.ps-compact .ps-entry-head{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 40px;gap:6px;margin:0}
+.ps-compact .ps-entry-head{font-size:11px;color:var(--mut)}
+.ps-compact #psrows{display:grid;gap:6px}
+.ps-compact .ps-entry input{padding:8px;min-width:0}
+.ps-compact .ps-entry button{padding:0;font-size:20px}
+.ps-compact .ps-settings{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.ps-compact .ps-advanced{min-width:0}
+.ps-compact .ps-advanced summary{font-size:13px;font-weight:600;color:var(--tx);cursor:pointer;padding:10px 0;line-height:1.3}
+.ps-compact .ps-advanced:not([open])>*:not(summary){display:none!important}
+.ps-compact .ps-advanced[open]>*:not(summary){margin-top:6px}
+.ps-compact .ps-primary{min-height:46px;background:#83efba;color:#102c21;font-weight:700}
+.ps-compact #psresult{scroll-margin-top:78px}
+.ps-compact #pshistoryBox{scroll-margin-top:78px}
+.ps-compact #pshistory{max-height:350px;overflow:auto;padding:0}
+.ps-compact #psfacts{display:none}
+.ps-compact .ps-preview img{max-height:520px}
+.ps-full-dialog{background:var(--bg);color:var(--tx);border:1px solid var(--line);border-radius:12px;padding:8px;width:min(96vw,1100px);max-height:94dvh;overflow:auto}
+.ps-full-dialog::backdrop{background:rgba(0,0,0,.85)}
+.ps-full-dialog img{display:block;width:100%;height:auto;margin-top:8px}
+.ps-full-dialog button{position:sticky;top:0;min-height:42px}
+@media(max-width:759px){.ps-compact .ps-form,.ps-compact .ps-preview{display:contents}.ps-compact #psresult{grid-row:2}.ps-compact #pspost{grid-row:3}.ps-compact #pshistoryBox{grid-row:4}}
+@media(prefers-reduced-motion:reduce){.ps-compact *{scroll-behavior:auto!important}}
