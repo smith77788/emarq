@@ -77,6 +77,28 @@ class Studio(unittest.TestCase):
             with Image.open(BytesIO(render(self.result(),"premium",rows))) as im:
                 self.assertEqual(im.size,(1080,1350))
 
+    def test_series_and_example_modes(self):
+        from bot.editor.profit_series import example_entries, verified_entries, render_series, series_caption
+        entries = example_entries("EUR/USD +150; BTC/USD +320; XAU/USD -10.50")
+        self.assertEqual(sum(e.profit for e in entries),Decimal("459.50"))
+        self.assertIn("Условный пример",series_caption(entries,"example"))
+        for invalid in ("", "BTC/USD NaN", "EUR/USD 1e9", "EUR/USD 1.234", ";".join(["EUR/USD 1"]*9)):
+            with self.assertRaises(ValueError):
+                example_entries(invalid)
+        real = self.result(id=1,is_demo=False)
+        loss = self.result(id=2,is_demo=False,profit="-10")
+        demo = self.result(id=3,is_demo=True)
+        selected = verified_entries([real,real,loss,demo],"real",count=8)
+        self.assertEqual(len(selected),2)
+        self.assertEqual(sum(e.profit for e in selected),Decimal("-1.50"))
+        with self.assertRaises(ValueError):
+            verified_entries([demo],"real")
+        for theme in THEMES:
+            for mode, values in (("example",entries),("real",selected),("demo",verified_entries([demo],"demo"))):
+                with Image.open(BytesIO(render_series(values,mode,theme))) as im:
+                    self.assertEqual(im.size,(1080,1350))
+                    im.verify()
+
 class Approval(unittest.IsolatedAsyncioTestCase):
     async def test_atomic_approval(self):
         import hashlib
