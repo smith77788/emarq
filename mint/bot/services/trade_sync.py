@@ -59,6 +59,12 @@ CREATE TABLE IF NOT EXISTS bot_trades (
 );
 CREATE TABLE IF NOT EXISTS trade_meta (k TEXT PRIMARY KEY, v TEXT);
 """
+# Колонки, добавленные позже (старые БД получают их через ALTER): цены входа/выхода для
+# таблицы сделок в карточках канала. Храним строкой, как пришло из API (без float).
+LATE_COLUMNS = (
+    ("open_price", "ALTER TABLE trades ADD COLUMN open_price TEXT"),
+    ("close_price", "ALTER TABLE trades ADD COLUMN close_price TEXT"),
+)
 
 _ready = False
 _mark_from: int | None = None
@@ -70,6 +76,11 @@ async def ensure_table() -> None:
         return
     async with aiosqlite.connect(_db_file(), timeout=30) as db:
         await db.executescript(SCHEMA)
+        async with db.execute("PRAGMA table_info(trades)") as cur:
+            have = {r[1] for r in await cur.fetchall()}
+        for col, ddl in LATE_COLUMNS:
+            if col not in have:
+                await db.execute(ddl)
         await db.execute("INSERT OR IGNORE INTO trade_meta (k, v) VALUES ('mark_from', ?)", (str(int(time.time())),))
         await db.commit()
         async with db.execute("SELECT v FROM trade_meta WHERE k='mark_from'") as cur:
@@ -104,6 +115,14 @@ def _row(buid: int, r: dict[str, Any]) -> tuple | None:
             float(r.get("profit") or 0), float(r.get("payout") or 0), r.get("asset_id"),
             str(r.get("action") or ""), int((r.get("open_timestamp") or 0) // 1000),
             int(r["close_timestamp"] // 1000))
+
+
+def _prices(r: dict[str, Any]) -> tuple | None:
+    """(open_price, close_price, id) строками как в API — для UPDATE строк без цен."""
+    if r.get("close_price") is None or r.get("id") is None:
+        return None
+    op = r.get("open_price")
+    return (None if op is None else str(op), str(r["close_price"]), int(r["id"]))
 
 
 class _Http:
@@ -161,6 +180,10 @@ async def _sync_account(api: Any, token: str, buid: int) -> int:
                         "action,open_ts,close_ts) VALUES (?,?,?,?,?,?,?,?,?,?)", batch)
                     new = db.total_changes - before
                     added += new
+                    # цены — отдельным UPDATE (только где их ещё нет): не влияет на счёт «новых»
+                    await db.executemany(
+                        "UPDATE trades SET open_price=?, close_price=? WHERE id=? AND close_price IS NULL",
+                        [x for x in (_prices(r) for r in rows) if x])
                     await db.commit()
                     # дошли до уже известных сделок (страница не целиком новая) → дальше всё старое
                     if have and new < len(batch):

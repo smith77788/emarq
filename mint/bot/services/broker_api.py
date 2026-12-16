@@ -208,6 +208,35 @@ class BrokerApi:
     async def trades(self, token: str, **params: Any) -> dict[str, Any]:
         return await self._request("GET", "/broker/user/trades", token=token, params=params)
 
+    async def closed_trades(self, token: str, *, is_demo: bool, limit: int = 200,
+                            offset: int = 0) -> list[dict[str, Any]]:
+        """One page of settled trades of ONE account, newest settled first.
+
+        ``is_demo`` is always sent: without it the endpoint mixes both accounts.
+        Rows are the ``close_trade.success`` shape plus ``is_demo``.
+        """
+        data = await self.trades(token, status="closed", is_demo="true" if is_demo else "false",
+                                 limit=max(1, min(int(limit), 200)), offset=max(0, int(offset)))
+        rows = data.get("trades", []) if isinstance(data, dict) else data
+        return [r for r in (rows or []) if isinstance(r, dict)]
+
+    async def closed_trades_since(self, token: str, *, is_demo: bool, since_ts: int,
+                                  max_pages: int = 25) -> list[dict[str, Any]]:
+        """Every settled trade of one account that closed at/after ``since_ts`` (unix s).
+
+        Pages newest-first and stops at the first page that reaches older trades, so a day
+        costs one or two requests. ``max_pages`` bounds a runaway history (25 × 200 rows).
+        """
+        since_ms = int(since_ts) * 1000
+        out: list[dict[str, Any]] = []
+        for page in range(max_pages):
+            rows = await self.closed_trades(token, is_demo=is_demo, limit=200, offset=page * 200)
+            out.extend(rows)
+            oldest = min((int(r.get("close_timestamp") or 0) for r in rows), default=0)
+            if len(rows) < 200 or oldest < since_ms:
+                break
+        return out
+
     # --- Trade ---
     async def open_trade(self, token: str, payload: dict[str, Any]) -> dict[str, Any]:
         return await self._request("POST", "/broker/user/trades", token=token, json=payload)

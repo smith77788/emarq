@@ -61,6 +61,11 @@ replace stale lines instead of appending history).
 
 ## Decisions log (latest first)
 
+- 2026-12-16: channel result cards and captions (`docs/RESULT_CARDS.md`): real Broker API trades only
+  (Decimal, demo rows refused in real mode, pending ≠ loss), platform-style cards (series, statistics, trade
+  table, en/ru), reference-form captions without earning promises/invented counters/timers, promo posts only
+  from CHANNEL_PROMO_* config, `/postpreview` to the owner's DM. Visual fidelity checked on a SAMPLE fixture;
+  output on a real account is UNVERIFIED until CHANNEL_RESULTS_BUIDS is set.
 - 2026-11-29 (QA): stateful money invariants `tests/test_money_invariants.py`, API money paths
   `tests/test_money_paths_api.py`, coverage ratchet `tools/coverage_floor.py` in the release gate and CI.
 - 2026-11-29: trading core money (PR #39, `docs/TRADING_CORE.md`): settlement PnL in Decimal, quantized once to
