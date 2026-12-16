@@ -127,6 +127,32 @@ class Studio(unittest.TestCase):
         with self.assertRaises(ValueError):
             selected_results([a,self.result(id=1,profit="0")],"demo")
 
+class Period(unittest.IsolatedAsyncioTestCase):
+    async def test_period_pagination(self):
+        from unittest.mock import AsyncMock
+        from types import SimpleNamespace
+        from bot.editor import report_period as p
+        start,end=p.window("7d",datetime(2023,11,15,tzinfo=timezone.utc))
+        row=dict(id=1,asset_id=7,is_demo=False,amount="10",profit="8.50",
+                 action="up",close_price="1.01",close_timestamp=1700000000000)
+        api=SimpleNamespace(pairs_binary=AsyncMock(return_value=[dict(id=7,symbol="EUR/USD")]),
+                            trades=AsyncMock(side_effect=[{"trades":[row]},{"trades":[row]}]))
+        rows=await p.collect(api,"token","real",start,end)
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0].profit,Decimal("8.50"))
+        self.assertEqual(api.trades.call_count,2)
+        from bot.editor.terminal_reports import daily_buckets,period_report
+        buckets=daily_buckets(rows,start,end)
+        self.assertEqual(len(buckets),7)
+        self.assertEqual(sum(v[0] for v in buckets.values()),Decimal("8.50"))
+        for wide,size in ((True,(1600,1100)),(False,(1080,1800))):
+            with Image.open(BytesIO(period_report(rows,"real",start,end,wide))) as im:
+                self.assertEqual(im.size,size)
+                im.verify()
+        api.trades=AsyncMock(side_effect=[{"trades":[row]},{"trades":[]}])
+        with self.assertRaises(ValueError):
+            await p.collect(api,"token","real",start,end)
+
 class Approval(unittest.IsolatedAsyncioTestCase):
     async def test_atomic_approval(self):
         import hashlib
