@@ -11,7 +11,6 @@ from bot import admin_access
 from bot.editor import store
 from bot.editor.content_formats import AUTO_TOPICS, TOPICS, artwork, promo_topic, topic_for, variants
 from bot.editor.profit_design import THEMES
-from bot.editor.profit_series import verified_entries, render_series, series_caption
 from bot.services import runtime_flags
 
 log = logging.getLogger(__name__)
@@ -199,9 +198,11 @@ async def generate_due(policy,now):
                 await db.commit()
         recent=[r for r in rows if 0<=(now-r.closed).total_seconds()<86400]
         if recent:
-            entries=verified_entries(recent,mode,count=8)
-            png=await asyncio.to_thread(render_series,entries,mode,theme,policy["language"])
-            captions=[series_caption(entries,mode,language=policy["language"])]
+            from bot.editor.terminal_reports import render_report, report_captions
+            ordered=sorted(recent,key=lambda r:(r.closed,r.trade_id),reverse=True)
+            selected=list({r.trade_id:r for r in ordered}.values())[:8]
+            png=await asyncio.to_thread(render_report,selected,mode,"history")
+            captions=report_captions(selected,mode,policy["language"])
             return await save_draft(uid,mode,png,captions,slot=slot,button_text=bt,button_url=bu)
     topic=topic_for(AUTO_TOPICS[(local.date().toordinal()*3+index)%len(AUTO_TOPICS)],policy["language"])
     png=await asyncio.to_thread(artwork,topic,theme)

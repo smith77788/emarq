@@ -15,6 +15,8 @@ from bot.editor.profit_design import THEMES, render
 from bot.editor.profit_handlers import fetch_results
 from bot.editor.profit_series import example_entries, verified_entries, render_series, series_caption
 from bot.editor.profit_studio import author_captions
+from bot.editor.terminal_reports import FORMATS, render_report, report_captions, period_report, period_captions
+from bot.editor.report_period import fetch_period
 from bot.editor.content import ARTICLES
 from bot.services.broker_api import BrokerApi, BrokerError
 from bot.services import admin_ops, runtime_flags
@@ -85,7 +87,7 @@ async def handle(action, uid, body):
     try:
         if action=="profit_config":
             cfg=await store.channel()
-            return {"themes":[{"id":k,"title":v[0]} for k,v in THEMES.items()],
+            return {"formats":[{"id":k,"title":v} for k,v in FORMATS.items()], "themes":[{"id":k,"title":v[0]} for k,v in THEMES.items()],
                     "channel":cfg["title"] if cfg and cfg["owner_id"]==uid else None,
                     "templates":[{"title":a.title,"text":a.title+"\n\n"+a.body} for a in ARTICLES]}
         if action=="profit_history":
@@ -102,6 +104,14 @@ async def handle(action, uid, body):
                               "closed":r.closed.isoformat()} for r in rows]}
         if action=="profit_generate":
             mode,theme=body.get("mode"),body.get("theme")
+            layout=body.get("layout","classic")
+            period=body.get("period","selected")
+            if period not in {"selected","today","7d","30d"}:
+                raise ValueError("Выбери период.")
+            if period!="selected" and (mode not in {"real","demo"} or layout not in {"stats_mobile","stats_desktop"}):
+                raise ValueError("Период доступен для статистики REAL/DEMO.")
+            if layout not in {"classic",*FORMATS}:
+                raise ValueError("Выбери формат отчёта.")
             if mode not in {"real","demo","example","text"} or theme not in THEMES:
                 raise ValueError("Выбери режим и дизайн.")
             async with _render_slots:
@@ -112,6 +122,10 @@ async def handle(action, uid, body):
                 elif mode=="text":
                     png=b""
                     captions=[""]
+                elif period!="selected":
+                    rows,start,end=await fetch_period(uid,mode,period)
+                    png=await asyncio.to_thread(period_report,rows,mode,start,end,layout=="stats_desktop")
+                    captions=period_captions(rows,mode,start,end)
                 else:
                     ids=body.get("ids")
                     if not isinstance(ids,list) or not 1<=len(ids)<=8 or len(set(map(str,ids)))!=len(ids):
@@ -120,7 +134,10 @@ async def handle(action, uid, body):
                     selected=[r for r in rows if str(r.trade_id) in set(map(str,ids))]
                     if len(selected)!=len(ids):
                         raise ValueError("Некоторые сделки не найдены. Обнови список.")
-                    if len(selected)==1:
+                    if layout in FORMATS:
+                        png=await asyncio.to_thread(render_report,selected,mode,layout)
+                        captions=report_captions(selected,mode)
+                    elif len(selected)==1:
                         result=selected[0]
                         candles=[]
                         try:

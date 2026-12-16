@@ -23,6 +23,9 @@ class Result:
     direction: str
     closed: datetime
     asset_id: int = 0
+    opened: datetime | None = None
+    open_price: Decimal | None = None
+    close_price: Decimal | None = None
 
     @classmethod
     def from_broker(cls, row, asset):
@@ -45,7 +48,21 @@ class Result:
         closed = datetime.fromtimestamp(int(row["close_timestamp"]) / 1000, timezone.utc)
         if closed > datetime.now(timezone.utc):
             raise ValueError("Future settlement")
-        return cls(int(row["id"]), symbol, row["is_demo"], amount, profit, direction, closed, int(row["asset_id"]))
+        opened = None
+        try:
+            candidate = datetime.fromtimestamp(int(row["open_timestamp"]) / 1000, timezone.utc)
+            if candidate <= closed:
+                opened = candidate
+        except (KeyError, TypeError, ValueError, OverflowError, OSError):
+            pass
+        def price(key):
+            try:
+                value = Decimal(str(row[key]))
+                return value if value.is_finite() and value > 0 else None
+            except (InvalidOperation, KeyError, ValueError, TypeError):
+                return None
+        return cls(int(row["id"]), symbol, row["is_demo"], amount, profit, direction, closed,
+                   int(row["asset_id"]), opened, price("open_price"), price("close_price"))
 
     @property
     def mode(self):
