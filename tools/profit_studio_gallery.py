@@ -1,5 +1,5 @@
 """Generate an offline QA gallery; never uploads or publishes any content."""
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from decimal import Decimal
 from pathlib import Path
 import sys
@@ -13,6 +13,7 @@ from bot.editor.profit_design import THEMES, render  # noqa: E402
 from bot.editor.content_formats import TOPICS, artwork, topic_for, promo_topic  # noqa: E402
 
 from io import BytesIO  # noqa: E402
+from bot.editor.terminal_reports import FORMATS, render_report  # noqa: E402
 
 
 def main():
@@ -54,6 +55,17 @@ def main():
             im.save(out/f"editorial-{lang}-{kind}.png")
             sheet.paste(im.resize((270,338),Image.Resampling.LANCZOS),((i%5)*270,(li*2+i//5)*338))
     sheet.save(out/"contact-sheet-editorial.png")
+    fixtures=[Result(i+1,"EUR/USD OTC" if i%2 else "USD/JPY",True,Decimal("150"),
+                     Decimal(p),"up" if i%2 else "down",close+timedelta(minutes=i),7,
+                     close+timedelta(minutes=i,seconds=-15))
+              for i,p in enumerate(("135","-150","135","0","135"))]
+    for layout in FORMATS:
+        for n in (1,3,5):
+            im=Image.open(BytesIO(render_report(fixtures[:n],"demo",layout))).convert("RGB")
+            draw=ImageDraw.Draw(im)
+            draw.rectangle((0,0,im.width,30),fill="#7e2635")
+            draw.text((16,8),"QA FIXTURE - SYNTHETIC DATA - NOT FOR PUBLICATION",fill="white")
+            im.save(out/f"terminal-{layout}-{n}.png")
 
 
 if __name__ == "__main__":
