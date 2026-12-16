@@ -1,5 +1,6 @@
 """EMARQ analytical reports, not broker screenshots. All amounts derive from settled trades."""
 from decimal import Decimal
+from datetime import timedelta
 from io import BytesIO
 from PIL import Image, ImageDraw
 from bot.editor.profit_design import font, fit
@@ -40,7 +41,7 @@ def summarize(rows):
         best_streak=max(streak,best_streak)
     return dict(total=total,volume=sum((r.amount for r in rows),Decimal(0)),
                 wins=sum(r.profit>0 for r in rows),losses=sum(r.profit<0 for r in rows),
-                best=max(r.profit for r in rows),streak=best_streak,cumulative=cumulative)
+                best=max((r.profit for r in rows),default=Decimal(0)),streak=best_streak,cumulative=cumulative)
 
 
 def signed(v):
@@ -164,3 +165,94 @@ def report_captions(rows,mode,language="ru"):
         facts=f'{label}. Выбрано {len(rows)} закрытых сделок: {s["wins"]} в плюс, {s["losses"]} в минус. Итог {signed(s["total"])}. Не доходность всего счёта или периода. Возможны убытки.'
         intros=("Смотрим на результаты.","Итоги в торговом журнале.","Результаты уже зафиксированы.")
     return [f"📊 {i}\\n\\n{facts} 🎯 🧭".replace("\\n","\n") for i in intros]
+
+
+def daily_buckets(rows,start,end):
+    days={}
+    day=start.date()
+    while day<=end.date():
+        days[day]=[Decimal(0),0]
+        day+=timedelta(days=1)
+    for r in rows:
+        if not start<=r.closed<=end:
+            raise ValueError("Trade outside period")
+        bucket=days[r.closed.date()]
+        bucket[0]+=r.profit
+        bucket[1]+=1
+    return days
+
+
+def period_report(rows,mode,start,end,wide=True):
+    if mode not in ("real","demo") or any(r.demo!=(mode=="demo") for r in rows):
+        raise ValueError("Mixed account modes")
+    if len({r.trade_id for r in rows})!=len(rows):
+        raise ValueError("Duplicate settlement")
+    if not rows:
+        raise ValueError("За период нет закрытых сделок.")
+    rows=sorted(rows,key=lambda r:(r.closed,r.trade_id))
+    days=daily_buckets(rows,start,end)
+    s=summarize(rows)
+    w,h=(1600,1100) if wide else (1080,1800)
+    im=Image.new("RGB",(w,h),BG)
+    d=ImageDraw.Draw(im)
+    header(d,w,mode,"Trading statistics")
+    d.rectangle((42,142,w-42,175),fill=BG)
+    d.text((42,145),"Closed digital options · UTC · independent report",font=font(23),fill=MUTED)
+    d.text((42,190),f"{start:%d %b %Y} – {end:%d %b %Y %H:%M} UTC",font=font(24),fill=MUTED)
+    d.text((42,235),signed(s["total"]),font=fit(d,signed(s["total"]),900,67,True),fill=color(s["total"]))
+    x0,y0,x1,y1=(100,385,850,730) if wide else (100,385,1000,800)
+    vals=s["cumulative"]
+    lo,hi=min(vals),max(vals)
+    pad=(hi-lo)/Decimal(10) or Decimal(1)
+    lo-=pad
+    hi+=pad
+    def y(v):
+        return y1-int((v-lo)/(hi-lo)*(y1-y0))
+    zero=y(Decimal(0))
+    for i in range(5):
+        tick=hi-(hi-lo)*i/4
+        yy=y(tick)
+        d.line((x0,yy,x1,yy),fill=LINE,width=1)
+        label=f"{tick:,.0f}"
+        d.text((x0-8,yy),label,font=fit(d,label,x0-18,19),fill=MUTED,anchor="rm")
+    d.line((x0,zero,x1,zero),fill=MUTED,width=1)
+    seconds=max(1,int((end-start).total_seconds()))
+    points=[(x0,zero)]
+    for r,value in zip(rows,vals[1:]):
+        x=x0+(x1-x0)*int((r.closed-start).total_seconds())//seconds
+        points.append((x,y(value)))
+    points.append((x1,points[-1][1]))
+    for a,b in zip(points,points[1:]):
+        d.line((a,(b[0],a[1])),fill=GREEN if a[1]<=zero else RED,width=3)
+        d.line(((b[0],a[1]),b),fill=GREEN if b[1]<=zero else RED,width=3)
+    d.text((x0,y1+18),start.strftime("%d %b %H:%M"),font=font(20),fill=MUTED)
+    d.text((x1,y1+18),end.strftime("%d %b %H:%M"),font=font(20),fill=MUTED,anchor="ra")
+    metrics=[("Trades",str(len(rows))),("Win rate",f'{Decimal(s["wins"])*100/len(rows):.1f}%'),("Stake volume",f'{s["volume"]:,.2f} USD'),("Best trade",signed(s["best"]))]
+    for i,(label,value) in enumerate(metrics):
+        x=42+(i%2)*(420 if wide else 507)
+        yy=(790 if wide else 860)+(i//2)*95
+        width=400 if wide else 490
+        d.rounded_rectangle((x,yy,x+width,yy+85),radius=10,fill=PANEL,outline=LINE)
+        d.text((x+14,yy+10),label,font=font(20),fill=MUTED)
+        d.text((x+14,yy+38),value,font=fit(d,value,width-28,28,True),fill=FG)
+    cx,cy=(900,325) if wide else (42,1080)
+    cw=(w-cx-42)//7
+    d.text((cx,cy-35),"Daily result · UTC",font=font(26),fill=FG)
+    for i,(day,(total,count)) in enumerate(days.items()):
+        xx=cx+i%7*cw
+        yy=cy+i//7*105
+        d.rounded_rectangle((xx,yy,xx+cw-5,yy+98),radius=8,fill=PANEL,outline=color(total) if count else LINE)
+        d.text((xx+8,yy+8),day.strftime("%d %b"),font=fit(d,day.strftime("%d %b"),cw-18,20),fill=FG)
+        amount=f"{total:+,.0f}"
+        d.text((xx+8,yy+36),amount,font=fit(d,amount,cw-18,22),fill=color(total))
+        d.text((xx+8,yy+68),f"{count} trades",font=fit(d,f"{count} trades",cw-18,18),fill=MUTED)
+    d.line((42,h-94,w-42,h-94),fill=LINE,width=2)
+    d.text((42,h-75),"EMARQ / Broker API · Not a platform screenshot",font=font(21),fill=MUTED)
+    d.text((42,h-42),"Closed positions only. No unrealized P/L. Trading involves loss risk.",font=font(21),fill=MUTED)
+    return save(im)
+
+
+def period_captions(rows,mode,start,end):
+    s=summarize(rows)
+    facts=f'{mode.upper()} · {start:%d.%m.%Y} – {end:%d.%m.%Y %H:%M} UTC. Закрытые цифровые опционы: {len(rows)} сделок, {s["wins"]} в плюс, {s["losses"]} в минус. Итог: {signed(s["total"])}. Открытые позиции не учтены. Возможны убытки.'
+    return [f"📊 {intro}\\n\\n{facts} 🎯 🧭".replace("\\n","\n") for intro in ("Итоги периода.","Сводка торгового журнала.","Разбираем закрытые сделки.")]
