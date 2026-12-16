@@ -35,6 +35,7 @@ def keyboard(rows):
 async def home(message):
     await message.answer("AI Profit Studio · выбери свой счёт", reply_markup=keyboard([
         [("Реальный", "ps:list:real"), ("Демо", "ps:list:demo")],
+        [("Мои черновики", "ps:drafts"), ("История публикаций", "ps:history")],
     ]))
 
 
@@ -62,7 +63,42 @@ async def action(cb):
     uid = cb.from_user.id
     parts = cb.data.split(":")
     try:
-        if len(parts) == 3 and parts[1] == "list" and parts[2] in {"real", "demo"}:
+        if len(parts) == 2 and parts[1] in {"drafts", "history"}:
+            cfg = await store.channel()
+            if not cfg or cfg["owner_id"] != uid:
+                await cb.message.answer("Подключи собственный канал.")
+                return
+            async with store.connection() as db:
+                rows = await (await db.execute(
+                    "SELECT id,body,media_id,status FROM editor_post WHERE chat_id=? AND category='profit' "
+                    "AND status=? ORDER BY id DESC LIMIT 10",
+                    (cfg["chat_id"], "draft" if parts[1]=="drafts" else "sent"))).fetchall()
+            if not rows:
+                await cb.message.answer("Пока нет записей.")
+            for row in rows:
+                markup = None
+                if row["status"] == "draft":
+                    rev = hashlib.sha256((row["body"]+row["media_id"]).encode()).hexdigest()[:16]
+                    markup = keyboard([[("Подтвердить публикацию",f"ps:send:{row['id']}:{rev}")],
+                                       [("Удалить черновик",f"ps:cancel:{row['id']}:{rev}")]])
+                await cb.message.answer_photo(row["media_id"],caption=row["body"],parse_mode="HTML",reply_markup=markup)
+        elif len(parts) == 4 and parts[1] == "cancel":
+            cfg = await store.channel()
+            if not cfg or cfg["owner_id"] != uid:
+                return
+            async with _lock:
+                async with store.connection() as db:
+                    await db.execute("BEGIN IMMEDIATE")
+                    row = await (await db.execute("SELECT body,media_id FROM editor_post WHERE id=? AND chat_id=? AND category='profit' AND status='draft'",(int(parts[2]),cfg["chat_id"]))).fetchone()
+                    if not row or hashlib.sha256((row[0]+row[1]).encode()).hexdigest()[:16]!=parts[3]:
+                        await cb.message.answer("Черновик уже изменён.")
+                        return
+                    await db.execute("UPDATE editor_post SET status='cancelled',error='operator_cancelled' WHERE id=?",(int(parts[2]),))
+                    await db.execute("DELETE FROM profit_draft WHERE chat_id=? AND post_id=?",(cfg["chat_id"],int(parts[2])))
+                    await db.commit()
+                await audit(uid,"profit_cancelled",int(parts[2]))
+                await cb.message.answer("Черновик удалён.")
+        elif len(parts) == 3 and parts[1] == "list" and parts[2] in {"real", "demo"}:
             rows = await fetch_results(uid, parts[2])
             buttons = [[(f"{r.symbol} · {r.signed}", f"ps:style:{parts[2]}:{r.trade_id}")] for r in rows]
             await cb.message.answer("Последние закрытые сделки" if rows else "Нет закрытых сделок", reply_markup=keyboard(buttons) if rows else None)
