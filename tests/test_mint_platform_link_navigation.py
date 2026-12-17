@@ -11,7 +11,7 @@ from test_mint_oauth_admit import oauth as oauth
 
 
 @pytest.mark.asyncio
-async def test_platform_links_keep_current_webview(oauth, monkeypatch):
+async def test_platform_opens_terminal_in_telegram_browser(oauth, monkeypatch):
     chrome = os.environ.get("CHROME_BIN") or shutil.which("chromium") or shutil.which("google-chrome")
     if not chrome:
         pytest.skip("Set CHROME_BIN for the mobile Platform checks")
@@ -68,7 +68,9 @@ async def test_platform_links_keep_current_webview(oauth, monkeypatch):
           // Telegram stored valid context on the entry page. The
           // simulated SDK does not load on either payment document.
           sessionStorage.setItem('__telegram__initParams', JSON.stringify({tgWebAppData: proof}));
+          window.__opened=[];
           window.Telegram={WebApp:{platform:"android",initData:proof,ready(){},
+            openLink(u,o){ window.__opened.push([u,o]); },
             expand(){ sessionStorage.setItem("mint-expanded", "yes"); },
             requestFullscreen(){ sessionStorage.setItem("mint-fullscreen", "yes"); }
           }};
@@ -128,8 +130,13 @@ async def test_platform_links_keep_current_webview(oauth, monkeypatch):
                 if destination == regional:
                     await page.locator("#use-region").check()
                 await page.locator("#b2").click()
-                await page.wait_for_url(destination, timeout=3000)
-                await expect(page.get_by_role("heading")).to_have_text("Broker destination fixture")
+                # binodex.app's Profile / Withdraw / product switch fail in the Mini App
+                # webview, so the terminal opens in Telegram's browser on one tap.
+                await expect(page.locator("#s-resume")).to_be_visible(timeout=3000)
+                assert await page.evaluate("window.__opened") == []
+                await page.locator("#b-resume").tap()
+                assert await page.evaluate("window.__opened") == [[destination, {"try_instant_view": False}]]
+                assert urlsplit(page.url).path == "/reg-app"
                 assert not any(path in {"/api/dep-auth", "/api/wd-auth"} for path, _body in seen)
             assert not unexpected and not popups
         finally:

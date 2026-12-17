@@ -152,8 +152,9 @@ async def test_android_fresh_webview_resumes_without_sending_code(oauth, platfor
             context = await browser.new_context(viewport={"width": width, "height": 760},
                                                 is_mobile=True, has_touch=True, service_workers="block")
             page = await context.new_page()
-            await page.add_init_script("""window.Telegram={WebApp:{
+            await page.add_init_script("""window.__opened=[];window.Telegram={WebApp:{
                 platform:"android",initData:PROOF,ready(){},
+                openLink(u,o){ window.__opened.push([u,o]); },
                 expand(){ sessionStorage.setItem("mint-expanded", "yes"); },
                 requestFullscreen(){ sessionStorage.setItem("mint-fullscreen", "yes"); }}};""".replace("PROOF", json.dumps(proof)))
             await page.route("**/*", route)
@@ -170,12 +171,12 @@ async def test_android_fresh_webview_resumes_without_sending_code(oauth, platfor
             if region:
                 await page.locator("#use-region").check()
             await page.locator("#b-resume").tap()
-            await page.wait_for_url(terminal, timeout=3500)
-            await expect(page.get_by_role("heading")).to_have_text("Separate broker session")
+            # Telegram's browser gets the bare terminal URL; the Mini App stays on our origin.
+            assert await page.evaluate("window.__opened") == [[terminal, {"try_instant_view": False}]]
+            assert proof not in terminal
             assert seen == [{"tgdata": proof, "entry": "platform"}]
             assert unexpected == []
-            assert len(broker_requests) == 1 and not broker_requests[0].post_data
-            assert proof not in json.dumps(await broker_requests[0].all_headers())
+            assert broker_requests == []
             assert "fixture" not in json.dumps(await context.cookies())
         finally:
             await browser.close()
