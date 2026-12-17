@@ -7,7 +7,7 @@
   var tabsEl = document.getElementById("tabs");
   var refreshBtn = document.getElementById("refresh");
   document.getElementById("custody").textContent = T.custody || "";
-  var state = { tab: "profile", data: null };
+  var state = { tab: /[?&]tab=trade\b/.test(location.search) ? "trade" : "profile", data: null };
 
   function el(tag, cls, text) {
     var n = document.createElement(tag);
@@ -47,7 +47,7 @@
   function isTelegramUrl(u) { return /^https:\/\/(t\.me|telegram\.me)\//i.test(u || ""); }
 
   function message(text, cls, btnText, onClick) {
-    clear(app); tabsEl.hidden = true; refreshBtn.hidden = true;
+    stopTimers(); clear(app); tabsEl.hidden = true; refreshBtn.hidden = true;
     var box = el("div", "center " + (cls || "muted"), text);
     app.appendChild(box);
     if (btnText) {
@@ -116,7 +116,258 @@
     if (!any) app.appendChild(el("div", "center muted", T.support_none));
   }
 
-  var TABS = [["profile", "tab_profile"], ["support", "tab_support"]];
+
+  // ───────────── Trading mode: digital options (Broker API REST) ─────────────
+  var TR = { acc: "demo", mode: "options", pairs: null, asset: null, duration: null,
+             open: [], hist: [], histOffset: 0, histMore: false, timers: [], busy: false };
+  var DURATIONS = [15, 30, 60, 120, 180, 300, 600, 900, 1800, 3600];
+
+  function api(action, extra) {
+    var body = { tgdata: initData };
+    for (var k in (extra || {})) body[k] = extra[k];
+    return fetch("/api/cabinet/" + action, { method: "POST", headers: { "Content-Type": "application/json" },
+                                             body: JSON.stringify(body) })
+      .then(function(r){ return r.json().catch(function(){ return { error: "server" }; }); });
+  }
+  function stopTimers() { TR.timers.forEach(function(t){ clearInterval(t); }); TR.timers = []; }
+  function every(ms, fn) { TR.timers.push(setInterval(fn, ms)); }
+  function toast(text) {
+    var t = el("div", "toast", text); document.body.appendChild(t);
+    setTimeout(function(){ if (t.parentNode) t.parentNode.removeChild(t); }, 3500);
+  }
+  function fmtDur(s) { return s < 60 ? s + " " + T.sec : Math.round(s / 60) + " " + T.min; }
+  function nonce() {
+    var a = new Uint8Array(12);
+    try { crypto.getRandomValues(a); } catch (e) { for (var i = 0; i < a.length; i++) a[i] = Math.floor(Math.random() * 256); }
+    return Array.prototype.map.call(a, function(b){ return ("0" + b.toString(16)).slice(-2); }).join("");
+  }
+  function side() { var a = (state.data && state.data.account) || {}; return a[TR.acc] || null; }
+  function pairById(id) { return (TR.pairs || []).filter(function(p){ return p.id === id; })[0] || null; }
+  function pairName(p) { return p ? p.symbol + (p.is_otc ? " OTC" : "") : "—"; }
+  function isOpen(p) { return p && Number(p.scheduled_until || 0) === 0; }
+
+  function drawChart(box, candles) {
+    clear(box);
+    if (!candles || candles.length < 2) { box.appendChild(el("div", "note", T.chart_na)); return; }
+    var closes = candles.map(function(c){ return Number(c[4]); });
+    var lo = Math.min.apply(null, closes), hi = Math.max.apply(null, closes), span = (hi - lo) || 1;
+    var W = 300, H = 150, n = closes.length;
+    var pts = closes.map(function(v, i){
+      return (i * W / (n - 1)).toFixed(1) + "," + (H - 6 - (v - lo) / span * (H - 12)).toFixed(1);
+    }).join(" ");
+    var NS = "http://www.w3.org/2000/svg";
+    var svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 " + W + " " + H); svg.setAttribute("preserveAspectRatio", "none");
+    svg.setAttribute("class", "chart");
+    var line = document.createElementNS(NS, "polyline");
+    line.setAttribute("points", pts); line.setAttribute("fill", "none");
+    line.setAttribute("stroke", "currentColor"); line.setAttribute("stroke-width", "2");
+    line.setAttribute("vector-effect", "non-scaling-stroke");
+    svg.appendChild(line); box.appendChild(svg);
+    var p = pairById(TR.asset), last = candles[candles.length - 1][4];
+    box.appendChild(el("div", "price", T.price + ": " + (p && p.digits ? Number(last).toFixed(p.digits) : last)));
+  }
+
+  function loadChart(box) {
+    if (!TR.asset) return;
+    var asked = TR.asset;
+    api("chart", { asset_id: asked, interval: "5s" }).then(function(j){
+      if (asked !== TR.asset || state.tab !== "trade") return;
+      drawChart(box, j && j.candles);
+    }).catch(function(){});
+  }
+
+  function tradeLine(t, closed) {
+    var r = el("div", "trow"), l1 = el("div", "l1"), l2 = el("div", "l2");
+    var p = pairById(t.asset_id);
+    l1.appendChild(el("span", null, pairName(p) + " · " + (t.action === "up" ? "▲ " + T.up : "▼ " + T.down)));
+    var cur = t.currency || "USD";
+    var stake = t.amount_local !== undefined ? t.amount_local : t.amount;
+    l1.appendChild(el("span", null, money(stake, t.amount_local !== undefined ? cur : "USD")));
+    r.appendChild(l1);
+    if (closed) {
+      var pr = t.profit_local !== undefined ? t.profit_local : t.profit;
+      var pc = t.profit_local !== undefined ? cur : "USD";
+      var n = Number(pr), cls = n > 0 ? "pos" : n < 0 ? "neg" : "";
+      var label = n > 0 ? T.win : n < 0 ? T.loss : T.refund;
+      var v = el("span", cls, label + ": " + money(pr, pc));
+      l2.appendChild(v); l2.appendChild(document.createTextNode(" · " + when(t.close_timestamp)));
+    } else {
+      var pp = t.potential_profit_local !== undefined ? t.potential_profit_local : t.potential_profit;
+      if (pp !== undefined) l2.appendChild(document.createTextNode(T.potential + ": " + money(pp, t.potential_profit_local !== undefined ? cur : "USD") + " · "));
+      var cd = el("span", "cd"); cd.setAttribute("data-close", String(t.close_timestamp || ""));
+      l2.appendChild(cd);
+    }
+    r.appendChild(l2); return r;
+  }
+  function tickCountdowns() {
+    var now = Date.now();
+    Array.prototype.forEach.call(document.querySelectorAll(".cd"), function(n){
+      var c = Number(n.getAttribute("data-close") || 0);
+      if (!c) { n.textContent = ""; return; }
+      var s = Math.max(0, Math.round((c - now) / 1000));
+      n.textContent = Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2);
+    });
+  }
+
+  function loadTrades(openBox, histBox, moreBtn, append) {
+    var isDemo = TR.acc === "demo";
+    api("trades", { status: "open", is_demo: isDemo }).then(function(j){
+      if (state.tab !== "trade" || (TR.acc === "demo") !== isDemo) return;
+      if (j.need === "login") { load(); return; }
+      if (j.error) return;
+      var had = TR.open.length; TR.open = j.trades || [];
+      clear(openBox);
+      if (!TR.open.length) openBox.appendChild(el("div", "note", T.no_open));
+      TR.open.forEach(function(t){ openBox.appendChild(tradeLine(t, false)); });
+      tickCountdowns();
+      if (had > TR.open.length && !append) loadHist(histBox, moreBtn, false);
+    }).catch(function(){});
+    if (append !== undefined) loadHist(histBox, moreBtn, append);
+  }
+  function loadHist(histBox, moreBtn, append) {
+    var isDemo = TR.acc === "demo", offset = append ? TR.histOffset : 0;
+    api("trades", { status: "closed", is_demo: isDemo, offset: offset }).then(function(j){
+      if (state.tab !== "trade" || (TR.acc === "demo") !== isDemo || j.error || j.need) return;
+      var rows = j.trades || [];
+      TR.hist = append ? TR.hist.concat(rows) : rows;
+      TR.histOffset = offset + rows.length; TR.histMore = rows.length >= 30;
+      clear(histBox);
+      if (!TR.hist.length) histBox.appendChild(el("div", "note", T.no_history));
+      TR.hist.forEach(function(t){ histBox.appendChild(tradeLine(t, true)); });
+      moreBtn.hidden = !TR.histMore;
+    }).catch(function(){});
+  }
+
+  function trError(j) {
+    if (j && j.error === "trade") return T[j.reason] || T.e_trade;
+    if (j && j.error === "auth") return T.err_auth;
+    return T.e_trade;
+  }
+
+  function renderTrade(d) {
+    var a = d.account || {};
+    // Account switch
+    var seg = el("div", "seg");
+    [["demo", T.acc_demo], ["real", T.acc_real]].forEach(function(x){
+      var b = el("button", null, x[1]); b.type = "button";
+      b.setAttribute("aria-pressed", TR.acc === x[0] ? "true" : "false");
+      b.onclick = function(){ if (TR.acc !== x[0]) { TR.acc = x[0]; TR.hist = []; TR.open = []; render(); } };
+      seg.appendChild(b);
+    });
+    app.appendChild(seg);
+    var sd = side(), cur = (sd && sd.currency) || "USD";
+    var bal = el("section", "card");
+    row(bal, T.balance + " · " + (TR.acc === "demo" ? T.acc_demo : T.acc_real), money(sd && sd.available, cur));
+    var balV = bal.querySelector(".v");
+    app.appendChild(bal);
+
+    // Mode switcher: only modes the Broker API lets us trade natively are listed.
+    var modes = el("div", "seg"); modes.setAttribute("aria-label", T.mode);
+    [["options", T.mode_options]].forEach(function(x){
+      var b = el("button", null, x[1]); b.type = "button";
+      b.setAttribute("aria-pressed", TR.mode === x[0] ? "true" : "false");
+      b.onclick = function(){ TR.mode = x[0]; render(); };
+      modes.appendChild(b);
+    });
+    app.appendChild(modes);
+
+    var card = el("section", "card"); app.appendChild(card);
+    if (!TR.pairs) {
+      card.appendChild(el("div", "center muted", T.loading));
+      api("pairs").then(function(j){
+        if (!j || j.error || !j.pairs) { clear(card); card.appendChild(el("div", "note", T.err_api)); return; }
+        TR.pairs = j.pairs.slice().sort(function(x, y){
+          return (isOpen(y) - isOpen(x)) || (Number(y.payout || 0) - Number(x.payout || 0)); });
+        if (state.tab === "trade") render();
+      }).catch(function(){ clear(card); card.appendChild(el("div", "note", T.err_net)); });
+      return;
+    }
+    if (!TR.asset || !pairById(TR.asset)) { var f = TR.pairs.filter(isOpen)[0] || TR.pairs[0]; TR.asset = f ? f.id : null; }
+    var p = pairById(TR.asset);
+
+    card.appendChild(el("label", "f", T.pair));
+    var sel = el("select"); 
+    TR.pairs.forEach(function(x){
+      var o = el("option", null, pairName(x) + (isOpen(x) ? " · " + x.payout + "%" : " · " + T.closed_market));
+      o.value = String(x.id); o.disabled = !isOpen(x); if (x.id === TR.asset) o.selected = true; sel.appendChild(o);
+    });
+    sel.onchange = function(){ TR.asset = Number(sel.value); TR.duration = null; render(); };
+    card.appendChild(sel);
+
+    var chartBox = el("div"); chartBox.style.color = "var(--accent)"; card.appendChild(chartBox);
+    chartBox.appendChild(el("div", "note", T.loading));
+
+    var two = el("div", "two"), c1 = el("div"), c2 = el("div");
+    c1.appendChild(el("label", "f", T.stake + " (" + cur + ")"));
+    var amt = el("input"); amt.type = "text"; amt.inputMode = "decimal"; amt.autocomplete = "off";
+    amt.value = TR.lastAmount || ""; amt.placeholder = "0";
+    amt.oninput = function(){ TR.lastAmount = amt.value; };
+    c1.appendChild(amt);
+    c2.appendChild(el("label", "f", T.duration));
+    var dsel = el("select");
+    var lo = Number(p && p.min_timeframe || 0), hi = Number(p && p.max_timeframe || 0);
+    var ds = DURATIONS.filter(function(s){ return s >= lo && s <= hi; });
+    if (!TR.duration || ds.indexOf(TR.duration) < 0) TR.duration = ds.indexOf(60) >= 0 ? 60 : ds[0];
+    ds.forEach(function(s){ var o = el("option", null, fmtDur(s)); o.value = String(s); if (s === TR.duration) o.selected = true; dsel.appendChild(o); });
+    dsel.onchange = function(){ TR.duration = Number(dsel.value); };
+    c2.appendChild(dsel);
+    two.appendChild(c1); two.appendChild(c2); card.appendChild(two);
+    if (p) card.appendChild(el("div", "note", T.payout + ": " + p.payout + "% · " + T.min_trade + ": " + money(a.min_trade_amount, "USD")));
+
+    var ud = el("div", "updown");
+    var up = el("button", "up", "▲ " + T.up), dn = el("button", "down", "▼ " + T.down);
+    up.type = dn.type = "button";
+    if (!isOpen(p) || !ds.length) { up.disabled = dn.disabled = true; }
+    ud.appendChild(up); ud.appendChild(dn); card.appendChild(ud);
+    card.appendChild(el("div", "note", T.risk));
+
+    var ob = el("section", "card"); ob.appendChild(el("h2", null, T.open_trades));
+    var openBox = el("div"); ob.appendChild(openBox); app.appendChild(ob);
+    var hb = el("section", "card"); hb.appendChild(el("h2", null, T.history));
+    var histBox = el("div"); hb.appendChild(histBox);
+    var more = el("button", "btn alt", T.more); more.type = "button"; more.hidden = true; more.style.marginTop = "10px";
+    hb.appendChild(more); app.appendChild(hb);
+    more.onclick = function(){ loadHist(histBox, more, true); };
+
+    function place(action) {
+      if (TR.busy) return;
+      var v = String(amt.value || "").trim().replace(",", ".");
+      if (!/^\d{1,9}(\.\d{1,2})?$/.test(v) || Number(v) <= 0) { toast(T.e_amount); return; }
+      var dirText = action === "up" ? T.up : T.down;
+      var go = function(){
+        TR.busy = true; up.disabled = dn.disabled = true;
+        api("open", { asset_id: TR.asset, amount: v, action: action, duration: TR.duration,
+                      is_demo: TR.acc === "demo", currency: cur, nonce: nonce() })
+          .then(function(j){
+            if (j.need === "login") { load(); return; }
+            if (j.error) { toast(trError(j)); return; }
+            toast(T.opened); loadTrades(openBox, histBox, more);
+            api("me").then(function(m){
+              if (m && m.account) { state.data.account = m.account; var s2 = side(); if (s2) balV.textContent = money(s2.available, s2.currency || "USD"); }
+            }).catch(function(){});
+          })
+          .catch(function(){ toast(T.err_net); })
+          .then(function(){ TR.busy = false; up.disabled = dn.disabled = !isOpen(p); });
+      };
+      if (TR.acc === "real") {
+        var q = (T.confirm_real || "").replace("{amount}", v).replace("{cur}", cur)
+                  .replace("{dir}", dirText).replace("{time}", fmtDur(TR.duration));
+        try { tg.showConfirm(q, function(ok){ if (ok) go(); }); }
+        catch (e) { if (window.confirm(q)) go(); }
+      } else { go(); }
+    }
+    up.onclick = function(){ place("up"); };
+    dn.onclick = function(){ place("down"); };
+
+    loadChart(chartBox);
+    loadTrades(openBox, histBox, more, false);
+    every(5000, function(){ loadChart(chartBox); });
+    every(1000, tickCountdowns);
+    every(4000, function(){ if (TR.open.length) loadTrades(openBox, histBox, more); });
+  }
+
+  var TABS = [["profile", "tab_profile"], ["trade", "tab_trade"], ["support", "tab_support"]];
   function renderTabs() {
     clear(tabsEl); tabsEl.hidden = false;
     TABS.forEach(function(x){
@@ -128,8 +379,11 @@
   }
   function render() {
     var d = state.data; if (!d) return;
+    stopTimers();
     clear(app); renderTabs(); refreshBtn.hidden = false; refreshBtn.textContent = T.refresh;
-    if (state.tab === "support") renderSupport(d); else renderProfile(d);
+    if (state.tab === "support") renderSupport(d);
+    else if (state.tab === "trade") renderTrade(d);
+    else renderProfile(d);
   }
 
   function load() {

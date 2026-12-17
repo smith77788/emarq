@@ -8,6 +8,12 @@ POST /api/cabinet/{action}    — {tgdata, ...}: подпись initData на К
      me                       — профиль и оба баланса (GET /broker/user) + итоги пополнений
                                 (GET /broker/user/payments/summary) + ссылки на пополнение,
                                 вывод (официальный виджет Binodex, /pay-app) и поддержку.
+     pairs / chart            — цифровые опционы: GET /broker/pairs/binary, GET /broker/chart.
+     trades                   — открытые сделки и история: GET /broker/user/trades.
+     open                     — открыть сделку: POST /broker/user/trades (демо или реал).
+
+Режимы Forex, Futures и Predictions Broker API открывает только через Socket.IO (REST там —
+только чтение), поэтому здесь их нет: см. docs/references/broker-api, разделы Futures/Forex.
 
 Оформление MINT, с явной строкой, что счёт и деньги хранятся в Binodex. Только реальные данные
 API этого лида: ничего не досчитываем и не приукрашиваем. Токен — только на сервере.
@@ -15,8 +21,12 @@ API этого лида: ничего не досчитываем и не при
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import re
+import time
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 from urllib.parse import quote
@@ -34,7 +44,7 @@ logger = logging.getLogger("binodex.cabinet")
 _INITDATA_MAX_AGE_S = 6 * 3600   # кабинет держат открытым; подпись проверяется на каждый запрос
 _NO_STORE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
              "Referrer-Policy": "no-referrer"}
-_ACTIONS = {"me"}
+_ACTIONS = {"me", "pairs", "chart", "trades", "open"}
 _UI = Path(__file__).with_name("cabinet_ui")
 _LOCALES_PATH = Path(__file__).resolve().parent.parent / "bot" / "i18n" / "cabinet_locales.json"
 _LOCALES: dict[str, dict[str, str]] = json.loads(_LOCALES_PATH.read_text(encoding="utf-8"))
@@ -133,6 +143,186 @@ async def me(tg_id: int, lang: str) -> dict[str, Any]:
     }
 
 
+# ───────────────────────────── trading (digital options) ─────────────────────────────
+
+class TradeRejected(Exception):
+    """A trade request we (or Binodex) refused; ``reason`` maps to a localized text."""
+
+    def __init__(self, reason: str, status: int = 400) -> None:
+        super().__init__(reason)
+        self.reason = reason
+        self.status = status
+
+
+_PAIR_KEYS = ("id", "symbol", "is_otc", "type", "digits", "payout", "max_payout",
+              "min_timeframe", "max_timeframe", "scheduled_until")
+_TRADE_KEYS = ("id", "asset_id", "action", "amount", "payout", "profit", "potential_profit",
+               "open_price", "close_price", "open_timestamp", "close_timestamp", "is_demo",
+               "currency", "rate", "amount_local", "profit_local", "potential_profit_local")
+_CHART_INTERVALS = {"5s", "15s", "30s", "1m", "5m"}
+_PAIRS_TTL_S = 20
+_pairs_cache: tuple[float, list[dict[str, Any]]] = (0.0, [])
+_AMOUNT_RE = re.compile(r"^\d{1,9}(\.\d{1,2})?$")
+_DEDUP_S = 30
+_CURRENCIES = ("USD", "EUR", "UAH", "RUB")   # Basics → Currency
+_open_locks: dict[int, asyncio.Lock] = {}
+_recent_open: dict[tuple[int, str], tuple[float, dict[str, Any]]] = {}
+
+# Broker API error ``field`` → our reason key (texts e_*). Anything else → e_trade.
+_FIELD_REASON = {"amount": "e_amount", "trading": "e_trading", "rate_limit": "e_rate",
+                 "duration": "e_duration", "close_timestamp": "e_duration", "asset_id": "e_asset",
+                 "currency": "e_currency"}
+
+
+async def pairs() -> list[dict[str, Any]]:
+    """Binary pairs (public endpoint), trimmed to documented fields, cached briefly."""
+    global _pairs_cache
+    ts, rows = _pairs_cache
+    if rows and time.monotonic() - ts < _PAIRS_TTL_S:
+        return rows
+    async with BrokerApi() as api:
+        raw = await api.pairs_binary()
+    rows = [{k: r[k] for k in _PAIR_KEYS if k in r} for r in (raw or []) if isinstance(r, dict)]
+    rows = [r for r in rows if isinstance(r.get("id"), int)]
+    _pairs_cache = (time.monotonic(), rows)
+    return rows
+
+
+def _trade_view(r: Any) -> dict[str, Any] | None:
+    return {k: r[k] for k in _TRADE_KEYS if k in r} if isinstance(r, dict) else None
+
+
+def _as_bool(v: Any) -> bool | None:
+    return v if isinstance(v, bool) else None
+
+
+def parse_amount(raw: Any) -> Decimal | None:
+    """Stake as typed: up to 2 decimals, positive. Decimal — no float arithmetic on money."""
+    s = str(raw if raw is not None else "").strip().replace(",", ".")
+    if not _AMOUNT_RE.match(s):
+        return None
+    try:
+        amount = Decimal(s)
+    except InvalidOperation:
+        return None
+    return amount if amount > 0 else None
+
+
+def _json_amount(amount: Decimal) -> int | float:
+    # JSON has no decimal type; an at-most-2-decimal Decimal round-trips exactly through repr.
+    return int(amount) if amount == amount.to_integral_value() else float(amount)
+
+
+async def open_trade(tg_id: int, body: dict[str, Any]) -> dict[str, Any]:
+    action = body.get("action")
+    is_demo = _as_bool(body.get("is_demo"))
+    amount = parse_amount(body.get("amount"))
+    nonce = str(body.get("nonce") or "")[:64]
+    currency = body.get("currency")
+    if currency is not None and currency not in _CURRENCIES:
+        raise TradeRejected("e_currency")
+    try:
+        asset_id = int(body.get("asset_id"))
+        duration = int(body.get("duration"))
+    except (TypeError, ValueError):
+        raise TradeRejected("e_asset") from None
+    if action not in ("up", "down") or is_demo is None or not nonce:
+        raise TradeRejected("e_trade")
+    if amount is None:
+        raise TradeRejected("e_amount")
+    pair = next((p for p in await pairs() if p["id"] == asset_id), None)
+    if pair is None or int(pair.get("scheduled_until") or 0) != 0:
+        raise TradeRejected("e_asset")
+    lo, hi = int(pair.get("min_timeframe") or 0), int(pair.get("max_timeframe") or 0)
+    if not (lo and hi and lo <= duration <= hi):
+        raise TradeRejected("e_duration")
+
+    if len(_open_locks) > 50_000:   # bounded: drop idle locks only
+        for k in [k for k, v in _open_locks.items() if not v.locked()]:
+            _open_locks.pop(k, None)
+    lock = _open_locks.setdefault(tg_id, asyncio.Lock())
+    async with lock:
+        now = time.monotonic()
+        for k in [k for k, (ts, _r) in _recent_open.items() if now - ts > _DEDUP_S]:
+            _recent_open.pop(k, None)
+        seen = _recent_open.get((tg_id, nonce))
+        if seen is not None:          # a double tap / retried request: never open twice
+            return seen[1]
+        payload = {"asset_id": asset_id, "amount": _json_amount(amount), "action": action,
+                   "duration": duration, "is_demo": is_demo}
+        if currency:   # the currency the stake was typed in; a switched account is refused
+            payload["currency"] = currency
+
+        async def send(token: str) -> dict[str, Any]:
+            async with BrokerApi() as api:
+                return await api.open_trade(token, payload)
+
+        try:
+            opened = await with_token(tg_id, send)
+        except BrokerError as exc:
+            if exc.status in (400, 403, 429) and exc.field in _FIELD_REASON:
+                raise TradeRejected(_FIELD_REASON[exc.field],
+                                    status=429 if exc.field == "rate_limit" else 400) from exc
+            if exc.status == 400:
+                raise TradeRejected("e_trade") from exc
+            raise
+        if opened is None:
+            return {"need": "login"}
+        result = {"trade": _trade_view(opened)}
+        _recent_open[(tg_id, nonce)] = (now, result)
+        logger.info("cabinet trade opened tg=%s id=%s demo=%s", tg_id, opened.get("id"), is_demo)
+        return result
+
+
+async def trades(tg_id: int, body: dict[str, Any]) -> dict[str, Any]:
+    status = "open" if body.get("status") == "open" else "closed"
+    is_demo = _as_bool(body.get("is_demo"))
+    try:
+        offset = max(0, min(int(body.get("offset") or 0), 5000))
+    except (TypeError, ValueError):
+        offset = 0
+    params: dict[str, Any] = {"status": status, "limit": 30, "offset": offset}
+    if is_demo is not None:
+        params["is_demo"] = "true" if is_demo else "false"
+
+    async def fetch(token: str) -> Any:
+        async with BrokerApi() as api:
+            return await api.trades(token, **params)
+
+    data = await with_token(tg_id, fetch)
+    if data is None:
+        return {"need": "login"}
+    rows = data.get("trades", []) if isinstance(data, dict) else data
+    return {"status": status, "offset": offset,
+            "trades": [v for v in (_trade_view(r) for r in (rows or [])) if v]}
+
+
+async def chart(body: dict[str, Any]) -> dict[str, Any]:
+    try:
+        asset_id = int(body.get("asset_id"))
+    except (TypeError, ValueError):
+        raise TradeRejected("e_asset") from None
+    interval = body.get("interval") if body.get("interval") in _CHART_INTERVALS else "5s"
+    async with BrokerApi() as api:
+        candles = await api.chart(asset_id, interval=interval, limit=90)
+    rows = [c[:5] for c in (candles or []) if isinstance(c, list) and len(c) >= 5]
+    return {"asset_id": asset_id, "interval": interval, "candles": rows}
+
+
+async def handle(action: str, tg_id: int, lang: str, body: dict[str, Any]) -> dict[str, Any]:
+    if action == "me":
+        return await me(tg_id, lang)
+    if action == "pairs":
+        return {"pairs": await pairs()}
+    if action == "chart":
+        return await chart(body)
+    if action == "trades":
+        return await trades(tg_id, body)
+    if action == "open":
+        return await open_trade(tg_id, body)
+    raise KeyError(action)
+
+
 def register_cabinet_routes(
     app: web.Application, *,
     verify: Callable[..., dict | None],
@@ -162,7 +352,10 @@ def register_cabinet_routes(
             return web.json_response({"error": "auth"}, status=403, headers=_NO_STORE)
         lang = await lead_lang(tg_id)
         try:
-            data = await me(tg_id, lang)
+            data = await handle(action, tg_id, lang, body)
+        except TradeRejected as exc:
+            return web.json_response({"error": "trade", "reason": exc.reason}, status=exc.status,
+                                     headers=_NO_STORE)
         except BrokerError as exc:
             logger.warning("cabinet %s tg=%s broker error status=%s: %s", action, tg_id, exc.status, exc)
             return web.json_response({"error": "broker", "t": texts(lang), "links": links(lang)},
@@ -171,10 +364,16 @@ def register_cabinet_routes(
             logger.exception("cabinet %s failed tg=%s", action, tg_id)
             return web.json_response({"error": "server", "t": texts(lang), "links": links(lang)},
                                      status=500, headers=_NO_STORE)
-        try:
-            await log_action(tg_id, "app", f"cab:{action}")
-        except Exception as exc:  # noqa: BLE001 — трекинг не ломает кабинет
-            logger.debug("cabinet track failed tg=%s: %s", tg_id, exc)
+        if action in ("me", "open"):
+            try:
+                detail = None
+                if action == "open" and isinstance(data.get("trade"), dict):
+                    tr = data["trade"]
+                    detail = (f"id={tr.get('id')} asset={tr.get('asset_id')} {tr.get('action')} "
+                              f"amount={tr.get('amount')} demo={tr.get('is_demo')}")
+                await log_action(tg_id, "app", f"cab:{action}", detail)
+            except Exception as exc:  # noqa: BLE001 — трекинг не ломает кабинет
+                logger.debug("cabinet track failed tg=%s: %s", tg_id, exc)
         return web.json_response(data, headers=_NO_STORE)
 
     app.router.add_get("/cabinet", page)
