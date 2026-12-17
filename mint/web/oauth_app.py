@@ -1965,6 +1965,11 @@ async def _reg_gated(tg_id: int) -> bool:
     from bot.db.database import warmup_get
     if not warmup.LIVE:
         return False
+    if tg_id in settings.admin_ids:
+        # Владелец/админ проверяет бота на своём аккаунте: шлагбаум ему мини-апку не закрывает
+        # (как и колбэки разминки, у которых для admin_ids то же исключение). Без этого кнопка меню
+        # «Войти в приложение» у владельца открывала форму и тут же её закрывала.
+        return False
     lead = await get_lead(tg_id) or {}
     if lead.get("access_token_enc") or lead.get("binodex_user_id"):
         return False

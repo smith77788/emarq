@@ -208,3 +208,23 @@ def test_reg_form_says_account_must_be_made_through_mint(oauth):
         page = oauth._reg_app_render(lang, False)
         assert 'id="mint-only"' in page and "MINT" in page[page.index('id="mint-only"'):][:400]
         assert "@@MINT_ONLY@@" not in page
+
+
+def test_reg_gate_never_closes_the_form_for_bot_owners(oauth, monkeypatch):
+    # Owner's account (ADMIN_IDS), not registered, no warm-up level done: the menu button
+    # «Войти в приложение» opened the form and the gate closed it at once. Owners pass the gate;
+    # an ordinary lead in the same state is still gated.
+    from bot import warmup
+    import bot.db.database as database
+
+    async def lead(_tg):
+        return {}
+
+    async def no_levels(_tg):
+        return {"level_done": 0}
+    monkeypatch.setattr(warmup, "LIVE", True)
+    monkeypatch.setattr(oauth, "get_lead", lead)
+    monkeypatch.setattr(database, "warmup_get", no_levels)
+    monkeypatch.setattr(oauth.settings, "admin_tg_ids", "100")
+    assert asyncio.run(oauth._reg_gated(100)) is False
+    assert asyncio.run(oauth._reg_gated(42)) is True
