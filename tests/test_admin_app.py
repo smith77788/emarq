@@ -323,6 +323,30 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(trade_sync._is_demo({'is_demo': False}, True))
         self.assertTrue(trade_sync._is_demo({'is_demo': 'true'}, False))
 
+    async def test_binodex_rejects_unknown_account_before_read_or_render(self):
+        from unittest.mock import patch
+        from bot.editor import binodex_studio
+        with patch.object(binodex_studio,'trade_list',AsyncMock(return_value={"items":[]})) as trade_list, \
+             patch.object(binodex_studio,'build',AsyncMock(return_value=(b"fixture","fixture"))) as build:
+            for bad in ("live", "DEMO", "", None, False, {}, []):
+                for action in ("profit_bx_trades", "profit_generate"):
+                    with self.subTest(account=bad, action=action):
+                        status,data=await self.call("owner",action,mode="binodex",kind="series",account=bad)
+                        self.assertEqual(status,200)
+                        self.assertEqual(data.get("error"),"Выбери счёт: реальный или демо.")
+                        self.assertNotIn("image",data)
+            trade_list.assert_not_awaited()
+            build.assert_not_awaited()
+            for field, expected in (({},False), ({"account":"real"},False), ({"account":"demo"},True)):
+                status,data=await self.call("owner","profit_bx_trades",**field)
+                self.assertEqual(status,200)
+                self.assertEqual(data.get("items"),[])
+                self.assertIs(trade_list.await_args.args[0],expected)
+                status,data=await self.call("owner","profit_generate",mode="binodex",kind="series",**field)
+                self.assertEqual(status,200)
+                self.assertTrue(data.get("id"))
+                self.assertIs(build.await_args.kwargs["demo"],expected)
+
     async def test_binodex_cards_composer(self):
         from types import SimpleNamespace
         from unittest.mock import patch
