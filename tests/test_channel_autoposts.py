@@ -239,19 +239,46 @@ class Autoposts(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await cp.tick(self.bot, kyiv(2026, 12, 10, 20, 5)), [("series", "skipped"), ("series", "skipped")])
         self.assertEqual(self.bot.send_photo.await_count, 2)
 
-    async def test_demo_trades_never_posted_even_with_demo_flag(self):
+    async def test_demo_trades_only_with_flag_and_always_marked_demo(self):
         settings.channel_results_buids = "555"
-        settings.channel_results_demo = True                      # old Railway value: ignored
         t0 = kyiv(2026, 12, 10, 13, 0)
-        await add(1, 555, 900, 828, t0, demo=1)                   # demo win: must never reach the channel
+        await add(1, 555, 900, 828, t0, demo=1)                   # a demo win
+        # flag off: the channel shows the real account only, the demo trade is not posted
         self.assertEqual(await cp.tick(self.bot, kyiv(2026, 12, 10, 14, 5)), [("series", "skipped")])
         self.bot.send_photo.assert_not_awaited()
+        # flag on (owner's choice while there is no real account): posted, marked as demo
+        settings.channel_results_demo = True
+        post = await cp.build("series", kyiv(2026, 12, 10, 14, 6), "en", "#t")
+        self.assertIsNotNone(post)
+        self.assertIn("+$828", post.text)
+        self.assertIn("demo account (virtual money)", post.text)
+        self.assertNotIn("our real account", post.text)
+        ru = await cp.build("series", kyiv(2026, 12, 10, 14, 6), "ru", "#t2")
+        self.assertIn("на демо-счёте (виртуальные деньги)", ru.text)
+        # an explicit real request never shows the demo trade
+        self.assertIsNone(await cp.build("series", kyiv(2026, 12, 10, 14, 6), "en", "#t3", demo=False))
+        settings.channel_results_demo = False
         await add(2, 555, 100, 92, t0 + 3 * 3600)                 # a real trade
         self.assertEqual(await cp.tick(self.bot, kyiv(2026, 12, 10, 20, 5)), [("series", "posted")])
         cap = self.bot.send_photo.await_args.kwargs["caption"]
         self.assertIn("+$92", cap)
         self.assertIn("our real account", cap)
         self.assertNotIn("demo account", cap.lower())
+
+    async def test_postnow_demo_argument_builds_marked_demo_post(self):
+        settings.admin_tg_ids = "4242"
+        settings.channel_results_buids = "555"
+        settings.channel_posts_targets = "-1003000000001:en"
+        t0 = time.time() - 600
+        await add(11, 555, 300, 270, int(t0), demo=1)
+        msg = SimpleNamespace(from_user=SimpleNamespace(id=4242), answer=AsyncMock(), answer_photo=AsyncMock(),
+                              bot=self.bot)
+        await cp.cmd_postnow(msg, SimpleNamespace(args="series demo"))
+        cap = msg.answer_photo.await_args.kwargs["caption"]
+        self.assertIn("demo account (virtual money)", cap)
+        token = next(iter(cp._pending))
+        self.assertTrue(all("demo account" in p.text for _c, _t, p in cp._pending[token]["items"]))
+        cp._pending.clear()
 
     async def test_postnow_preview_then_confirm_publishes(self):
         settings.admin_tg_ids = "4242"
