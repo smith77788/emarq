@@ -151,6 +151,8 @@ async def handle(action,uid,body):
                     raise ValueError("Подготовь актуальный предпросмотр.")
                 if row["mode"] in {"example","capture"}:
                     raise ValueError("Условный пример нельзя планировать.")
+                if str(row["mode"]).startswith("binodex"):
+                    raise ValueError("Карточку Binodex отправь сразу: запланированные посты уходят без форматирования.")
                 existing=await (await db.execute("SELECT status FROM content_delivery WHERE draft_id=?",(did,))).fetchone()
                 if existing and existing["status"] not in {"pending","cancelled","failed"}:
                     raise ValueError("Доставка уже обрабатывается.")

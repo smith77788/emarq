@@ -256,6 +256,60 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
                                manual_layout='single',entries='EUR/USD 1; BTC/USD 2')
         self.assertIn('error',bad)
 
+    async def test_binodex_cards_composer(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from bot.editor import profit_web, binodex_studio
+        from bot.services.result_model import summarize
+        from bot.services.result_preview import SAMPLE_PAIRS, sample_trades
+        settings.channel_results_buids = ''
+        st,cfg=await self.call('owner','profit_config')
+        self.assertEqual([k['id'] for k in cfg['binodex']['kinds']],list(binodex_studio.KINDS))
+        self.assertIn('CHANNEL_RESULTS_BUIDS',cfg['binodex']['status'][0])
+        # no source account: nothing is built, the owner is told why
+        st,d=await self.call('owner','profit_generate',mode='binodex',kind='series',language='ru')
+        self.assertIn('CHANNEL_RESULTS_BUIDS',d['error'])
+        self.assertEqual((await self.call('editor','profit_generate',mode='binodex',kind='series'))[0],403)
+        # layout sample: stamped, personal preview only
+        st,d=await self.call('owner','profit_generate',mode='binodex',kind='series',language='ru',sample=True)
+        self.assertEqual(d['mode'],'binodex:series:ru:sample')
+        self.assertTrue(d['image'])
+        self.assertIn('ОБРАЗЕЦ',d['captions'][0])
+        bot=SimpleNamespace(session=SimpleNamespace(close=AsyncMock()),
+                            send_photo=AsyncMock(return_value=SimpleNamespace(message_id=51)))
+        with patch.object(admin_ops,'_bot',return_value=bot):
+            with patch.object(profit_web,'target_for',AsyncMock(return_value=(-100,'Channel'))):
+                st,p=await self.call('owner','profit_prepare',id=d['id'],target='channel')
+                self.assertIn('error',p)
+        # real account: the channel's trades, channel caption + buttons, Binodex premium emoji
+        settings.channel_results_buids = '777'
+        settings.channel_premium_emoji = True
+        day = sample_trades('2026-12-16')
+        real = summarize(day, demo=False, day='2026-12-16')
+        with patch.object(binodex_studio,'_summary',AsyncMock(return_value=real)), \
+             patch.object(binodex_studio.results,'asset_names',AsyncMock(return_value=SAMPLE_PAIRS)), \
+             patch.object(binodex_studio,'status',AsyncMock(return_value=['ok'])):
+            st,d=await self.call('owner','profit_generate',mode='binodex',kind='daystats',language='ru')
+        self.assertEqual(d['mode'],'binodex:daystats:ru')
+        self.assertNotIn('ОБРАЗЕЦ',d['captions'][0])
+        self.assertIn(str(real.n),d['captions'][0])
+        with patch.object(admin_ops,'_bot',return_value=bot):
+            with patch.object(profit_web,'target_for',AsyncMock(return_value=(-100,'Channel'))):
+                st,p=await self.call('owner','profit_prepare',id=d['id'],target='channel',note='<b>от себя</b>')
+                self.assertIn('revision',p)
+                self.assertIn('&lt;b&gt;от себя&lt;/b&gt;',p['text'])
+                from datetime import datetime,timedelta,timezone
+                st,bad=await self.call('owner','content_schedule',id=d['id'],revision=p['revision'],when=(datetime.now(timezone.utc)+timedelta(hours=1)).isoformat())
+                self.assertIn('error',bad)
+                st,sent=await self.call('owner','profit_send',id=d['id'],revision=p['revision'])
+        self.assertEqual(sent['status'],'sent')
+        kw=bot.send_photo.call_args.kwargs
+        self.assertEqual(bot.send_photo.call_args.args[0],-100)
+        self.assertEqual(kw['parse_mode'],'HTML')
+        self.assertIn('<tg-emoji',kw['caption'])
+        settings.channel_results_buids = ''
+        settings.channel_premium_emoji = False
+
     async def test_terminal_report_composer(self):
         from unittest.mock import patch, AsyncMock
         from datetime import datetime, timezone
