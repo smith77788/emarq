@@ -206,13 +206,13 @@ def money(x: Decimal, sign: bool = False) -> str:
     return _money(x, "ru", sign)
 
 
-STYLES = ("desk", "app")
+STYLES = ("app", "desk")
 
 
 def card_style(style: str | None = None) -> str:
-    """desk = the Broker Desk terminal (default), app = the binodex.app mobile screens."""
-    v = str(style or settings.channel_cards_style or "desk").strip().lower()
-    return v if v in STYLES else "desk"
+    """app = the binodex.app mobile screens (default), desk = the Broker Desk terminal."""
+    v = str(style or settings.channel_cards_style or "app").strip().lower()
+    return v if v in STYLES else "app"
 
 
 def cards(style: str | None = None):

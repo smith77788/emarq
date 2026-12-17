@@ -32,7 +32,7 @@ import logging
 import secrets
 import tempfile
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -43,6 +43,7 @@ from aiogram.types import CallbackQuery, FSInputFile, InlineKeyboardButton, Inli
 
 from bot.config import settings
 from bot.services import channel_results as results
+from bot.services import post_edit
 
 logger = logging.getLogger(__name__)
 
@@ -283,6 +284,7 @@ class Post:
     text: str
     photo: str | None = None
     ref: str | None = None
+    demo: bool = False          # demo-account trades: an edited text keeps its «демо» mark
 
 
 async def build(kind: str, now: float, lg: str | None = None, tag: str = "", demo: bool | None = None) -> Post | None:
@@ -316,12 +318,12 @@ async def build(kind: str, now: float, lg: str | None = None, tag: str = "", dem
         pairs = await results.asset_names(sorted({t.asset_id for t in s.trades if t.asset_id is not None}))
         if kind == "daystats":
             path = await asyncio.to_thread(channel_cards.render_day, s, var / "daystats.png", card_lang(), pairs=pairs)
-            return Post(kind, lg, results.day_caption(s, lg, help_line), str(path), s.day)
+            return Post(kind, lg, results.day_caption(s, lg, help_line), str(path), s.day, s.demo)
         if kind == "weekstats":
             path = await asyncio.to_thread(channel_cards.render_day, s, var / "weekstats.png", card_lang(), pairs=pairs)
-            return Post(kind, lg, results.week_caption(s, lg, help_line), str(path), s.period)
+            return Post(kind, lg, results.week_caption(s, lg, help_line), str(path), s.period, s.demo)
         path = await asyncio.to_thread(channel_cards.render_table, s, var / "daytrades.png", card_lang(), pairs=pairs)
-        return Post(kind, lg, results.table_caption(s, lg), str(path), s.day)
+        return Post(kind, lg, results.table_caption(s, lg), str(path), s.day, s.demo)
     if kind == "series":
         s = await results.series(now, demo=demo)
         if s is None:
@@ -331,7 +333,7 @@ async def build(kind: str, now: float, lg: str | None = None, tag: str = "", dem
             return None
         pairs = await results.asset_names([s.trades[0].asset_id])
         path = await asyncio.to_thread(channel_cards.render_series, s, var / "series.png", card_lang(), pairs=pairs)
-        return Post(kind, lg, results.series_caption(s, lg), str(path), ref)
+        return Post(kind, lg, results.series_caption(s, lg), str(path), ref, s.demo)
     raise KeyError(kind)
 
 
@@ -368,7 +370,8 @@ def _to_chat(bot, chat):
 
 
 async def publish(bot, kind: str, now: float, key: str | None = None,
-                  chat=None, lg: str | None = None, tag: str | None = None, post: Post | None = None) -> str:
+                  chat=None, lg: str | None = None, tag: str | None = None, post: Post | None = None,
+                  sent: dict | None = None) -> str:
     """Опубликовать ``kind`` один раз за ``key`` в одну цель: posted / skipped / duplicate / failed / off.
     Без chat — первая цель из ``targets()`` (старое поведение: один канал). ``post`` — уже собранный
     пост (ручная публикация: уходит ровно то, что владелец видел в превью)."""
@@ -394,6 +397,8 @@ async def publish(bot, kind: str, now: float, key: str | None = None,
         logger.warning("channel autopost %s %s → %s failed: %s", kind, key, chat, exc)
         return "failed"
     await _settle(kind, slot, msg.message_id, (post.ref + tag) if post.ref else None)
+    if sent is not None:
+        sent.update(chat=getattr(getattr(msg, "chat", None), "id", chat), message_id=msg.message_id, post=post)
     logger.info("channel autopost %s %s → %s", kind, key, chat)
     return "posted"
 
@@ -621,15 +626,28 @@ async def cmd_postnow(message: Message, command: CommandObject) -> None:
     token = secrets.token_hex(4)
     for old in [k for k, v in _pending.items() if now - v["at"] > PENDING_TTL_S]:
         _pending.pop(old, None)
-    _pending[token] = {"uid": message.from_user.id, "kind": _manual(kind), "at": now, "items": ready}
-    where = ", ".join(_name(c, p.lang) for c, _t, p in ready)
-    text = f"Опубликовать «{KIND_RU[kind]}» в: {where}?"
-    if skipped:
-        text += "\nНе уйдёт: " + "; ".join(skipped)
-    kb = InlineKeyboardMarkup(inline_keyboard=[[
+    _pending[token] = {"uid": message.from_user.id, "kind": _manual(kind), "label": kind, "at": now, "items": ready}
+    _pending[token]["skipped"] = skipped
+    await _confirm(message, token)
+
+
+def _confirm_kb(token: str, langs: list[str]) -> InlineKeyboardMarkup:
+    edit = [InlineKeyboardButton(text="✏️ Изменить текст" + (f" ({lg})" if len(langs) > 1 else ""),
+                                 callback_data=f"cpe:p:{token}:{lg}") for lg in langs]
+    return InlineKeyboardMarkup(inline_keyboard=[[
         InlineKeyboardButton(text="Опубликовать", callback_data=f"cpn:go:{token}", style="success"),
-        InlineKeyboardButton(text="Отмена", callback_data=f"cpn:x:{token}")]])
-    await message.answer(text, reply_markup=kb, parse_mode="HTML")
+        InlineKeyboardButton(text="Отмена", callback_data=f"cpn:x:{token}")], edit])
+
+
+async def _confirm(message: Message, token: str) -> None:
+    item = _pending[token]
+    ready = item["items"]
+    where = ", ".join(_name(c, p.lang) for c, _t, p in ready)
+    text = f"Опубликовать «{KIND_RU.get(item['label'], item['label'])}» в: {where}?"
+    if item.get("skipped"):
+        text += "\nНе уйдёт: " + "; ".join(item["skipped"])
+    langs = list(dict.fromkeys(p.lang for _c, _t, p in ready))
+    await message.answer(text, reply_markup=_confirm_kb(token, langs), parse_mode="HTML")
 
 
 @router.callback_query(F.data.startswith("cpn:"))
@@ -651,8 +669,145 @@ async def cb_postnow(cq: CallbackQuery) -> None:
     await cq.answer("Публикую…")
     now = time.time()
     key = datetime.fromtimestamp(now, results.KYIV).strftime("%Y-%m-%d") + f"#manual-{token}"
-    lines = []
+    lines, edit = [], []
     for chat, tag, post in item["items"]:
-        status = await publish(cq.bot, item["kind"], now, key, chat, post.lang, tag, post)
+        sent: dict = {}
+        status = await publish(cq.bot, item["kind"], now, key, chat, post.lang, tag, post, sent)
         lines.append(f"{_name(chat, post.lang)}: {STATUS_RU.get(status, status)}")
-    await cq.message.edit_text("Готово.\n" + "\n".join(lines), parse_mode="HTML")
+        if status == "posted" and sent:
+            ptok = secrets.token_hex(4)
+            _published[ptok] = {"uid": cq.from_user.id, "at": now, **sent}
+            edit.append([InlineKeyboardButton(text=f"✏️ Изменить в {chat}"[:60], callback_data=f"cpe:c:{ptok}")])
+    for old in [k for k, v in _published.items() if now - v["at"] > PUBLISHED_TTL_S]:
+        _published.pop(old, None)
+    await cq.message.edit_text("Готово.\n" + "\n".join(lines), parse_mode="HTML",
+                               reply_markup=InlineKeyboardMarkup(inline_keyboard=edit) if edit else None)
+
+
+# ─────────────────────────── editing a post's text: before publishing and after ───────────────────────────
+PUBLISHED_TTL_S = 7 * 86400
+EDIT_WAIT_S = 15 * 60
+_published: dict[str, dict] = {}      # token → chat, message_id, post (posts sent by /postnow)
+_editing: dict[int, dict] = {}        # owner uid → what their next message replaces
+EDIT_HELP = ("Пришли новый текст поста одним сообщением. Можно с жирным, курсивом, ссылками и премиум-эмодзи — "
+             "уйдёт ровно так, как ты его оформишь. Подпись к картинке — до 1024 символов. "
+             "Если пост про демо-счёт, а в тексте нет слова «демо», бот допишет пометку сам. "
+             "Передумал — /cancel.")
+
+
+@router.callback_query(F.data.startswith("cpe:"))
+async def cb_edit(cq: CallbackQuery) -> None:
+    """«✏️ Изменить текст»: the owner's next message becomes the post's text (preview or published post)."""
+    from bot.autopilot import core
+    if not await core.is_owner(cq.from_user.id):
+        await cq.answer()
+        return
+    parts = (cq.data or "").split(":")
+    now = time.time()
+    if len(parts) == 4 and parts[1] == "p":
+        item = _pending.get(parts[2])
+        if item is None or item["uid"] != cq.from_user.id or now - item["at"] > PENDING_TTL_S:
+            await cq.answer("Превью устарело — набери /postnow ещё раз", show_alert=True)
+            return
+        _editing[cq.from_user.id] = {"where": "pending", "token": parts[2], "lang": parts[3], "at": now}
+    elif len(parts) == 3 and parts[1] == "c":
+        pub = _published.get(parts[2])
+        if pub is None or pub["uid"] != cq.from_user.id:
+            await cq.answer("Этот пост уже нельзя править отсюда — бот перезапускался или прошла неделя.",
+                            show_alert=True)
+            return
+        _editing[cq.from_user.id] = {"where": "channel", "token": parts[2], "at": now}
+    else:
+        await cq.answer()
+        return
+    await cq.answer()
+    await cq.message.answer(EDIT_HELP)
+
+
+def _awaiting_edit(message: Message) -> bool:
+    if message.from_user is None or message.chat.type != "private":
+        return False
+    ed = _editing.get(message.from_user.id)
+    if ed is None:
+        return False
+    if time.time() - ed["at"] > EDIT_WAIT_S:
+        _editing.pop(message.from_user.id, None)
+        return False
+    text = (message.text or "").strip().lower()
+    if text.startswith("/") and text.split("@")[0] not in ("/cancel", "/отмена"):
+        return False                       # other commands still work while a text is awaited
+    return bool(message.text)
+
+
+@router.message(_awaiting_edit)
+async def on_edit_text(message: Message) -> None:
+    ed = _editing.pop(message.from_user.id)
+    if message.text.strip().lower() in ("/cancel", "/отмена", "отмена"):
+        await message.answer("Текст не меняю.")
+        return
+    new = message.html_text.strip()
+    if ed["where"] == "pending":
+        item = _pending.get(ed["token"])
+        if item is None or time.time() - item["at"] > PENDING_TTL_S:
+            await message.answer("Превью устарело — набери /postnow ещё раз.")
+            return
+        items, preview = [], None
+        for chat, tag, post in item["items"]:
+            if post.lang == ed["lang"]:
+                post = replace(post, text=post_edit.ensure_marks(new, post.lang, demo=post.demo))
+                err = post_edit.check(post.text, photo=bool(post.photo))
+                if err:
+                    _editing[message.from_user.id] = {**ed, "at": time.time()}
+                    await message.answer(err + " Пришли текст ещё раз или /cancel.")
+                    return
+                preview = preview or post
+            items.append((chat, tag, post))
+        item["items"] = items
+        item["at"] = time.time()
+        if preview is not None:
+            await message.answer("Новый текст — так пост уйдёт:")
+            try:
+                await send(preview, *_dm(message))
+            except TelegramBadRequest as exc:
+                await message.answer(f"Telegram не принял текст: {html.escape(str(exc))}", parse_mode="HTML")
+                return
+        await _confirm(message, ed["token"])
+        return
+    pub = _published.get(ed["token"])
+    if pub is None:
+        await message.answer("Этот пост уже нельзя править отсюда.")
+        return
+    post = replace(pub["post"], text=post_edit.ensure_marks(new, pub["post"].lang, demo=pub["post"].demo))
+    err = post_edit.check(post.text, photo=bool(post.photo))
+    if err:
+        _editing[message.from_user.id] = {**ed, "at": time.time()}
+        await message.answer(err + " Пришли текст ещё раз или /cancel.")
+        return
+    ok = await edit_published(message.bot, pub["chat"], pub["message_id"], post)
+    if ok:
+        pub["post"] = post
+        await message.answer("Готово: текст поста в канале обновлён.")
+    else:
+        await message.answer("Telegram не дал изменить пост (удалён или у бота нет прав на редактирование).")
+
+
+async def edit_published(bot, chat, message_id: int, post: Post, premium: bool | None = None) -> bool:
+    """Replace the text of a published post, keeping its buttons; premium emoji first, plain on refusal."""
+    from bot.services.channel_copy import premium as with_premium
+    premium = premium_on() if premium is None else premium
+    variants = [(with_premium(post.text), keyboard(post.kind, post.lang, True))] if premium else []
+    variants.append((post.text, keyboard(post.kind, post.lang, False)))
+    for text, kb in variants:
+        try:
+            if post.photo:
+                await bot.edit_message_caption(chat_id=chat, message_id=message_id, caption=text,
+                                               parse_mode="HTML", reply_markup=kb)
+            else:
+                await bot.edit_message_text(text, chat_id=chat, message_id=message_id, parse_mode="HTML",
+                                            reply_markup=kb, disable_web_page_preview=True)
+            return True
+        except TelegramBadRequest as exc:
+            if "not modified" in str(exc).lower():
+                return True
+            logger.warning("edit channel post %s/%s refused: %s", chat, message_id, exc)
+    return False

@@ -60,7 +60,7 @@ whole series.
 |---|---|
 | `CHANNEL_POSTS_ENABLED`, `CHANNEL_POSTS_LANG` (`en`/`ru`) | autoposts on, caption language |
 | `CHANNEL_CARDS_LANG` (`en` default / `ru`) | language of the cards; `en` = the platform's own UI, as on the reference screenshots |
-| `CHANNEL_CARDS_STYLE` (`desk` default / `app`) | `desk`: the Broker Desk trading terminal of binodex/broker-web (`channel_cards_desk.py`); `app`: the binodex.app mobile screens (`channel_cards.py`). Profit Studio has the same «Вид» switch per card. |
+| `CHANNEL_CARDS_STYLE` (`app` default / `desk`) | `app`: the binodex.app mobile screens of the owner's reference screenshots (`channel_cards.py`); `desk`: the Broker Desk trading terminal of binodex/broker-web (`channel_cards_desk.py`). Profit Studio has the same «Вид» switch per card. A value set on the server wins over the default. |
 | `CHANNEL_RESULTS_BUIDS` | Binodex user id(s) whose real trades are shown |
 | `CHANNEL_RESULTS_DEMO` | `true`: autoposts use the DEMO trades of the same account. The card is the same layout with the platform's own demo mark (the «Demo Account» tab/pill, a «DEMO account: virtual money» line) and the caption says «demo account, virtual money». `/postpreview … demo`, `/postnow … demo` and the Profit Studio «Счёт: Демо» switch do the same for one post. |
 | `BOT_PUBLIC_URL`, `PLATFORM_DEPOSIT_URL` / `PARTNER_REF_URL`, `MANAGER_USERNAME` | button targets; a missing one hides its button |
@@ -84,6 +84,15 @@ whole series.
   weekstats, promo, promo_official, morning). The owner gets the exact post as a preview plus
   «Опубликовать» / «Отмена»; only the confirm sends it, to the named chat or to every autopost target.
   Independent of the schedule and `CHANNEL_POSTS_ENABLED`; a series already in that chat is refused.
+* **Editing a post's text (`post_edit.py`):** the /postnow confirm has «✏️ Изменить текст» (one per
+  caption language): the owner's next message (formatting, links and premium emoji kept, `/cancel`
+  to drop) replaces the caption, a new preview is shown, then the same confirm. After publishing,
+  «✏️ Изменить в <chat>» edits the post already in the channel (`editMessageCaption` /
+  `editMessageText`, buttons kept). The published-post links live in memory for 7 days and are lost
+  on a bot restart; scheduled autoposts have no edit button. A demo post whose new text lost the
+  word «демо»/«demo» gets the demo mark appended, a sample gets its «SAMPLE» mark; Telegram's
+  1024 / 4096 limits are checked before sending. Profit Studio has the same: «Текст поста» under
+  a Binodex card is the whole caption, freely editable, with the same marks kept.
 * **Owner preview:** `/postpreview [kind|all] [ru|en] [@chat|-100…]` sends the post to the owner's DM,
   or to a test chat the owner names; no schedule slot is taken.
 * **Premium emoji:** captions are built with ordinary emoji; on send, `channel_copy.premium` wraps the
@@ -121,7 +130,28 @@ account, real or demo. A demo card keeps the platform's demo mark; the owner's o
 the fixed caption and can't remove it. «Образец макета» draws the stamped sample fixture and goes to
 the owner's own chat only.
 
-### Broker Desk style (`CHANNEL_CARDS_STYLE=desk`, default)
+### binodex.app style (`CHANNEL_CARDS_STYLE=app`, default)
+
+`channel_cards.py` reproduces the owner's reference screenshots of binodex.app
+(`reference-images/`, two batches), measured on them: 393 pt wide at 3 px/pt (1179 px), colours
+sampled from the screenshots, and the layout of each screen:
+
+- series = the trade-history modal: icon tile, title and subtitle, a × close mark (real) or the
+  «Demo Account» pill (demo), 158 pt trade cards (pair, OTC, UP/DOWN, Sum, Profit, percent pill,
+  shield, share), the open / close / duration footer and «View All Trades»;
+- statistics = the account panel: product selector with the Binodex mark, Today / Yesterday /
+  date, the account switch, «Profit dynamics» with an hourly cumulative chart (daily for a week;
+  every point is an exact Decimal sum, the last is the period net; smoothing is for pixels only),
+  the tooltip «16 DEC, 21:00», top and $0 labels, and eight stat tiles;
+- table = the trades modal: header row, 53 pt rows with pair, side, open, close, result, share and
+  shield, «+N more» and the totals.
+
+Font: the platform uses Gilroy (commercial, not shipped). If licensed `Gilroy-{Regular,Medium,
+SemiBold,Bold}.ttf` are put in `assets/fonts`, they are used. Otherwise Outfit (OFL,
+`assets/fonts/Outfit-Variable.ttf`), the closest free match for digits and Latin, and Onest for
+Cyrillic text, since Outfit has none.
+
+### Broker Desk style (`CHANNEL_CARDS_STYLE=desk`)
 
 `channel_cards_desk.py` draws the cards as the public `binodex/broker-web` terminal («Broker Desk»)
 looks at phone width (393 CSS px), using its own tokens and components:
@@ -139,4 +169,4 @@ looks at phone width (393 CSS px), using its own tokens and components:
 
 The terminal has no source column data in our `trades` table, so the Source chip is not drawn.
 Demo: the header switch, the History segment and every row badge say DEMO, and the footer reads
-«DEMO ACCOUNT · virtual money». `app` keeps the binodex.app look (reference screenshots).
+«DEMO ACCOUNT · virtual money».
