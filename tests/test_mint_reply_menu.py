@@ -58,6 +58,25 @@ class MenuTests(unittest.TestCase):
         for name, matches in (*groups, ("launch_real", r._LAUNCH_TEXTS)):
             self.assertTrue(all_variants("rbtn_" + name) <= matches)
 
+    def test_old_tap_refreshes_keyboard_once_and_keeps_admin_row(self):
+        async def scenario():
+            bot = SimpleNamespace(send_message=AsyncMock(return_value=SimpleNamespace(message_id=87)))
+            msg = SimpleNamespace(bot=bot, chat=SimpleNamespace(id=42), from_user=SimpleNamespace(id=42),
+                                  delete=AsyncMock(), text="Меню")
+            with (patch.object(r, "get_lead", AsyncMock(return_value={"access_token_enc": "fixture"})),
+                  patch.object(r, "set_platform_menu", AsyncMock()),
+                  patch.object(admin_console.access, "allowed", AsyncMock(return_value=True))):
+                await r._eat_kb_tap(msg)
+                bot.send_message.assert_not_awaited()
+                for msg.text in ("🏠 Главное меню", "💳 Пополнить", "❓ FAQ"):
+                    await r._eat_kb_tap(msg)
+                bot.send_message.assert_awaited_once()
+                rows = bot.send_message.await_args.kwargs["reply_markup"].keyboard
+                self.assertEqual(rows[0][0].icon_custom_emoji_id, ROCKET)
+                self.assertEqual(rows[0][0].style, "success")
+                self.assertEqual(rows[-1][0].text, admin_console.TITLE)
+        asyncio.run(scenario())
+
     def test_retry_only_a_confirmed_keyboard_rejection(self):
         async def scenario(reason, retry):
             bot = SimpleNamespace(send_message=AsyncMock())

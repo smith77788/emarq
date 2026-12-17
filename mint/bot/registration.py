@@ -43,7 +43,7 @@ from bot.premium_emoji import (
     HOURGLASS, HOUSE, INCOMING_ENVELOPE, MONEY, MONEY_WINGS, PERSON, QUESTION, RED, REFRESH,
     ROBOT, ROCKET, TROPHY, WRITING, ZAP_TOPUP, emoji,
 )
-from bot.reply_menu import main_reply_kb, reply_texts
+from bot.reply_menu import LEGACY_TEXTS, main_reply_kb, reply_texts
 from bot.services import strategies
 from bot.services import trading_engine as te
 from bot.services.auth import ensure_fresh_token
@@ -197,6 +197,15 @@ async def _eat_kb_tap(message: Message) -> None:
         await message.delete()
     except Exception as exc:  # noqa: BLE001 — удаление не критично, не блокируем
         logger.debug("kb tap delete failed tg=%s: %s", message.from_user.id, exc)
+
+    # Telegram keeps old persistent keyboards across releases. A few labels
+    # also match the plain fallback, so refresh only until a hint was sent.
+    key = (message.chat.id, message.from_user.id)
+    if message.text in LEGACY_TEXTS and key not in _kb_hints:
+        try:
+            await _attach_reply_kb(message.bot, *key)
+        except Exception:
+            logger.warning("Could not refresh legacy reply keyboard", exc_info=True)
 
 
 # id последнего hint-поста «Меню управления» — чтобы при переклейке (смена языка /

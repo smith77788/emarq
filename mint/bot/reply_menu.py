@@ -30,6 +30,9 @@ def _label(key: str, lang: str) -> str:
     return _SHORT.get(lang, {}).get(key) or t(_BUTTONS[key][0], lang=lang)
 
 
+LEGACY_TEXTS = frozenset().union(*(all_variants("rbtn_" + key) for key in _BUTTONS))
+
+
 def reply_texts(key: str) -> set[str]:
     """Match the current keyboard, its fallback, and already-shown old buttons."""
     glyph = _BUTTONS[key][3]
