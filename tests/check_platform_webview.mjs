@@ -32,6 +32,9 @@ async function run(width, miniApp){
     await p.route('**/*',async r=>{
       const u=new URL(r.request().url());
       if(u.origin===origin&&u.pathname==='/out/plat')return r.fulfill({contentType:'text/html',headers:{'Referrer-Policy':'no-referrer'},body});
+      if(u.origin===origin && u.pathname==='/reg-app'){
+        return r.fulfill({contentType:'text/html',body:'<h1>Sign in</h1>'});
+      }
       if(u.origin===broker&&u.pathname==='/trade'){
         brokerRequests++;
         return r.fulfill({contentType:'text/html',body:'<!doctype html><h1>Trading terminal fixture</h1>'});
@@ -39,24 +42,18 @@ async function run(width, miniApp){
       if(u.hostname==='telegram.org')return r.fulfill({contentType:'text/javascript',body:''});
       return r.abort();
     });
-    await p.goto(origin+'/out/plat?u=42&h=fixture#tgWebAppData=synthetic-private-proof&tgWebAppPlatform=android');
+    await p.goto(origin+'/out/plat?u=42&h=fixture'+(miniApp?'#tgWebAppData=synthetic-private-proof&tgWebAppPlatform=android':''));
     return {p,b,state:()=>({brokerRequests,popup})};
   }catch(e){await b.close();throw e;}
 }
 for(const width of [320,390]){
-  test(width+'px Mini App: terminal opens in the Telegram browser on tap, never in this webview',async()=>{
+  test(width+'px existing Mini App menu opens sign-in in the original window',async()=>{
     const {p,b,state}=await run(width,true);
     try{
-      await p.waitForTimeout(500);
-      assert.equal(new URL(p.url()).origin,origin);
-      assert.deepEqual(await p.evaluate(()=>window.__opened),[]);   // no auto-open
-      await p.getByText('Открыть платформу ↗').tap();
-      assert.deepEqual(await p.evaluate(()=>window.__opened),[[target,{try_instant_view:false}]]);
-      assert.equal(await p.evaluate(()=>window.__closed),0);
-      assert.equal(state().brokerRequests,0);
-      assert.equal(state().popup,0);
-      await p.getByText('Вернуться в бот').tap();
-      assert.equal(await p.evaluate(()=>window.__closed),1);
+      await p.waitForURL(origin+'/reg-app?entry=platform&m=1**',{timeout:3000});
+      assert.equal(new URLSearchParams(new URL(p.url()).hash.slice(1)).get('tgWebAppData'),'synthetic-private-proof');
+      assert.equal(await p.getByText('Sign in').isVisible(),true);
+      assert.deepEqual(state(),{brokerRequests:0,popup:0});
     }finally{await b.close();}
   });
   test(width+'px outside a Mini App the page navigates straight to the terminal without launch data',async()=>{

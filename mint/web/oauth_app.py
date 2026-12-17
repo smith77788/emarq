@@ -217,44 +217,20 @@ async def out_generic(request: web.Request) -> web.Response:
     raise web.HTTPFound(dst)
 
 
-# This is the existing Telegram menu URL, including already-issued menu buttons.
-# Inside the Mini App the terminal is NOT loaded in this webview: on binodex.app the
-# Profile / Withdraw / Support / product-switch screens fail in every Telegram Mini App
-# webview («Не удалось загрузить …», also in Binodex's own bot) while they work in a
-# browser. So the page offers one tap that opens the terminal in Telegram's built-in
-# browser (WebApp.openLink works only in response to a user tap, so no auto-open and
-# no self-close). Outside a Mini App (url buttons, plain browser) it just navigates.
-# The signed launch data stays on our origin; only the bare terminal URL is opened.
-_PLAT_PAGE = """<!doctype html><html lang="ru"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="referrer" content="no-referrer"><title>Торговая платформа</title>
-<script src="https://telegram.org/js/telegram-web-app.js"></script>
-<style>html,body{margin:0;height:100%;background:#0B0F0E;color:#e8edf5;font:16px system-ui,sans-serif}
-.w{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center}
-#terminal{display:block;width:100%;max-width:340px;padding:16px;border-radius:14px;background:#3DF5A6;color:#06120c;
-font-weight:700;font-size:18px;text-decoration:none}
-#hint{color:#9fb0c7;font-size:14px;line-height:1.45;max-width:340px}
-#back{color:#3DF5A6;font-size:15px;text-decoration:none;padding:8px}</style></head>
-<body><div class="w"><p role="status" id="status">Торговая платформа Binodex</p>
-<a id="terminal" href="@@HREF@@">Открыть платформу ↗</a>
-<div id="hint"></div><a id="back" href="#" hidden>Вернуться в бот</a></div>
+# Already issued chat menus keep their signed /out/plat URL. Only pass the
+# Telegram launch fragment to the same-origin sign-in form.
+_PLAT_PAGE = """<!doctype html><html><head><meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<script src="https://telegram.org/js/telegram-web-app.js"></script></head>
+<body><a id="terminal" href="@@HREF@@">Binodex</a>
 <script>
-(function () {
-  var a = document.getElementById("terminal"), w = null;
-  try { w = window.Telegram && window.Telegram.WebApp; } catch (e) {}
-  var miniApp = !!(w && w.platform && w.platform !== "unknown");
-  if (!miniApp) { location.replace(a.href); return; }
-  try { w.ready(); } catch (e) {}
-  var hint = document.getElementById("hint"), back = document.getElementById("back");
-  a.addEventListener("click", function (ev) {
-    ev.preventDefault();
-    try { w.openLink(a.href, { try_instant_view: false }); }
-    catch (e) { location.href = a.href; return; }
-    hint.textContent = "Платформа открывается во встроенном браузере Telegram. Если ничего не произошло, нажми кнопку ещё раз.";
-    back.hidden = false;
-  });
-  back.addEventListener("click", function (ev) { ev.preventDefault(); try { w.close(); } catch (e) {} });
-})();
+const app = window.Telegram && window.Telegram.WebApp;
+const launch = new URLSearchParams(location.hash.slice(1));
+if (launch.has("tgWebAppData") || (app && (app.initData || (app.platform && app.platform !== "unknown")))) {
+  location.replace("/reg-app?entry=platform&m=1" + location.hash);
+} else {
+  location.replace(document.getElementById("terminal").href);
+}
 </script></body></html>"""
 
 
@@ -1702,6 +1678,10 @@ _REG_APP_PAGE = r"""<!doctype html><html lang="@@LANG@@" dir="@@DIR@@"><head><me
   font-family:-apple-system,system-ui,"Segoe UI",Roboto,sans-serif;
   display:flex;align-items:flex-start;justify-content:center;padding:34px 18px}
  .wrap{width:100%;max-width:400px;position:relative}
+ #sections a{display:block;padding:14px 12px;margin-top:8px;border:1px solid #294438;
+  background:#15231d;border-radius:12px;color:#e8fff4;font-weight:600;text-decoration:none}
+ #sections a:focus-visible,#sections a:active{outline:2px solid #3df5a6}
+ #sections a::after{content:"›";float:right;color:#3df5a6}
  .glow{position:fixed;top:-18%;left:50%;transform:translateX(-50%);width:440px;height:440px;
   border-radius:50%;background:radial-gradient(circle,rgba(61,245,166,.15),transparent 65%);pointer-events:none}
  .card{position:relative;background:rgba(255,255,255,.03);border:1px solid rgba(61,245,166,.14);
@@ -1742,6 +1722,7 @@ _REG_APP_PAGE = r"""<!doctype html><html lang="@@LANG@@" dir="@@DIR@@"><head><me
 <div class="wrap">@@MASCOT@@<div class="card">
  <div class="langbar"><select id="lang" aria-label="Language">@@LANGOPTS@@</select></div>
  <div class="logo">⬢ MINT AUTOBOT</div>
+ <nav id="sections" hidden></nav>
  <div id="s-email">
   <h1>@@TITLE@@</h1><p class="sub">@@SUB@@</p>
   <div class="note" id="mint-only">@@MINT_ONLY@@</div>
@@ -1765,6 +1746,8 @@ _REG_APP_PAGE = r"""<!doctype html><html lang="@@LANG@@" dir="@@DIR@@"><head><me
 </div></div>
 <script>
 var T=@@TJS@@, tg;
+const platformEntry = new URLSearchParams(location.search).get("entry") === "platform";
+const entryQuery = platformEntry ? "&entry=platform" : "";
 try{tg=Telegram.WebApp;tg.ready();tg.expand();
  if(tg.requestFullscreen){try{tg.requestFullscreen();}catch(e){}}}catch(e){}
 // Language safety-net: the button already carries ?lang=<lead lang>, but if that
@@ -1774,10 +1757,10 @@ try{
  var _lc=(_u.language_code||"").toLowerCase(), _SUP=@@SUPPORTED@@, _cur="@@CURLANG@@";
  var _cand=_SUP.indexOf(_lc)>=0?_lc:(_SUP.indexOf(_lc.split("-")[0])>=0?_lc.split("-")[0]:"");
  if(_cand && _cand.split("-")[0]!==_cur.split("-")[0]){
-  location.replace("/reg-app?lang="+encodeURIComponent(_cand)+"@@MQ@@"+(new URLSearchParams(location.search).get("entry")==="platform"?"&entry=platform":"")); }
+  location.replace("/reg-app?lang="+encodeURIComponent(_cand)+"@@MQ@@"+entryQuery); }
 }catch(e){}
 var _ls=document.getElementById("lang");
-if(_ls)_ls.onchange=function(){location.replace("/reg-app?lang="+encodeURIComponent(this.value)+"@@MQ@@"+(new URLSearchParams(location.search).get("entry")==="platform"?"&entry=platform":""));};
+if(_ls)_ls.onchange=function(){location.replace("/reg-app?lang="+encodeURIComponent(this.value)+"@@MQ@@"+entryQuery);};
 // Минти — талисман MINT: монета-Lottie + реплики по шагам (только если сервер отдал MI)
 var MI=@@MIJS@@, _typ=null;
 function _mi(){return window.__minti||null;}
@@ -1812,7 +1795,7 @@ function idata(){try{if(tg&&tg.initData)return tg.initData;}catch(e){}
 // Трекер шагов лида: «открыл форму реги» (клик по web_app-кнопке боту не приходит).
 // гейт единого пути: лид не прошёл разминку → мини-апка закрывается, в чате его шаг разминки
 function _gateClose(){try{tg.close();}catch(e){location.replace("@@BOTURL@@");}}
-try{fetch("/api/reg/open",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({tgdata:idata(),entry:new URLSearchParams(location.search).get("entry")}),keepalive:true})
+try{fetch("/api/reg/open",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({tgdata:idata(),entry:platformEntry ? "platform" : ""}),keepalive:true})
  .then(function(r){return r.json();}).then(function(j){if(j&&j.plat){location.replace(j.plat);return;}if(j&&j.gate)_gateClose();}).catch(function(){});}catch(e){}
 function $(i){return document.getElementById(i);}
 var EMAIL=/^[^@\s]+@[^@\s]+\.[^@\s]+$/, S={email:""};
@@ -1850,8 +1833,27 @@ $("b2").onclick=async function(){
  var cd=$("code").value.trim();$("e2").textContent="";
  if(!/^[0-9]{6}$/.test(cd)){$("e2").textContent=T.err_code;return;}
  this.disabled=true;
- try{await post("/api/reg/login",{tgdata:idata(),email:S.email,code:cd});
+ try{
+  const result = await post("/api/reg/login", {
+    tgdata:idata(), email:S.email, code:cd, entry:platformEntry ? "platform" : ""
+  });
   _rclear();
+  if (result.sections) {
+    $("code").value = $("email").value = "";
+    $("s-code").hidden = true;
+    $("lang").hidden = true;
+    say(MI && MI.done, "cheer");
+    const menu = $("sections");
+    for (const [label, href] of result.sections) {
+      const link = document.createElement("a");
+      link.textContent = label;
+      link.href = href;
+      link.referrerPolicy = "no-referrer";
+      menu.appendChild(link);
+    }
+    menu.hidden = false;
+    return;
+  }
   if(MI){say(MI.done,"cheer");await new Promise(function(r){setTimeout(r,2200);});}
   try{tg.close();}catch(e){location.replace("@@BOTURL@@");}}
  catch(e){
@@ -1976,7 +1978,7 @@ async def reg_app_page(request: web.Request) -> web.Response:
     lang = next((x for x in SUPPORTED_LANGS if x.lower() == raw), DEFAULT_LANG)  # en-NG с заглавными
     mascot = request.query.get("m") != "0"   # Минти ведёт регу у ВСЕХ (ШЕФ 22.11); m=0 — выкл.
     return web.Response(text=_reg_app_render(lang, mascot), content_type="text/html",
-                        headers={"Referrer-Policy": "no-referrer"})
+                        headers={"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"})
 
 
 async def _reg_json(request: web.Request) -> dict:
@@ -2155,6 +2157,24 @@ async def reg_send_code(request: web.Request) -> web.Response:
     return web.json_response({"ok": True})
 
 
+def _platform_sections(lang: str) -> list[tuple[str, str]]:
+    """Open each Binodex route as a new document in the current WebView."""
+    from bot.services.track_url import with_ref
+    from web.cabinet_app import texts
+
+    labels = texts(lang)
+    base = settings.broker_platform_url.rstrip("/") + "/trade"
+    return [
+        ("Options", with_ref(base)),
+        ("Forex", with_ref(base + "/forex")),
+        ("Futures", with_ref(base + "/features")),
+        ("Predictions", with_ref(base + "/predictions")),
+        (labels["tab_profile"], with_ref(base + "/profile")),
+        (labels["withdraw"], f"/pay-app?mode=withdraw&lang={quote(lang)}"),
+        (labels["tab_support"], with_ref(base + "/payments/support")),
+    ]
+
+
 async def reg_login(request: web.Request) -> web.Response:
     body = await _reg_json(request)
     pairs = verify_webapp_init_data(body.get("tgdata", ""), settings.telegram_bot_token,
@@ -2174,10 +2194,13 @@ async def reg_login(request: web.Request) -> web.Response:
     pub_ip = ip if _is_public_ip(ip) else None
     from bot.services.track_url import ref_code
 
+    partner = ref_code()
+    if not partner and body.get("entry") == "platform":
+        return web.json_response({"ok": False, "error": "check"}, status=503)
     try:
         async with BrokerApi() as api:
             bundle = await api.email_login(
-                email, code, partner_code=ref_code() or None, ip=pub_ip)
+                email, code, partner_code=partner or None, ip=pub_ip)
     except BrokerError as exc:
         logger.warning("reg(web) login failed tg=%s: %s", tg_id, exc)
         await _track(tg_id, "reg:code_wrong")
@@ -2226,6 +2249,9 @@ async def reg_login(request: web.Request) -> web.Response:
     text = await warmup.reg_success_text(tg_id, lang, uid or "—", email)
     await _tg_send_registered(tg_id, text or t("success", lang=lang, uid=uid or "—", email=email),
                               reply_markup=kb, after=_after)
+    if body.get("entry") == "platform":
+        return web.json_response({"ok": True, "sections": _platform_sections(lang)},
+                                 headers={"Cache-Control": "no-store"})
     return web.json_response({"ok": True})
 
 
