@@ -11,7 +11,7 @@ tree=ast.parse(Path("mint/web/oauth_app.py").read_text())
 template=next(ast.literal_eval(a.value) for a in tree.body if isinstance(a, ast.Assign)
               and any(isinstance(t,ast.Name) and t.id=='_PLAT_PAGE' for t in a.targets))
 dst="https://broker.fixture.invalid/trade?mode=terminal"
-print(template.replace("@@DST@@",json.dumps(dst)).replace("@@HREF@@",html.escape(dst,quote=True)),end="")
+print(template.replace("@@DST@@",json.dumps(dst)).replace("@@HREF@@",html.escape(dst,quote=True)).replace("@@OPEN@@","https://mint.fixture.invalid/out/plat").replace("@@INTENT@@","intent://broker.fixture.invalid/trade?mode=terminal#Intent;scheme=https;end"),end="")
 `;
 const body=execFileSync(process.env.PYTHON||'python3',['-c',extract],{encoding:'utf8'});
 async function run(width, miniApp){
@@ -51,7 +51,7 @@ for(const width of [320,390]){
       assert.equal(new URL(p.url()).origin,origin);
       assert.deepEqual(await p.evaluate(()=>window.__opened),[]);   // no auto-open
       await p.getByText('Открыть платформу ↗').tap();
-      assert.deepEqual(await p.evaluate(()=>window.__opened),[[target,{try_instant_view:false}]]);
+      assert.deepEqual(await p.evaluate(()=>window.__opened),[[origin+'/out/plat',{try_instant_view:false}]]);   // our page → phone browser
       assert.equal(await p.evaluate(()=>window.__closed),0);
       assert.equal(state().brokerRequests,0);
       assert.equal(state().popup,0);
