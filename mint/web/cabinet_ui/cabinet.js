@@ -273,7 +273,13 @@
     [["options", T.mode_options], ["forex", T.mode_forex], ["predict", T.mode_predict], ["copy", T.mode_copy]].forEach(function(x){
       var b = el("button", null, x[1]); b.type = "button";
       b.setAttribute("aria-pressed", TR.mode === x[0] ? "true" : "false");
-      b.onclick = function(){ TR.mode = x[0]; render(); };
+      b.onclick = function(){
+        // Copy trades the real balance only; leaving it restores the account the lead had picked.
+        if (x[0] === "copy" && TR.mode !== "copy") TR.accKeep = TR.acc;
+        if (TR.mode === "copy" && x[0] !== "copy" && TR.accKeep && TR.accKeep !== TR.acc) {
+          TR.acc = TR.accKeep; TR.hist = []; TR.open = []; PR.book = null;
+        }
+        TR.mode = x[0]; render(); };
       modes.appendChild(b);
     });
     app.appendChild(modes);
