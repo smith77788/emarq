@@ -1,4 +1,5 @@
 """Exercise the real admin Mini App with a synthetic owner and no Telegram sends."""
+import base64
 from pathlib import Path
 import os
 import shutil
@@ -6,7 +7,9 @@ from urllib.parse import urlsplit
 
 import pytest
 
-_UI = Path(__file__).resolve().parents[1] / "mint/web/admin_ui"
+_ROOT = Path(__file__).resolve().parents[1]
+_UI = _ROOT / "mint/web/admin_ui"
+_FONT_DIR = _ROOT / "mint/bot/assets/admin_preview_fonts"
 
 
 @pytest.mark.parametrize("width", [320, 390])
@@ -21,6 +24,11 @@ async def test_owner_checks_result_preview_without_test_recipient_or_delivery(wi
     markup = markup.replace("/*__JS__*/", (_UI / "admin.js").read_text())
     actions = []
     errors = []
+    fonts = {}
+    if _FONT_DIR.is_dir():
+        fonts = {w: base64.b64encode((_FONT_DIR / f"Gilroy-{n}.woff2").read_bytes()).decode("ascii")
+                 for w, n in (("400", "Regular"), ("500", "Medium"), ("600", "SemiBold"), ("700", "Bold"))}
+        assert not (_ROOT / "mint/bot/assets/binfonts").exists(), "preview must not repair a live campaign"
     async with async_playwright() as pw:
         browser = await pw.chromium.launch(executable_path=chrome)
         try:
@@ -45,7 +53,7 @@ async def test_owner_checks_result_preview_without_test_recipient_or_delivery(wi
                         "notify_test": {"target": None, "kinds": [], "channel_kinds": []},
                         "notify_result_preview": {
                             "label": "Синтетический пример · не история сделок", "route": "dispatcher",
-                            "playwright_installed": True, "missing_fonts": ["Gilroy-Regular.woff2"],
+                            "playwright_installed": True, "missing_fonts": ["Gilroy-Regular.woff2"], "preview_fonts": fonts,
                             "example": {"pair": "GBP/AUD", "cycles": 5, "simulated_total_cents": 7500},
                         },
                     }
@@ -64,6 +72,11 @@ async def test_owner_checks_result_preview_without_test_recipient_or_delivery(wi
             await expect(preview).to_contain_text("Синтетический пример")
             await expect(preview).to_contain_text("Gilroy-Regular.woff2")
             await expect(preview).to_contain_text("доставка в Telegram не проверялись")
+            if fonts:
+                await expect(preview).to_have_css("font-family", "MintOwnerPreviewGilroy, system-ui")
+                assert await page.evaluate(
+                    'Array.from(document.fonts).filter(f => f.family === "MintOwnerPreviewGilroy").length'
+                ) == 4
             assert actions[-1] == ("notify_result_preview", {"tgdata": "synthetic-owner", "slot": "evening"})
             assert not any("send" in action or "flag_set" == action for action, _ in actions)
             assert not errors
