@@ -16,23 +16,28 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.methods import SendMessage
 from bot import admin_console, registration as r
 from bot.i18n import all_variants, available_langs, set_current_lang
-from bot.premium_emoji import ALLOWED, CARD, HOUSE, PERSON, QUESTION, ROCKET
+from bot.premium_emoji import ALLOWED, CARD, GIFT, GLOBE, HOUSE, MINT, PERSON, QUESTION, ROCKET, SLOT, TROPHY
+from bot.services.lead_msg_alert import _is_menu_tap
 
 
 class MenuTests(unittest.TestCase):
     def setUp(self):
         set_current_lang("ru")
         r._kb_hints.clear()
+        r.settings.mint_extras_enabled = False
 
-    def test_three_rows_and_native_styles(self):
+    def test_unified_rows_and_native_styles(self):
         dump = r.main_reply_kb().model_dump(exclude_none=True)
-        self.assertEqual([len(row) for row in dump["keyboard"]], [1, 2, 2])
+        self.assertEqual([len(row) for row in dump["keyboard"]], [1, 2, 2, 2, 1, 1])
         self.assertTrue(dump["resize_keyboard"])
         self.assertTrue(dump["is_persistent"])
         self.assertEqual(dump["keyboard"][0][0],
                          {"text": "Автотрейд · демо", "icon_custom_emoji_id": ROCKET, "style": "success"})
         self.assertEqual([[button["icon_custom_emoji_id"] for button in row] for row in dump["keyboard"]],
-                         [[ROCKET], [CARD, PERSON], [HOUSE, QUESTION]])
+                         [[ROCKET], [CARD, PERSON], [SLOT, MINT], [TROPHY, GIFT], [QUESTION], [HOUSE]])
+        with patch.object(r.settings, "mint_extras_enabled", True):
+            row = r.main_reply_kb().keyboard[4]
+            self.assertEqual([b.icon_custom_emoji_id for b in row], [GLOBE, QUESTION])
         live = r.main_reply_kb(False).keyboard[0][0]
         self.assertEqual((live.text, live.style), ("Автотрейд · реал", "primary"))
         owner = r.main_reply_kb(administrator=True)
@@ -40,7 +45,8 @@ class MenuTests(unittest.TestCase):
 
     def test_every_locale_routes_enhanced_and_plain_text_without_collisions(self):
         groups = (("launch_demo", r._LAUNCH_TEXTS), ("topup", r._TOPUP_TEXTS),
-                  ("account", r._ACCOUNT_TEXTS), ("home", r._HOME_TEXTS), ("faq", r._FAQ_TEXTS))
+                  ("account", r._ACCOUNT_TEXTS), *((key, r.reply_texts(key)) for key in ("wheel", "mints", "levels", "invite")),
+                  ("faq", r._FAQ_TEXTS), ("home", r._HOME_TEXTS))
         for locale in available_langs():
             set_current_lang(locale)
             with self.subTest(locale=locale):
@@ -49,6 +55,7 @@ class MenuTests(unittest.TestCase):
                         btns = [b for row in r.main_reply_kb(demo, decorated=decorated).keyboard for b in row]
                         for b, (_, candidates) in zip(btns, groups, strict=True):
                             self.assertIn(b.text, candidates)
+                            self.assertTrue(_is_menu_tap(b.text))
                             self.assertEqual(sum(b.text in labels for _, labels in groups), 1)
                             if decorated:
                                 self.assertIn(b.icon_custom_emoji_id, ALLOWED)
@@ -67,7 +74,7 @@ class MenuTests(unittest.TestCase):
                   patch.object(r, "set_platform_menu", AsyncMock()),
                   patch.object(admin_console.access, "allowed", AsyncMock(return_value=True))):
                 await r._eat_kb_tap(msg)
-                bot.send_message.assert_not_awaited()
+                bot.send_message.assert_awaited_once()
                 for msg.text in ("🏠 Главное меню", "💳 Пополнить", "❓ FAQ"):
                     await r._eat_kb_tap(msg)
                 bot.send_message.assert_awaited_once()
@@ -75,6 +82,34 @@ class MenuTests(unittest.TestCase):
                 self.assertEqual(rows[0][0].icon_custom_emoji_id, ROCKET)
                 self.assertEqual(rows[0][0].style, "success")
                 self.assertEqual(rows[-1][0].text, admin_console.TITLE)
+        asyncio.run(scenario())
+
+    def test_content_and_navigation(self):
+        async def scenario():
+            lead = {"status": "connected", "access_token_enc": "fixture", "tokens": 12}
+            msg = SimpleNamespace(bot=object(), chat=SimpleNamespace(type="private", id=42),
+                                  from_user=SimpleNamespace(id=42), delete=AsyncMock())
+            hook = next(h for h in r.router.message.handlers if h.callback == r.kb_more)
+            with (patch.object(r, "get_lead", AsyncMock(return_value=lead)),
+                  patch.object(r, "_home_text", AsyncMock(return_value="Balance")),
+                  patch.object(r, "show_screen", AsyncMock()) as screen,
+                  patch.object(r, "_live_balance", AsyncMock(return_value=0)),
+                  patch.object(r, "_invite_link", return_value="https://t.me/test"),
+                  patch.object(r, "referral_stats", AsyncMock(return_value=(2, 1)))):
+                await r.deliver_entry(msg.bot, 42, 42, "test")
+                screen.assert_awaited_once_with(msg.bot, 42, 42, "Balance", source_message_id=None, photo="home")
+                for msg.text in ("Колесо", "Минты", "Уровни", "Пригласить"):
+                    self.assertTrue((await hook.check(msg))[0])
+                    screen.reset_mock()
+                    await r.kb_more(msg, AsyncMock())
+                    screen.assert_awaited_once()
+                    if msg.text == "Колесо":
+                        self.assertIn("/wheel-app?", screen.await_args.args[4].inline_keyboard[0][0].web_app.url)
+                msg.text = "Мировой раунд"
+                with (patch.object(r.settings, "mint_extras_enabled", True),
+                      patch("bot.league.handlers.cmd_league", new_callable=AsyncMock) as play):
+                    await r.kb_more(msg, AsyncMock())
+                    play.assert_awaited_once_with(msg)
         asyncio.run(scenario())
 
     def test_retry_only_a_confirmed_keyboard_rejection(self):
