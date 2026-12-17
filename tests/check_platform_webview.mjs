@@ -38,9 +38,13 @@ for(const width of [320,390])test(width+'px opens the terminal in the original T
       if(u.hostname==='telegram.org')return r.fulfill({contentType:'text/javascript',body:''});
       return r.abort();
     });
-    await p.goto(origin+'/out/plat?u=42&h=fixture#tgWebAppData=synthetic-private-proof');
-    await p.waitForURL(target,{timeout:3000});
-    assert.equal(new URL(p.url()).hash,'');
+    const theme=encodeURIComponent('{"bg_color":"#000000"}');
+    await p.goto(origin+'/out/plat?u=42&h=fixture#tgWebAppData=synthetic-private-proof&tgWebAppVersion=8.0&tgWebAppPlatform=ios&tgWebAppThemeParams='+theme+'&tgWebAppBotInline=1');
+    await p.waitForURL(u=>u.href.startsWith(target),{timeout:3000});
+    // Non-secret launch params reach the terminal so it runs in Telegram mode;
+    // the signed launch data and unknown keys never do.
+    assert.equal(new URL(p.url()).hash,'#tgWebAppVersion=8.0&tgWebAppPlatform=ios&tgWebAppThemeParams='+theme);
+    assert.ok(!p.url().includes('synthetic-private-proof'));
     assert.equal(referrer,null);
     assert.equal(await p.getByText('Trading terminal fixture',{exact:true}).isVisible(),true);
     assert.equal(brokerRequests,1);

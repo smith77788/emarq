@@ -155,6 +155,16 @@ def test_platform_page_replaces_only_the_loaded_document(oauth):
     assert "openLink" not in page and "close()" not in page and "initData" not in page
 
 
+def test_platform_page_forwards_only_non_secret_telegram_launch_params(oauth):
+    """Без tgWebAppPlatform/Version терминал не понимает, что он в Mini App, и его
+    Профиль / Вывод / смена режима падают в WebView Telegram. Подписанный
+    tgWebAppData брокеру не уходит никогда."""
+    page = oauth._PLAT_PAGE
+    keep = '["tgWebAppPlatform", "tgWebAppVersion", "tgWebAppThemeParams", "tgWebAppFullscreen"]'
+    assert f"var keep = {keep}" in page
+    assert "tgWebAppData" not in page
+
+
 def _reg_open(oauth, monkeypatch, lead):
     calls = []
 

@@ -215,8 +215,12 @@ async def out_generic(request: web.Request) -> web.Response:
 
 # This is the existing Telegram menu URL, including already-issued menu buttons.
 # Navigate this document, not Telegram.openLink (which opens a separate browser).
-# Full URL from the new anchor intentionally does not inherit the launch hash:
-# the signed Telegram initData belongs to our origin, not the broker.
+# The signed launch data (tgWebAppData) belongs to our origin and never reaches the
+# broker. Only the non-secret launch parameters below are forwarded: without them
+# the terminal sees Telegram's webview bridge but cannot tell it runs as a Mini App,
+# so it skips its Telegram adaptations (swipe lock, viewport, theme). Reported
+# symptom: Profile / Withdraw / product switch fail in the Telegram webview
+# («Не удалось загрузить …») while the same screens work in a browser.
 _PLAT_PAGE = """<!doctype html><html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer"><title>Торговая платформа</title></head>
@@ -224,6 +228,21 @@ _PLAT_PAGE = """<!doctype html><html lang="ru"><head><meta charset="utf-8">
 <p role="status">Открываем торговый терминал…</p>
 <a id="terminal" style="color:#3DF5A6" href="@@HREF@@">Перейти к терминалу</a>
 <script>
+(function () {
+  var keep = ["tgWebAppPlatform", "tgWebAppVersion", "tgWebAppThemeParams", "tgWebAppFullscreen"], out = [];
+  try {
+    location.hash.replace(/^#/, "").split("&").forEach(function (kv) {
+      var i = kv.indexOf("=");
+      if (i < 1) return;
+      var k = decodeURIComponent(kv.slice(0, i)), v = kv.slice(i + 1);
+      if (keep.indexOf(k) >= 0 && /^[A-Za-z0-9%._~-]{1,2048}$/.test(v)) out.push(k + "=" + v);
+    });
+  } catch (e) { out = []; }
+  if (out.length) {
+    var a = document.getElementById("terminal");
+    a.href = a.href.split("#")[0] + "#" + out.join("&");
+  }
+})();
 location.replace(document.getElementById("terminal").href);
 </script></body></html>"""
 
