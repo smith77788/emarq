@@ -602,6 +602,7 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('notify_test_target', acts)
 
     async def test_notify_test_missing_media_still_delivers_text(self):
+        from pathlib import Path
         from types import SimpleNamespace
         from unittest.mock import patch
         from bot.services import push_dispatch, wheel_announce, wheel_push

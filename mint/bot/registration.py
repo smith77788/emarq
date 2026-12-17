@@ -21,7 +21,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import (
     CallbackQuery, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup,
-    KeyboardButton, MenuButtonWebApp, Message, ReplyKeyboardMarkup, WebAppInfo,
+    MenuButtonWebApp, Message, WebAppInfo,
 )
 
 from pathlib import Path
@@ -35,7 +35,7 @@ from bot.db.database import (
     set_country, set_country_ip, set_funnel_step, set_pref, set_ref_by, set_src, set_status, set_stuck,
 )
 from bot.i18n import (
-    LANG_LABELS, all_variants, available_langs, country_from_lang_code, detect_lang, resolve_lang,
+    LANG_LABELS, available_langs, country_from_lang_code, detect_lang, resolve_lang,
     get_current_lang, set_current_lang, t,
 )
 from bot.premium_emoji import (
@@ -43,6 +43,7 @@ from bot.premium_emoji import (
     HOURGLASS, HOUSE, INCOMING_ENVELOPE, MONEY, MONEY_WINGS, PERSON, QUESTION, RED, REFRESH,
     ROBOT, ROCKET, TROPHY, WRITING, ZAP_TOPUP, emoji,
 )
+from bot.reply_menu import main_reply_kb, reply_texts
 from bot.services import strategies
 from bot.services import trading_engine as te
 from bot.services.auth import ensure_fresh_token
@@ -182,26 +183,11 @@ def _league_btn() -> str:
 
 # ─── Постоянная reply-клава снизу (как в phantom) — быстрый доступ к главному ───
 # Фильтры reply-кнопок матчат подпись во ВСЕХ локалях (лид шлёт на своём языке).
-_LAUNCH_TEXTS = all_variants("rbtn_launch_demo") | all_variants("rbtn_launch_real")
-_HOME_TEXTS = all_variants("rbtn_home")
-_TOPUP_TEXTS = all_variants("rbtn_topup")
-_ACCOUNT_TEXTS = all_variants("rbtn_account")
-_FAQ_TEXTS = all_variants("rbtn_faq")
-
-
-def main_reply_kb(mode_demo: bool = True, administrator: bool = False) -> ReplyKeyboardMarkup:
-    """Persistent bottom keyboard. Launch button follows the lead's stage:
-    DEMO пока на демо-режиме, РЕАЛ когда переключился на реал. Подписи — на языке лида."""
-    launch = t("rbtn_launch_demo") if mode_demo else t("rbtn_launch_real")
-    return ReplyKeyboardMarkup(
-        keyboard=[
-            [KeyboardButton(text=launch)],
-            [KeyboardButton(text=t("rbtn_home"))],
-            [KeyboardButton(text=t("rbtn_topup")), KeyboardButton(text=t("rbtn_account"))],
-            [KeyboardButton(text=t("rbtn_faq"))],
-        ] + ([[KeyboardButton(text="Администрирование")]] if administrator else []),
-        resize_keyboard=True, is_persistent=True,
-    )
+_LAUNCH_TEXTS = reply_texts("launch_demo") | reply_texts("launch_real")
+_HOME_TEXTS = reply_texts("home")
+_TOPUP_TEXTS = reply_texts("topup")
+_ACCOUNT_TEXTS = reply_texts("account")
+_FAQ_TEXTS = reply_texts("faq")
 
 
 async def _eat_kb_tap(message: Message) -> None:
@@ -277,8 +263,19 @@ async def _attach_reply_kb(bot, chat_id: int, tg_id: int) -> None:
     await set_platform_menu(bot, chat_id)
     mode_demo = (lead or {}).get("mode", "demo") != "real"
     try:
-        sent = await bot.send_message(chat_id, t("reply_kb_hint"),
-                                      reply_markup=main_reply_kb(mode_demo, administrator))
+        try:
+            sent = await bot.send_message(chat_id, t("reply_kb_hint"),
+                                          reply_markup=main_reply_kb(mode_demo, administrator))
+        except TelegramBadRequest as exc:
+            # Only retry an explicit rejection of decoration/keyboard markup.
+            # A timeout or other unconfirmed delivery may already have sent it.
+            reason = exc.message.lower()
+            if not any(marker in reason for marker in (
+                "emoji", "reply_markup", "keyboard", "button_type_invalid", "button_style_invalid",
+            )):
+                raise
+            sent = await bot.send_message(chat_id, t("reply_kb_hint"),
+                                          reply_markup=main_reply_kb(mode_demo, administrator, decorated=False))
         if len(_kb_hints) >= _KB_HINTS_MAX:  # bound: drop oldest insertion
             _kb_hints.pop(next(iter(_kb_hints)), None)
         _kb_hints[key] = sent.message_id
@@ -465,7 +462,7 @@ async def cmd_start(message: Message, state: FSMContext, command: CommandObject)
 
 # ─── reply-клава: message-хэндлеры (ДО FSM-хэндлеров email/code → приоритет,
 #     нажатие кнопки прерывает любой ввод и ведёт в нужный экран) ───────────────
-@router.message(F.text.in_(_LAUNCH_TEXTS))
+@router.message(F.chat.type == "private", F.text.in_(_LAUNCH_TEXTS))
 async def kb_launch(message: Message, state: FSMContext) -> None:
     await _eat_kb_tap(message)
     await state.clear()
@@ -497,7 +494,7 @@ async def kb_launch(message: Message, state: FSMContext) -> None:
     await _show_pairs(bot, chat_id, tg_id, state)
 
 
-@router.message(F.text.in_(_HOME_TEXTS))
+@router.message(F.chat.type == "private", F.text.in_(_HOME_TEXTS))
 async def kb_home(message: Message, state: FSMContext) -> None:
     await _eat_kb_tap(message)
     await state.clear()
@@ -505,7 +502,7 @@ async def kb_home(message: Message, state: FSMContext) -> None:
                         message.from_user.first_name or t("default_name"))
 
 
-@router.message(F.text.in_(_TOPUP_TEXTS))
+@router.message(F.chat.type == "private", F.text.in_(_TOPUP_TEXTS))
 async def kb_topup(message: Message, state: FSMContext) -> None:
     await _eat_kb_tap(message)
     await state.clear()
@@ -513,14 +510,14 @@ async def kb_topup(message: Message, state: FSMContext) -> None:
                          state, "deposit")
 
 
-@router.message(F.text.in_(_ACCOUNT_TEXTS))
+@router.message(F.chat.type == "private", F.text.in_(_ACCOUNT_TEXTS))
 async def kb_account(message: Message, state: FSMContext) -> None:
     await _eat_kb_tap(message)
     await state.clear()
     await _render_account_core(message.bot, message.chat.id, message.from_user.id)
 
 
-@router.message(F.text.in_(_FAQ_TEXTS))
+@router.message(F.chat.type == "private", F.text.in_(_FAQ_TEXTS))
 async def kb_faq(message: Message, state: FSMContext) -> None:
     await _eat_kb_tap(message)
     await state.clear()

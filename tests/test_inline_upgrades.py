@@ -30,6 +30,7 @@ SLOPE = {"7": 1, "8": -1, "3": 2, "4": 0}     # per-candle move in 1e-5: rising,
 
 class FakeApi:
     now = 0
+    origin = 0
     charts = 0
     fail = False
     exit_override = {}
@@ -49,7 +50,8 @@ class FakeApi:
         for i in range(limit):
             t = start + step * i
             if t > end: break
-            k = (t // step) % 1000
+            # Keep each synthetic slope continuous across clock boundaries.
+            k = 1000 + (t - FakeApi.origin) // step
             v = Decimal("1.10000") + Decimal(SLOPE[str(asset_id)] * k) / Decimal(100000)
             v = FakeApi.exit_override.get((str(asset_id), t), v)
             c = f"{v:.5f}"
@@ -78,6 +80,7 @@ class Upgrades(unittest.IsolatedAsyncioTestCase):
         await init_db(); await lg.init(); await hall_store.init(); await store.init()
         menu._pairs_cache = (0.0, []); quotes._cache.clear(); menu._charts.clear()
         FakeApi.now, FakeApi.fail, FakeApi.charts, FakeApi.exit_override = int(time.time()), False, 0, {}
+        FakeApi.origin = FakeApi.now
         BOT.edit_message_text = AsyncMock()
 
     def test_query_language(self):
@@ -145,11 +148,16 @@ class Upgrades(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ids(res), ["fav-empty"])
 
     async def test_movers(self):                                                # 13
-        res, _ = await menu.build_results("растут", "", x())
-        self.assertEqual(res[0].id, "mv:up")
-        self.assertEqual([i for i in ids(res) if i.startswith("p:")], ["p:3", "p:7"])
-        res, _ = await menu.build_results("падают", "", x())
-        self.assertEqual([i for i in ids(res) if i.startswith("p:")], ["p:8"])
+        boundary = FakeApi.now // 60_000 * 60_000
+        for offset in (120, 6_000):
+            with self.subTest(offset=offset):
+                FakeApi.now = boundary + offset
+                quotes._cache.clear()
+                res, _ = await menu.build_results("растут", "", x())
+                self.assertEqual(res[0].id, "mv:up")
+                self.assertEqual([i for i in ids(res) if i.startswith("p:")], ["p:3", "p:7"])
+                res, _ = await menu.build_results("падают", "", x())
+                self.assertEqual([i for i in ids(res) if i.startswith("p:")], ["p:8"])
 
     def test_sessions(self):                                                    # 14
         mon_noon = datetime(2026, 11, 30, 12, 0, tzinfo=ZoneInfo("Europe/Kyiv")).timestamp()
