@@ -669,11 +669,14 @@ async def oauth_callback(request: web.Request) -> web.Response:
                              text=t("oauth_foreign_x", lang=lang, btn=t("btn_register", lang=lang)),
                              back=t("page_back", lang=lang), bot_url=settings.bot_public_url)
         return web.Response(text=html_, content_type="text/html")
+    # Store the real expiry (docs: access token 7 days, `expires_in`). With None the token was
+    # never refreshed proactively and an OAuth lead silently lost the session after a week.
+    expires_at = int(time.time()) + bundle.expires_in if bundle.expires_in else None
     await save_tokens(
         tg_id=tg_id,
         access_token_enc=crypto.encrypt(bundle.access_token),
         refresh_token_enc=crypto.encrypt(bundle.refresh_token) if bundle.refresh_token else "",
-        token_expires_at=None,
+        token_expires_at=expires_at,
         binodex_user_id=binodex_user_id,
     )
     # The callback is hit by the LEAD's browser → capture their real geo now, so a
@@ -2244,6 +2247,10 @@ def build_app() -> web.Application:
     from web.wheel_app import register_wheel_routes
     register_wheel_routes(app, verify=verify_webapp_init_data, user_id=_init_data_user_id,
                           lead_lang=_lead_lang)
+    # Кабинет MINT (мини-апп): профиль, балансы, пополнение/вывод, поддержка — через Broker API.
+    from web.cabinet_app import register_cabinet_routes
+    register_cabinet_routes(app, verify=verify_webapp_init_data, user_id=_init_data_user_id,
+                            lead_lang=_lead_lang)
     # Визуальная админка (мини-апп): страница + API, роль проверяется на каждый запрос.
     from web.admin_app import register_admin_routes
     register_admin_routes(app, verify=verify_webapp_init_data, user_id=_init_data_user_id)

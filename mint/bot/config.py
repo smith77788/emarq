@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     # ШЕФ 26.11: кнопки «Пополнить на платформе» → сразу окно депозита картой, с нашей рефкой (?r=)
     platform_deposit_url: str = Field(default="")
     support_url: str = Field(default="")
+    # Официальная страница поддержки Binodex (её адрес даёт Binodex; Broker API своей поддержки не
+    # описывает). Кабинет MINT открывает её во внешнем браузере. Пусто → пункт «Поддержка Binodex» скрыт.
+    binodex_support_url: str = Field(default="")
     community_url: str = Field(default="")
     # Наш информационный канал для автопостов MINT (дайджест 12:00, зал 19:00, итоги недели):
     # -100… или @username. Пусто → канал, подключённый через /channel, затем публичный COMMUNITY_URL.

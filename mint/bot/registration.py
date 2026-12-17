@@ -1214,8 +1214,15 @@ def _account_text(lead: dict, mode: str, real: float, demo: float,
                     tokens=tokens, manager=_manager())
 
 
+def cabinet_url(lang: str | None = None) -> str:
+    """Кабинет MINT (мини-апп): профиль, балансы, пополнение/вывод, поддержка через Broker API."""
+    return f"{settings.webapp_base.rstrip('/')}/cabinet?lang={lang or get_current_lang()}"
+
+
 def _account_kb() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[
+    cabinet = ([[InlineKeyboardButton(text=t("btn_cabinet"), web_app=WebAppInfo(url=cabinet_url()))]]
+               if settings.webapp_base else [])
+    return InlineKeyboardMarkup(inline_keyboard=cabinet + [
         [InlineKeyboardButton(text=t("btn_topup"), callback_data="real:start", icon_custom_emoji_id=MONEY)],
         [InlineKeyboardButton(text=t("btn_withdraw"), callback_data="real:withdraw", icon_custom_emoji_id=MONEY_WINGS),
          InlineKeyboardButton(text=t("btn_settings"), callback_data="demo:settings", style="danger")],
