@@ -231,3 +231,33 @@ def test_reg_gate_never_closes_the_form_for_bot_owners(oauth, monkeypatch):
     monkeypatch.setattr(oauth.settings, "admin_tg_ids", "100")
     assert asyncio.run(oauth._reg_gated(100)) is False
     assert asyncio.run(oauth._reg_gated(42)) is True
+
+
+def _regular_lead(monkeypatch, oauth):
+    async def lead(_tg):
+        return {"binodex_user_id": None}
+
+    async def role(_uid):
+        return None
+    monkeypatch.setattr(oauth, "get_lead", lead)
+    import bot.admin_access as aa
+    monkeypatch.setattr(aa, "role", role)
+
+
+def test_login_flag_decides_without_partner_api(oauth, monkeypatch):
+    _regular_lead(monkeypatch, oauth)
+    _no_partner_call(monkeypatch, oauth)
+    assert asyncio.run(oauth._account_admitted(123456, 999, {"is_partner_client": True})) is True
+    assert asyncio.run(oauth._account_admitted(123456, 999, {"is_partner_client": False})) is False
+
+
+def test_login_without_flag_falls_back_to_partner_api(oauth, monkeypatch):
+    _regular_lead(monkeypatch, oauth)
+    seen = []
+
+    async def ours(uid):
+        seen.append(uid)
+        return True
+    monkeypatch.setattr(oauth, "_is_our_trader", ours)
+    assert asyncio.run(oauth._account_admitted(123456, 999, {"id": 999})) is True
+    assert seen == [999]

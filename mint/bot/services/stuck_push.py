@@ -80,8 +80,8 @@ async def _demo_state(tg_id: int) -> tuple[str, float | None]:
         return "unknown", None
     try:
         async with BrokerApi() as api:
-            bal = await api.demo_balance(token)
-            if bal <= te.DEMO_REFILL_MAX:
+            bal, total = await api.demo_funds(token)
+            if total <= te.DEMO_REFILL_MAX:   # долив Binodex разрешён только при total ≤ $10
                 try:
                     bal = await api.demo_topup(token)
                 except BrokerError as exc:
