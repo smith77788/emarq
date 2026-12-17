@@ -262,8 +262,11 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
         import time as _t
         import aiosqlite
         from unittest.mock import patch
+        from cryptography.fernet import Fernet
         from bot.db.database import _db_file
         from bot.editor import binodex_studio
+        if not settings.token_encryption_secret:      # trade_sync → crypto needs a key at import
+            settings.token_encryption_secret = Fernet.generate_key().decode()
         from bot.services import trade_sync
         from bot.services.result_preview import SAMPLE_PAIRS
         settings.channel_results_buids = '138307'
