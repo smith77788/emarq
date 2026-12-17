@@ -206,6 +206,13 @@ async def init_db() -> None:
     logger.info("db ready at %s", _db_file())
 
 
+_ENSURE_LEAD_SQL = (
+    "INSERT INTO leads (tg_id, tokens, welcome_granted, ftd_gift_granted, "
+    "lang, created_at, updated_at) VALUES (?, 0, 0, 0, ?, ?, ?) "
+    "ON CONFLICT(tg_id) DO NOTHING"
+)
+
+
 async def ensure_lead(tg_id: int, lang: str | None = None) -> None:
     """Создать запись лида при первом контакте. Язык ставим ТУТ, из TG-локали лида
     (СНГ→ru, остальной мир→свой/en), чтобы мир не залипал на русском дефолте колонки.
@@ -213,12 +220,7 @@ async def ensure_lead(tg_id: int, lang: str | None = None) -> None:
     now = int(time.time())
     lang = lang or "en"
     async with aiosqlite.connect(_db_file()) as db:
-        await db.execute(
-            "INSERT INTO leads (tg_id, tokens, welcome_granted, ftd_gift_granted, "
-            "lang, created_at, updated_at) VALUES (?, 0, 0, 0, ?, ?, ?) "
-            "ON CONFLICT(tg_id) DO NOTHING",
-            (tg_id, lang, now, now),
-        )
+        await db.execute(_ENSURE_LEAD_SQL, (tg_id, lang, now, now))
         await db.commit()
 
 
@@ -393,9 +395,15 @@ async def save_tokens(
     token_expires_at: int | None,
     binodex_user_id: int | None,
     email: str | None = None,
+    *,
+    create_if_missing_lang: str | None = None,
 ) -> None:
     now = int(time.time())
     async with aiosqlite.connect(_db_file()) as db:
+        if create_if_missing_lang is not None:
+            # An admitted fresh WebView may not have run /start. In the same
+            # transaction as the token write, create its row without replacing one.
+            await db.execute(_ENSURE_LEAD_SQL, (tg_id, create_if_missing_lang, now, now))
         await db.execute(
             "UPDATE leads SET access_token_enc=?, refresh_token_enc=?, token_expires_at=?, "
             "binodex_user_id=COALESCE(?, binodex_user_id), email=COALESCE(?, email), "

@@ -28,7 +28,7 @@ from aiohttp import web
 
 from bot.config import settings
 from bot.db.database import (
-    add_tokens, create_oauth_state, ensure_lead, get_lead, get_ref_by, grant_ftd_gift,
+    add_tokens, create_oauth_state, get_lead, get_ref_by, grant_ftd_gift,
     init_db, is_live_unlocked, lead_event_history, log_action, peek_oauth_state, queue_popup,
     minti_met, record_postback, reward_referrer, save_tokens, set_country_ip, set_funnel_step, set_mode,
     state_owner, take_oauth_state, tg_by_binodex_user_id, unlock_live_on_deposit,
@@ -1828,12 +1828,27 @@ function idata(){try{if(tg&&tg.initData)return tg.initData;}catch(e){}
 // Трекер шагов лида: «открыл форму реги» (клик по web_app-кнопке боту не приходит).
 // гейт единого пути: лид не прошёл разминку → мини-апка закрывается, в чате его шаг разминки
 function _gateClose(){try{tg.close();}catch(e){location.replace("@@BOTURL@@");}}
-try{fetch("/api/reg/open",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({tgdata:idata(),entry:platformEntry ? "platform" : ""}),keepalive:true})
- .then(function(r){return r.ok?r.json():null;}).then(function(j){
+async function _checkOpen(){
+ const opts={method:"POST",headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({tgdata:idata(),entry:platformEntry ? "platform" : ""}),keepalive:true};
+ let timer;
+ try{
+  if(platformEntry){
+   const ctl=new AbortController();
+   opts.signal=ctl.signal;
+   $("b1").disabled=true;$("b2").disabled=true;
+   timer=setTimeout(function(){ctl.abort();},4000);
+  }
+  const r=await fetch("/api/reg/open",opts);
+  const j=r.ok?await r.json():null;
   if(j&&j.plat){location.replace(j.plat);return;}
   if(j&&j.gate){_gateClose();return;}
   if(platformEntry&&j&&j.resume&&j.resume.terminal)_showResume(j.resume);
- }).catch(function(){});}catch(e){}
+ }catch(e){}finally{
+  if(platformEntry){clearTimeout(timer);$("b1").disabled=false;$("b2").disabled=false;}
+ }
+}
+_checkOpen();
 function $(i){return document.getElementById(i);}
 var EMAIL=/^[^@\s]+@[^@\s]+\.[^@\s]+$/, S={email:""};
 // Шаг «код» переживает перезагрузку мини-апки: лид уходит в почту за кодом, TG
@@ -2291,11 +2306,12 @@ async def reg_login(request: web.Request) -> web.Response:
                        "foreign account" if ours is False else "partner check unavailable")
         return web.json_response({"ok": False, "error": "foreign" if ours is False else "check"},
                                  status=409 if ours is False else 503)
+    fresh_lead = {}
     if terminal:
-        # Mini App can be reached without /start. save_tokens only updates an
-        # existing lead; materialize it after broker/partner admission, not on open.
+        # Mini App can be reached without /start. Let the admitted Platform
+        # login materialize its lead together with the encrypted token write.
         language = json.loads(pairs["user"]).get("language_code")
-        await ensure_lead(tg_id, detect_lang(language if isinstance(language, str) else None))
+        fresh_lead["create_if_missing_lang"] = detect_lang(language if isinstance(language, str) else None)
     await _track(tg_id, "reg:done")
     expires_in = getattr(bundle, "expires_in", 0) or 0
     expires_at = int(time.time()) + expires_in if expires_in else None
@@ -2306,6 +2322,7 @@ async def reg_login(request: web.Request) -> web.Response:
         token_expires_at=expires_at,
         binodex_user_id=int(uid) if uid is not None else None,
         email=email,
+        **fresh_lead,
     )
     # Real-IP geo captured at the source → overrides the server-side PL in events.
     asyncio.create_task(_capture_geo(tg_id, pub_ip))

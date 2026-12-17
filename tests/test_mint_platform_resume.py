@@ -1,4 +1,5 @@
 """A fresh Telegram WebView uses the existing owned MINT registration."""
+import asyncio
 import hashlib
 import hmac
 import json
@@ -117,6 +118,8 @@ async def test_android_fresh_webview_resumes_without_sending_code(oauth, platfor
     entry = oauth._reg_app_render("ru", False)
     proof = signed(oauth)
     seen, unexpected, broker_requests = [], [], []
+    pending = asyncio.Event()
+    finish_open = asyncio.Event()
 
     async def route(r):
         req = r.request
@@ -128,6 +131,8 @@ async def test_android_fresh_webview_resumes_without_sending_code(oauth, platfor
         if req.url == "https://mint.fixture.invalid/api/reg/open":
             payload = req.post_data_json
             seen.append(payload)
+            pending.set()
+            await asyncio.wait_for(finish_open.wait(), timeout=3)
 
             async def body():
                 return payload
@@ -151,6 +156,10 @@ async def test_android_fresh_webview_resumes_without_sending_code(oauth, platfor
                 platform:"android",initData:PROOF,ready(){},expand(){}}};""".replace("PROOF", json.dumps(proof)))
             await page.route("**/*", route)
             await page.goto(url)
+            await asyncio.wait_for(pending.wait(), timeout=2)
+            await expect(page.locator("#b1")).to_be_disabled()
+            await expect(page.locator("#b2")).to_be_disabled()
+            finish_open.set()
             await expect(page.locator("#s-resume")).to_be_visible(timeout=3500)
             await expect(page.locator("#s-email")).to_be_hidden()
             await expect(page.locator("#s-code")).to_be_hidden()
@@ -180,6 +189,7 @@ async def test_platform_login_persists_for_fresh_telegram_open(oauth, monkeypatc
     monkeypatch.setattr(oauth.settings, "broker_platform_url", "https://binodex.app")
     monkeypatch.setattr(oauth.settings, "platform_app_url", "")
     monkeypatch.setattr(oauth, "_tg_send_registered", AsyncMock())
+    monkeypatch.setattr(oauth, "_send_warmup", AsyncMock())
     monkeypatch.setattr(oauth, "_capture_geo", AsyncMock())
     monkeypatch.setattr(warmup, "reg_success_text", AsyncMock(return_value="fixture"))
     monkeypatch.setattr(oauth.BrokerApi, "email_login", AsyncMock(return_value=SimpleNamespace(
@@ -189,7 +199,9 @@ async def test_platform_login_persists_for_fresh_telegram_open(oauth, monkeypatc
     await oauth.init_db()
     assert await oauth.get_lead(42) is None
     if admission == "existing":
-        await oauth.ensure_lead(42, "ru")
+        from bot.db.database import ensure_lead
+
+        await ensure_lead(42, "ru")
 
     request = SimpleNamespace(headers={}, remote=None, json=AsyncMock(return_value={
         "entry": "platform", "tgdata": signed(oauth), "email": "demo@example.invalid", "code": "123456",
@@ -207,3 +219,19 @@ async def test_platform_login_persists_for_fresh_telegram_open(oauth, monkeypatc
     assert stored["lang"] == ("ru" if admission == "existing" else "en")
     assert "resume" in json.loads((await reopen(oauth, signed(oauth))).text)
     assert "resume" not in json.loads((await reopen(oauth, signed(oauth, 43))).text)
+
+
+@pytest.mark.asyncio
+async def test_token_write_failure_rolls_back_first_platform_lead(oauth, monkeypatch, tmp_path):
+    import sqlite3
+
+    db_file = tmp_path / "mint.db"
+    monkeypatch.setattr(oauth.settings, "db_path", str(db_file))
+    await oauth.init_db()
+    with sqlite3.connect(db_file) as conn:
+        conn.execute("""CREATE TRIGGER fail_fixture_token_update BEFORE UPDATE OF access_token_enc ON leads
+                     BEGIN SELECT RAISE(ABORT, 'fixture failure'); END""")
+    with pytest.raises(sqlite3.IntegrityError, match="fixture failure"):
+        await oauth.save_tokens(42, oauth.crypto.encrypt("synthetic-access"), "",
+                                int(oauth.time.time()) + 3600, 17, create_if_missing_lang="en")
+    assert await oauth.get_lead(42) is None
