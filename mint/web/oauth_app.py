@@ -1778,8 +1778,13 @@ _REG_APP_PAGE = r"""<!doctype html><html lang="@@LANG@@" dir="@@DIR@@"><head><me
 </div></div>
 <script>
 var T=@@TJS@@, tg;
-const platformEntry = new URLSearchParams(location.search).get("entry") === "platform";
-const entryQuery = platformEntry ? "&entry=platform" : "";
+// entry=platform: the chat menu «Платформа», which opens the terminal in this window
+// as the original MINT bot did. entry=sections: the fallback screen with the terminal
+// in Telegram's browser and direct section links (PR #172/#173).
+const entryName = new URLSearchParams(location.search).get("entry");
+const sectionsEntry = entryName === "sections";
+const platformEntry = entryName === "platform" || sectionsEntry;
+const entryQuery = platformEntry ? "&entry=" + entryName : "";
 // Expand inside Telegram's own header. Immersive fullscreen survives the
 // same-WebView redirect and can put native Binodex controls under Telegram overlays.
 try{tg=Telegram.WebApp;tg.ready();tg.expand();}catch(e){}
@@ -1847,7 +1852,9 @@ async function _checkOpen(){
   const j=r.ok?await r.json():null;
   if(j&&j.plat){location.replace(j.plat);return;}
   if(j&&j.gate){_gateClose();return;}
-  if(platformEntry&&j&&j.resume&&j.resume.terminal)_showResume(j.resume);
+  if(platformEntry&&j&&j.resume&&j.resume.terminal){
+   if(sectionsEntry)_showResume(j.resume);else location.replace(j.resume.terminal);
+  }
  }catch(e){}finally{
   if(platformEntry){clearTimeout(timer);$("b1").disabled=false;$("b2").disabled=false;}
  }
@@ -1927,7 +1934,7 @@ $("b2").onclick=async function(){
     $("code").value = $("email").value = "";
     // Telegram opens a link only on a tap, and this runs after a network wait:
     // show the one-tap button instead of opening here.
-    if (_inTelegram()) _showResume({terminal: result.terminal, regional: ""});
+    if (sectionsEntry && _inTelegram()) _showResume({terminal: result.terminal, regional: ""});
     else location.replace(result.terminal);
     return;
   }

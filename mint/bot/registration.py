@@ -1233,8 +1233,14 @@ def cabinet_url(lang: str | None = None) -> str:
     return f"{settings.webapp_base.rstrip('/')}/cabinet?lang={lang or get_current_lang()}"
 
 
+def sections_app_url(lang: str | None = None) -> str:
+    """Fallback to «Платформа»: Binodex in Telegram's browser plus direct section links."""
+    return f"{settings.webapp_base.rstrip('/')}/reg-app?lang={lang or get_current_lang()}&m=1&entry=sections"
+
+
 def _account_kb() -> InlineKeyboardMarkup:
-    cabinet = ([[InlineKeyboardButton(text=t("btn_cabinet"), web_app=WebAppInfo(url=cabinet_url()))]]
+    cabinet = ([[InlineKeyboardButton(text=t("btn_cabinet"), web_app=WebAppInfo(url=cabinet_url()))],
+                [InlineKeyboardButton(text=t("btn_plat_sections"), web_app=WebAppInfo(url=sections_app_url()))]]
                if settings.webapp_base else [])
     return InlineKeyboardMarkup(inline_keyboard=cabinet + [
         [InlineKeyboardButton(text=t("btn_topup"), callback_data="real:start", icon_custom_emoji_id=MONEY)],
