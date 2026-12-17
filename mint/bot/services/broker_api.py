@@ -57,6 +57,9 @@ def build_authorize_url(state: str) -> str:
         "redirect_uri": settings.oauth_redirect_uri,
         "state": state,
     }
+    if (settings.partner_code or "").strip():
+        # pins a NEW user's signup to our campaign; ignored for existing accounts
+        params["ref"] = settings.partner_code.strip()
     return f"{settings.broker_platform_url.rstrip('/')}/oauth/authorize?{urlencode(params)}"
 
 

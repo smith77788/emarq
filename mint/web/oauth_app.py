@@ -159,9 +159,11 @@ async def out_platform(request: web.Request) -> web.Response:
     Telegram не сообщает боту о url-кнопках — без этого редиректа клик невидим в трекере."""
     state = request.query.get("s", "")
     mode = "withdraw" if request.query.get("mode") == "withdraw" else "deposit"
+    from bot.services.track_url import with_ref
     target = settings.partner_ref_url or settings.broker_platform_url
     if mode == "deposit" and settings.platform_deposit_url:
         target = settings.platform_deposit_url  # ШЕФ 26.11: сразу окно депозита, рефка r= внутри
+    target = with_ref(target)
     if not target:
         raise web.HTTPNotFound()
     tg_id = (await peek_oauth_state(state, mode) or await state_owner(state, mode)) if state else None

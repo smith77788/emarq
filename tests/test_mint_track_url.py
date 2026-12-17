@@ -97,3 +97,33 @@ async def test_platform_click_stays_available_during_sqlite_writer_contention(
     with sqlite3.connect(path) as db:
         assert db.execute("SELECT tg_id, action FROM lead_actions").fetchall() == [(lead, "out:plat")]
         assert db.execute("SELECT relaunch_at FROM leads").fetchone()[0] == 1
+
+
+def test_platform_links_carry_our_partner_code(track_url, monkeypatch):
+    """Smith: every way to the platform must credit signups/deposits to his partner link."""
+    mod, settings = track_url
+    monkeypatch.setattr(settings, "broker_platform_url", "https://binodex.app")
+    monkeypatch.setattr(settings, "platform_app_url", "")
+    monkeypatch.setattr(settings, "partner_code", "smithcode")
+    assert mod.target("plat") == "https://binodex.app/trade?r=smithcode"
+    monkeypatch.setattr(settings, "platform_app_url", "https://binodex.app/trade?mode=futures")
+    assert mod.target("plat") == "https://binodex.app/trade?mode=futures&r=smithcode"
+    w = mod.with_ref
+    assert w("https://www.binodex.app/") == "https://www.binodex.app/?r=smithcode"
+    # already attributed or not ours to touch
+    for url in ("https://binodex.app/?r=other", "https://binodex.app/trade?ref=x",
+                "https://binodex.app/smart/abc", "https://bdclick.example/landing?r=abc",
+                "https://evil.example/binodex.app", ""):
+        assert w(url) == url
+    monkeypatch.setattr(settings, "partner_code", "")
+    assert w("https://binodex.app/trade") == "https://binodex.app/trade"
+
+
+def test_oauth_authorize_pins_partner_code(track_url, monkeypatch):
+    _mod, settings = track_url
+    broker_api = importlib.import_module("bot.services.broker_api")
+    monkeypatch.setattr(settings, "broker_platform_url", "https://binodex.app")
+    monkeypatch.setattr(settings, "partner_code", "smithcode")
+    assert "&ref=smithcode" in broker_api.build_authorize_url("st")
+    monkeypatch.setattr(settings, "partner_code", "")
+    assert "ref=" not in broker_api.build_authorize_url("st")

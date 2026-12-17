@@ -34,6 +34,7 @@ from aiogram.types import (InlineKeyboardButton, InlineKeyboardMarkup, InputMedi
                            InputMediaPhoto, InputMediaVideo, Message)
 
 from bot.config import settings
+from bot.services.track_url import with_ref
 
 logger = logging.getLogger(__name__)
 router = Router(name="channel_repost")
@@ -105,7 +106,7 @@ def _ours() -> dict[str, str]:
         mgr = manager_url()
     except Exception:  # noqa: BLE001 — ссылки ещё не загружены
         mgr = ""
-    return {"bot": bot_url, "ref": settings.partner_ref_url or "", "manager": mgr,
+    return {"bot": bot_url, "ref": with_ref(settings.partner_ref_url or ""), "manager": mgr,
             "channel": settings.community_url or ""}
 
 

@@ -179,7 +179,8 @@ def _bot_url() -> str:
 
 
 def _deposit_url() -> str:
-    return settings.platform_deposit_url or settings.partner_ref_url or ""
+    from bot.services.track_url import with_ref
+    return with_ref(settings.platform_deposit_url or settings.partner_ref_url or "")
 
 
 def _help_url() -> str:
@@ -211,7 +212,8 @@ def keyboard(kind: str = "morning", lg: str | None = None, premium: bool = False
         if bot_url:
             rows.append([_button(start, f"{bot_url}?start=channel", "success", premium)])
         if settings.partner_ref_url:
-            rows.append([_button(join, settings.partner_ref_url, "danger", premium)])
+            from bot.services.track_url import with_ref
+            rows.append([_button(join, with_ref(settings.partner_ref_url), "danger", premium)])
         return InlineKeyboardMarkup(inline_keyboard=rows)
     urls = {"demo": f"{bot_url}?start=channel" if bot_url else "", "deposit": _deposit_url(),
             "bonus": _deposit_url(), "help": _help_url()}
@@ -247,7 +249,8 @@ def promo():
 
 def links():
     from bot.services.channel_copy import Links
-    return Links(website=settings.channel_website_url or settings.partner_ref_url or "",
+    from bot.services.track_url import with_ref
+    return Links(website=with_ref(settings.channel_website_url or settings.partner_ref_url or ""),
                  ios=settings.channel_ios_url, android=settings.channel_android_url)
 
 
