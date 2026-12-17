@@ -12,7 +12,7 @@ from aiogram.filters import Command, CommandObject
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import (Message, CallbackQuery, InlineKeyboardButton as Button, InlineKeyboardMarkup as Markup,
-                           KeyboardButton, ReplyKeyboardMarkup, BotCommand, BotCommandScopeChat, WebAppInfo)
+                           KeyboardButton, ReplyKeyboardMarkup, WebAppInfo)
 
 from bot.config import settings
 from bot import admin_access as access
@@ -43,11 +43,10 @@ def kb(rows, back=True):
     return Markup(inline_keyboard=buttons)
 
 
-async def commands(bot, uid):
-    await bot.set_my_commands([BotCommand(command='admin', description='Администрирование BLACKBOX'),
-                              BotCommand(command='channel', description='Канал и редактор'),
-                              BotCommand(command='profit', description='AI Profit Studio'),
-                              BotCommand(command='start', description='Приложение')], scope=BotCommandScopeChat(chat_id=uid))
+async def commands(bot, uid, language_code=None):
+    from bot.command_menu import ensure_admin_commands
+
+    await ensure_admin_commands(bot, uid, extras=settings.mint_extras_enabled, language_code=language_code)
 
 
 async def home(message, uid):
@@ -105,6 +104,10 @@ async def entry(message: Message, state: FSMContext):
                              'Код выдаётся через управление проектом, не в публичном канале.')
         return
     await home(message, message.from_user.id)
+    # Optional network I/O must not create a new gap between the access check
+    # and rendering internal data. The command refresh checks the current role.
+    if message.chat.type == "private" and message.chat.id == message.from_user.id:
+        await commands(message.bot, message.from_user.id, message.from_user.language_code)
 
 
 @router.message(F.text == 'Открыть обучение', access.Staff())
