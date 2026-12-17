@@ -441,7 +441,7 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
                 st,d=await self.call('owner','profit_generate',mode='real',theme='premium',ids=['1','2'],layout=layout)
                 self.assertEqual(st,200)
                 self.assertTrue(d['image'])
-                self.assertIn('-15.00 USD',d['captions'][0])
+                self.assertIn('-$15.00',d['captions'][0])
             st,d=await self.call('owner','profit_generate',mode='demo',theme='premium',ids=['1','2'],layout='history')
             self.assertIn('error',d)
     async def test_profit_visual_composer(self):
