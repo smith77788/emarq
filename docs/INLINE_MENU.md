@@ -39,3 +39,25 @@ Unverified until deployed: live Telegram rendering of previews and the `/inline-
 | 25 | Posts and sections ordered by real 7-day sends (`популярное`) | `extras.by_popularity` |
 
 Quotes are cached per pair, interval and minute (`quotes.py`), so a keystroke never multiplies broker calls.
+
+## Trade posts: `@bot сделки` (owner and admins only)
+
+King, 17.12.2026. In any chat or channel the owner types `@<bot> сделки` (also `мои сделки eur`, `trades`) and
+sees the newest profitable closed trades (30 days, up to 20) of the channel's source account
+(`CHANNEL_RESULTS_BUIDS`, account kind `CHANNEL_RESULTS_DEMO`). Tapping one sends a ready post; typed in a channel,
+that is the publication. Anyone else typing `сделки` gets the ordinary sections. Code: `inline_menu/trade_posts.py`,
+tests: `tests/test_inline_trade_posts.py`.
+
+- **Picture:** the trade's platform card (same renderer as channel series posts) at
+  `/inline-trade/<id>-<lang>-<hmac>.jpg`, shown as a large preview above the text. Names are HMAC-signed with the bot
+  token, so the route serves only cards the bot offered, and only profitable trades of the source account.
+- **Text:** every number comes from the stored trade (pair, direction, stake, result, return, duration, close time).
+  The AI (Profit Studio providers: `PROFIT_STUDIO_OLLAMA_URL` or `PROFIT_STUDIO_OPENAI_KEY` + `PROFIT_STUDIO_MODEL`)
+  writes only a hook and a call to try the bot, never sees the numbers, and its lines are rejected on digits, links,
+  markup, earning/income/guarantee/deposit words or invented crowds. No AI, a rejected answer or one slower than
+  3.5 s → fixed wording; a late answer is cached for the next query.
+- **Demo:** the app card style shows the big «Демо-счёт» badge, so the text says nothing about the demo. Without a
+  picture (no https `WEBAPP_BASE`) or with the desk card style the text gets one «Демо-счёт.» line.
+- **Buttons:** the channel's result buttons (`channel_posts.keyboard("series")`). Risk line on every post.
+
+Unverified until deployed: live preview rendering, inline posting into the channel, the AI provider in production.

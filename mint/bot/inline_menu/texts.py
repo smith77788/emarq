@@ -205,6 +205,8 @@ TEXTS["ru"].update({
                  "• <code>@{bot} 100 92</code> — калькулятор выплаты\n"
                  "• <code>@{bot} избранное</code>, <code>недавние</code>, <code>дайджест</code>, <code>сессии</code>",
     "pop_t": "🔥 Популярное", "pop_d": "Что чаще всего отправляют",
+    "trades_none_t": "📊 Плюсовых сделок для поста нет",
+    "trades_none_d": "За 30 дней на счёте-источнике канала (CHANNEL_RESULTS_BUIDS) нет закрытых сделок в плюс",
     "fav_empty_t": "⭐ Избранное пусто", "fav_empty_d": "Нажмите ⭐ на карточке пары, чтобы добавить",
     "recent_empty_t": "🕘 Недавних пар нет", "recent_empty_d": "Найдите пару: eur, btc, золото",
     "console_rank": "💎 {tokens} Минтов · #{rank} недели · мой MINT", "risk_line": "{risk}",
@@ -271,6 +273,8 @@ TEXTS["en"].update({
                  "• <code>@{bot} 100 92</code> — payout calculator\n"
                  "• <code>@{bot} favorites</code>, <code>recent</code>, <code>digest</code>, <code>sessions</code>",
     "pop_t": "🔥 Popular", "pop_d": "What gets sent most",
+    "trades_none_t": "📊 No profitable trades to post",
+    "trades_none_d": "No closed winning trades in 30 days on the channel's source account (CHANNEL_RESULTS_BUIDS)",
     "fav_empty_t": "⭐ No favorites yet", "fav_empty_d": "Tap ⭐ on a pair card to add one",
     "recent_empty_t": "🕘 No recent pairs", "recent_empty_d": "Find a pair: eur, btc, gold",
     "console_rank": "💎 {tokens} Mints · #{rank} this week · my MINT", "risk_line": "{risk}",
