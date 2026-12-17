@@ -88,11 +88,11 @@ async def send(bot: Bot, tg_id: int, lang: str, variant: int) -> Message:
     if fid:
         try:
             return await bot.send_animation(tg_id, fid, caption=text, reply_markup=kb,
-                                            width=720, height=900, duration=4)
+                                            width=1080, height=1350, duration=6)
         except TelegramBadRequest as exc:  # file_id протух → перезалить файл
             logger.info("wheel push cached file_id rejected, re-upload: %s", exc)
     msg = await bot.send_animation(tg_id, FSInputFile(str(VIDEO)), caption=text, reply_markup=kb,
-                                   width=720, height=900, duration=4)
+                                   width=1080, height=1350, duration=6)
     _save_fid(msg)
     return msg
 
