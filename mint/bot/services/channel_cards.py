@@ -216,6 +216,27 @@ def _stopwatch(c: Canvas, cx, cy, r, color, hand=CARD):
     c.line([(cx, cy + r * 0.12), (cx, cy - r * 0.38)], hand, r * 0.17)
 
 
+def _shield(c: Canvas, cx, cy, r, color):
+    """Outline shield with a check — the platform's «protected trade» mark."""
+    pts = [(cx, cy - r), (cx + r * 0.85, cy - r * 0.62), (cx + r * 0.8, cy + r * 0.05),
+           (cx + r * 0.5, cy + r * 0.62), (cx, cy + r), (cx - r * 0.5, cy + r * 0.62),
+           (cx - r * 0.8, cy + r * 0.05), (cx - r * 0.85, cy - r * 0.62), (cx, cy - r)]
+    c.line(pts, color, r * 0.13)
+    c.line([(cx - r * 0.36, cy + r * 0.02), (cx - r * 0.08, cy + r * 0.3), (cx + r * 0.4, cy - r * 0.26)],
+           color, r * 0.13)
+
+
+def _share(c: Canvas, x0, y0, size, color, border):
+    """Square outlined button with the «open in a new window» arrow."""
+    c.rect(x0, y0, x0 + size, y0 + size, outline=border, width=1, r=6)
+    cx, cy, r = x0 + size / 2, y0 + size / 2, size * 0.2
+    w = r * 0.16
+    c.line([(cx + r * 0.1, cy - r), (cx - r, cy - r), (cx - r, cy + r), (cx + r, cy + r), (cx + r, cy - r * 0.1)],
+           color, w)
+    c.line([(cx - r * 0.05, cy + r * 0.05), (cx + r * 1.05, cy - r * 1.05)], color, w)
+    c.line([(cx + r * 0.35, cy - r * 1.05), (cx + r * 1.05, cy - r * 1.05), (cx + r * 1.05, cy - r * 0.35)], color, w)
+
+
 def _chevron(c: Canvas, x, y, color, s=5.0):
     c.line([(x - s, y - s * 0.5), (x, y + s * 0.5), (x + s, y - s * 0.5)], color, 1.6)
 
@@ -364,9 +385,14 @@ def _trade_card(c: Canvas, y: float, t: Trade, a: Asset, faded: bool = False, la
     badge = f"{'+' if t.pct > 0 else ''}{t.pct}%"
     _pill(c, px + c.tw(ptxt, 600, 17) + 8, by + 14.5, badge, rc, _blend(CARD, rc, 0.07),
           _blend(CARD, rc, 0.16), 11.5, 600, 23, 8)
-    # trade id (right): lets anyone find this exact trade in the platform history
-    c.text(x1 - 12, by, _t(lang)["trade_id"], 500, 11, LABEL, "ra")
-    c.text(x1 - 12, by + 18, f"#{t.id}", 500, 12.5, (214, 224, 242), "ra")
+    # right: the platform's shield + «open» button; above them, small, the Binodex trade id
+    # (lets anyone find this exact trade in the platform history)
+    sx = x1 - 12 - 37
+    pill_end = px + c.tw(ptxt, 600, 17) + 8 + c.tw(badge, 600, 11.5) + 16
+    _share(c, sx, by + 1, 37, (206, 214, 232), BORDER)
+    if pill_end < sx - 38:
+        _shield(c, sx - 24, by + 19.5, 12.5, (206, 214, 232))
+    c.text(x1 - 12, by - 4, f"ID {t.id}", 500, 9.5, MUTED, "rb")
     # footer
     fy = y + CARD_H - FOOT_H
     c.rect(x0 + 0.5, fy, x1 - 0.5, y + CARD_H - 0.5, fill=FOOT, r=4.5, corners=(False, False, True, True))

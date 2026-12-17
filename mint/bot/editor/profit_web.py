@@ -1,6 +1,7 @@
 """Owner-scoped visual composer. Exact persisted snapshots, explicit delivery."""
 import asyncio
 import base64
+import html
 import hashlib
 import json
 import secrets
@@ -18,6 +19,7 @@ from bot.editor.profit_studio import author_captions
 from bot.editor.terminal_reports import FORMATS, render_report, report_captions, period_report, period_captions
 from bot.editor.report_period import fetch_period
 from bot.editor import manual_visual
+from bot.editor import binodex_studio
 from bot.editor.content import ARTICLES
 from bot.services.broker_api import BrokerApi, BrokerError
 from bot.services import admin_ops, runtime_flags
@@ -82,6 +84,26 @@ async def target_for(bot, uid, value):
     return chat.id, chat.title or str(chat.id)
 
 
+async def _send_binodex(bot, target, row, parsed, kb):
+    """Binodex card: caption with Binodex premium emoji and the channel post's buttons (unless the
+    owner set their own button); if Telegram refuses custom emoji here, the same post with plain emoji."""
+    from bot.services.channel_copy import premium as with_premium
+    from bot.services.channel_posts import premium_on
+    kind,lang,_sample=parsed
+    variants=[]
+    if premium_on():
+        variants.append((with_premium(row["text"]),kb or binodex_studio.keyboard(kind,lang,True)))
+    variants.append((row["text"],kb or binodex_studio.keyboard(kind,lang,False)))
+    for i,(text,markup) in enumerate(variants):
+        try:
+            return await bot.send_photo(target,BufferedInputFile(row["image"],filename="binodex.png"),caption=text,
+                                        parse_mode="HTML",reply_markup=markup)
+        except TelegramBadRequest:
+            if i==len(variants)-1:
+                raise
+    raise RuntimeError("unreachable")
+
+
 async def handle(action, uid, body):
     if not await admin_access.allowed(uid,"owner"):
         return fail("Только владелец.")
@@ -94,7 +116,9 @@ async def handle(action, uid, body):
                 valid_button("Платформа",platform)
             except ValueError:
                 platform=""
-            return {"platform_url":platform,"manual_formats":[{"id":k,"title":v[0]} for k,v in manual_visual.FORMATS.items()], "pairs":list(manual_visual.PAIRS), "formats":[{"id":k,"title":v} for k,v in FORMATS.items()], "themes":[{"id":k,"title":v[0]} for k,v in THEMES.items()],
+            return {"binodex":{"kinds":[{"id":k,"title":v} for k,v in binodex_studio.KINDS.items()],
+                               "status":await binodex_studio.status()},
+                    "platform_url":platform,"manual_formats":[{"id":k,"title":v[0]} for k,v in manual_visual.FORMATS.items()], "pairs":list(manual_visual.PAIRS), "formats":[{"id":k,"title":v} for k,v in FORMATS.items()], "themes":[{"id":k,"title":v[0]} for k,v in THEMES.items()],
                     "channel":cfg["title"] if cfg and cfg["owner_id"]==uid else None,
                     "templates":[{"title":a.title,"text":a.title+"\n\n"+a.body} for a in ARTICLES]}
         if action=="profit_capture":
@@ -120,6 +144,21 @@ async def handle(action, uid, body):
             rows=await fetch_results(uid,mode,limit=100)
             return {"items":[{"id":str(r.trade_id),"symbol":r.symbol,"profit":r.signed,
                               "closed":r.closed.isoformat()} for r in rows]}
+        if action=="profit_generate" and body.get("mode")=="binodex":
+            kind,language,sample=body.get("kind"),body.get("language","ru"),body.get("sample") is True
+            try:
+                async with _render_slots:
+                    png,caption=await binodex_studio.build(kind,language,sample)
+            except ValueError as exc:
+                return fail(str(exc))
+            mode=binodex_studio.mode_of(kind,language,sample)
+            did=secrets.token_hex(16)
+            async with store.connection() as db:
+                await init(db)
+                await db.execute("INSERT INTO profit_web_draft(id,owner,mode,image,captions,created) VALUES(?,?,?,?,?,?)",
+                                 (did,uid,mode,png,json.dumps([caption],ensure_ascii=False),int(time.time())))
+                await db.commit()
+            return {"id":did,"mode":mode,"image":base64.b64encode(png).decode(),"captions":[caption]}
         if action=="profit_generate":
             mode,theme=body.get("mode"),body.get("theme")
             layout=body.get("layout","classic")
@@ -217,6 +256,8 @@ async def handle(action, uid, body):
             note=str(body.get("note","")).strip()
             if len(note)>3500:
                 raise ValueError("Text too long")
+            if binodex_studio.parse_mode(row["mode"]):
+                note=html.escape(note,quote=False)   # Binodex captions go out as Telegram HTML
             text=(note+"\n\n" if note and variants[index] else note)+variants[index]
             if (not text and action=="profit_prepare") or len(text.encode("utf-16-le"))//2>(1024 if row["image"] else 3500):
                 raise ValueError("Текст пуст или слишком длинный (1024 с фото, 3500 без фото).")
@@ -233,8 +274,8 @@ async def handle(action, uid, body):
                 target,name=await target_for(bot,uid,body.get("target","self"))
             finally:
                 await bot.session.close()
-            if row["mode"] in {"example","capture"} and target!=uid:
-                return fail("Иллюстрации и загруженные снимки доступны только для личного просмотра.")
+            if (row["mode"] in {"example","capture"} or binodex_studio.is_sample(row["mode"])) and target!=uid:
+                return fail("Иллюстрации, образцы и загруженные снимки доступны только для личного просмотра.")
             rev=hashlib.sha256(json.dumps([did,text,bt,bu,target],ensure_ascii=False).encode()).hexdigest()
             async with store.connection() as db:
                 cur=await db.execute("UPDATE profit_web_draft SET revision=?,text=?,button_text=?,button_url=?,target=?,target_name=? WHERE id=? AND owner=? AND status='draft'",
@@ -253,7 +294,7 @@ async def handle(action, uid, body):
                 target,_=await target_for(bot,uid,"self" if row["target"]==uid else str(row["target"]))
                 if target!=row["target"]:
                     return fail("Получатель изменился.")
-                if row["mode"] in {"example","capture"} and target!=uid:
+                if (row["mode"] in {"example","capture"} or binodex_studio.is_sample(row["mode"])) and target!=uid:
                     return fail("Только личный просмотр.")
                 async with store.connection() as db:
                     cur=await db.execute("UPDATE profit_web_draft SET status='sending' WHERE id=? AND owner=? AND revision=? AND status='draft'",
@@ -263,8 +304,11 @@ async def handle(action, uid, body):
                         return fail("Пост уже обработан или изменён.")
                 kb=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=row["button_text"],url=row["button_url"])]]) if row["button_url"] else None
                 status,error,mid="uncertain",None,None
+                binodex=binodex_studio.parse_mode(row["mode"])
                 try:
-                    if row["mode"]=="capture":
+                    if binodex:
+                        sent=await _send_binodex(bot,target,row,binodex,kb)
+                    elif row["mode"]=="capture":
                         sent=await bot.send_document(target,BufferedInputFile(row["image"],filename="platform-capture.png"),caption=row["text"],parse_mode=None,reply_markup=kb)
                     elif row["image"]:
                         sent=await bot.send_photo(target,BufferedInputFile(row["image"],filename="profit.png"),caption=row["text"],parse_mode=None,reply_markup=kb)
