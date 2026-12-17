@@ -138,8 +138,8 @@ class SocketTests(unittest.IsolatedAsyncioTestCase):
         BrokerApi._request = self._orig
         await self.client.close(); await self.ws_server.close()
 
-    async def call(self, action, who='lead', **extra):
-        r = await self.client.post('/api/cabinet/' + action, json={'tgdata': who, **extra})
+    async def call(self, endpoint, who='lead', **extra):
+        r = await self.client.post('/api/cabinet/' + endpoint, json={'tgdata': who, **extra})
         return r.status, await r.json()
 
     def test_packet_parsing(self):
