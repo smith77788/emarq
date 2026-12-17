@@ -132,8 +132,10 @@ async def kind_count(demo: bool, since: int, until: int) -> int:
             return int((await cur.fetchone())[0])
 
 
-async def source_status() -> list[tuple[int, int | None, int | None]]:
+async def source_status(demo: bool | None = None) -> list[tuple[int, int | None, int | None]]:
     """[(buid, sign-in valid until, last synced close)] for each source account.
+
+    ``demo`` True/False counts only demo/real trades for the last close; None — any kind.
 
     Valid-until is None when the account isn't signed in to the bot at all, NO_EXPIRY when its
     token has no expiry date.
@@ -152,7 +154,9 @@ async def source_status() -> list[tuple[int, int | None, int | None]]:
                     exp = (await cur.fetchone())[0]
             except aiosqlite.OperationalError:      # no leads table (fresh DB)
                 exp = None
-            async with db.execute("SELECT MAX(close_ts) FROM trades WHERE buid=?", (buid,)) as cur:
+            kind_sql, kind_args = ("", ()) if demo is None else (" AND is_demo=?", (1 if demo else 0,))
+            async with db.execute("SELECT MAX(close_ts) FROM trades WHERE buid=?" + kind_sql,  # nosec B608 — fixed strings
+                                  (buid, *kind_args)) as cur:
                 last = (await cur.fetchone())[0]
             out.append((buid, int(exp) if exp is not None else None, int(last) if last else None))
     return out

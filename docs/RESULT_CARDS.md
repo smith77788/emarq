@@ -41,7 +41,9 @@ One rhythm per channel (`channel_gap`): at least 45 minutes between scheduled po
 autopilot's digest, Live Hall evening and weekly tables. A post that comes too soon waits inside its
 two-hour window and goes out on the next tick after the gap.
 
-No source account or no trades → no post. `/postpreview [kind|all]` (owners only) sends the post to
+No source account or no trades → no post. While the autoposts are on, `channel_alerts` tells the
+owners (once, then at most daily while it lasts) when a source account never signed in to the bot,
+its sign-in expired, or it has no closed trade of the posted kind (demo or real) for 24 hours. `/postpreview [kind|all]` (owners only) sends the post to
 the owner's DM instead of the channel and takes no schedule slot.
 
 ## Caption rules (`channel_copy`)

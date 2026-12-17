@@ -446,6 +446,11 @@ async def scheduler_loop(bot) -> None:
             await runtime_flags.guarded(tick, bot)   # стоп-кран из админки
         except Exception as exc:  # noqa: BLE001 — тик не роняет цикл
             logger.error("channel autopost tick failed: %s", exc)
+        try:
+            from bot.services import channel_alerts
+            await channel_alerts.check(bot)          # счёт-источник вышел из бота / сутки без сделок → владельцам
+        except Exception as exc:  # noqa: BLE001
+            logger.error("channel source check failed: %s", exc)
         await asyncio.sleep(TICK_S)
 
 
