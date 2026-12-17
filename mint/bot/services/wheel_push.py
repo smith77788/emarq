@@ -60,6 +60,16 @@ def _save_fid(msg: Message | None) -> None:
         logger.warning("wheel push file_id cache write failed: %s", exc)
 
 
+_warned = False
+
+
+def _warn_missing() -> None:
+    global _warned
+    if not _warned:
+        _warned = True
+        logger.warning("wheel push: %s нет на диске — пуш уходит текстом без анимации", VIDEO)
+
+
 def build(lang: str, variant: int) -> tuple[str, InlineKeyboardMarkup]:
     """Текст + клава пуша на языке лида (fallback EN внутри t())."""
     set_current_lang(lang)
@@ -71,6 +81,9 @@ def build(lang: str, variant: int) -> tuple[str, InlineKeyboardMarkup]:
 async def send(bot: Bot, tg_id: int, lang: str, variant: int) -> Message:
     """Отправить МЕГА-пуш одному лиду (используется и превью для ШЕФа)."""
     text, kb = build(lang, variant)
+    if not VIDEO.is_file():   # видео нет в сборке → тот же текст с кнопкой, без анимации
+        _warn_missing()
+        return await bot.send_message(tg_id, text, reply_markup=kb)
     fid = _load_fid()
     if fid:
         try:
