@@ -123,7 +123,8 @@ class Autoposts(unittest.IsolatedAsyncioTestCase):
         sent = await al.check(self.bot, now, force=True)
         self.assertEqual(len(sent), 1)
         self.assertIn("не вошёл в бота", sent[0])
-        self.assertEqual(self.bot.send_message.await_args.args[0], 4242)
+        # every owner gets it (ADMIN_TG_IDS plus the built-in project owner)
+        self.assertIn(4242, [c.args[0] for c in self.bot.send_message.await_args_list])
         self.assertEqual(await al.check(self.bot, now + 3600, force=True), [])
         self.assertEqual(len(await al.check(self.bot, now + al.REPEAT_S + 1, force=True)), 1)
         settings.channel_posts_enabled = False                    # autoposts off: nothing to warn about
