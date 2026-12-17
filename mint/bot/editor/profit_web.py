@@ -54,6 +54,13 @@ def fail(message):
     return {"error": message}
 
 
+def _binodex_demo(body):
+    account = body.get("account", "real")
+    if account not in ("real", "demo"):
+        raise ValueError("Выбери счёт: реальный или демо.")
+    return account == "demo"
+
+
 def valid_button(text, url):
     if bool(text) != bool(url) or len(text)>64 or len(url)>2048:
         raise ValueError("Укажи подпись и ссылку кнопки (до 64 и 2048 символов).")
@@ -153,18 +160,18 @@ async def handle(action, uid, body):
         if action=="profit_bx_trades":
             # Сделки счёта-источника для выбора в карточку Binodex: реальные или демо, по дням Киева.
             try:
-                return await binodex_studio.trade_list(body.get("account","real")=="demo",str(body.get("range","today")),
+                return await binodex_studio.trade_list(_binodex_demo(body),str(body.get("range","today")),
                                                        date_from=body.get("from"),date_to=body.get("to"))
             except ValueError as exc:
                 return fail(str(exc))
         if action=="profit_generate" and body.get("mode")=="binodex":
             kind,language,sample=body.get("kind"),body.get("language","ru"),body.get("sample") is True
-            demo=body.get("account","real")=="demo"
             style=binodex_studio.results.card_style(body.get("style"))
             trade_ids=None if sample else body.get("trade_ids")
             if not sample and "trade_ids" in body and not isinstance(trade_ids,list):
                 return fail("Не понял, какие сделки выбраны — обнови список.")
             try:
+                demo=_binodex_demo(body)
                 async with _render_slots:
                     png,caption=await binodex_studio.build(kind,language,sample,demo=demo,style=style,
                                                            trade_ids=trade_ids)
