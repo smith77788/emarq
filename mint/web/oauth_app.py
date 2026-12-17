@@ -2194,9 +2194,8 @@ async def reg_login(request: web.Request) -> web.Response:
     pub_ip = ip if _is_public_ip(ip) else None
     from bot.services.track_url import ref_code
 
+    # Binodex assigns new users to the client's default campaign when the code is omitted.
     partner = ref_code()
-    if not partner and body.get("entry") == "platform":
-        return web.json_response({"ok": False, "error": "check"}, status=503)
     try:
         async with BrokerApi() as api:
             bundle = await api.email_login(
