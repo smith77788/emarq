@@ -175,9 +175,29 @@ function drawNotify(box,d){const opt=x=>x.key==="channel_post"?d.channel_kinds.m
  box.innerHTML=`<h2>Проверка доставки</h2><div class="card"><div class="mut" style="margin-bottom:6px">Каждая кнопка шлёт ОДНО уведомление этого типа только на твой тестовый аккаунт — мимо тумблеров и стоп-крана. Лидам и в канал ничего не уходит. Аккаунт должен один раз нажать /start в боте.</div>
  <div class="line" style="margin-top:0"><input id="ntid" inputmode="numeric" placeholder="Telegram ID тестового аккаунта" value="${esc(d.target||"")}" autocomplete="off"><button class="sm" id="ntsave">Сохранить</button></div>
  <div class="mut" style="margin-top:4px">${d.target?"Получатель проверок: "+esc(d.target):"Тестовый ID не сохранён — кнопки неактивны."}</div></div>
+ <div class="card"><h2>Итоги дня · личный пуш</h2>
+ <div class="mut">Диагностика и синтетический пример на этом экране. Ничего не отправляется в Telegram.</div>
+ <div class="line"><select id="ntresultslot" aria-label="Вариант итогов дня"><option value="morning">Утро</option><option value="evening">Вечер</option></select><button class="sm" id="ntresult">Проверить</button></div>
+ <div class="mut" id="ntresultstatus" role="status" style="white-space:pre-line"></div></div>
  <div class="card">${d.kinds.map(x=>{const o=opt(x);return `<div class="row"><div class="t"><div>${esc(x.title)}</div><div class="mut">${esc(x.hint)}</div><div class="mut" data-res="${x.key}"></div></div>
  ${o?`<select data-o="${x.key}" style="width:auto;margin-right:6px">${o.map(([k,l])=>`<option value="${esc(k)}">${esc(l)}</option>`).join("")}</select>`:""}
  <button class="sm" data-send="${x.key}" ${d.target?"":"disabled"}>Отправить</button></div>`}).join("")}</div>`;
+ const resultBtn=box.querySelector("#ntresult"), resultStatus=box.querySelector("#ntresultstatus"), resultSlot=box.querySelector("#ntresultslot");
+ resultBtn.onclick=async()=>{resultBtn.disabled=true;resultSlot.disabled=true;resultStatus.textContent="Проверяю…";
+  try{
+   const x=await api("notify_result_preview",{slot:resultSlot.value},true);
+   if(x.error){resultStatus.textContent="⚠️ "+x.error;return}
+   const route={halted:"На паузе стоп-краном",dispatcher:"Активен диспетчер основы",legacy:"Активен планировщик итогов дня",off:"Оба маршрута выключены"};
+   const messages=[x.label,route[x.route]||"Маршрут не определён"];
+   if(x.assets_unavailable)messages.push("Не удалось прочитать ресурсы генератора");
+   else if(x.missing_fonts.length)messages.push("Нет файлов шрифтов: "+x.missing_fonts.join(", "));
+   else messages.push("Файлы шрифтов найдены");
+   if(!x.playwright_installed)messages.push("Компонент рендера не установлен");
+   if(x.example)messages.push(x.example.pair+" · "+x.example.cycles+" циклов · "+new Intl.NumberFormat("ru-RU",{style:"currency",currency:"USD"}).format(x.example.simulated_total_cents/100)+" (симуляция)");
+   messages.push("Рендер и доставка в Telegram не проверялись.");
+   resultStatus.textContent=messages.join("\n");
+  }catch(e){resultStatus.textContent="⚠️ "+e.message}finally{resultBtn.disabled=false;resultSlot.disabled=false}
+ };
  box.querySelector("#ntsave").onclick=async()=>{const r=await api("notify_test_target",{tg_id:box.querySelector("#ntid").value});if(r.saved){haptic();toast("Тестовый ID сохранён");drawNotify(box,r)}};
  box.querySelectorAll("[data-send]").forEach(b=>b.onclick=async()=>{const k=b.dataset.send,sel=box.querySelector(`[data-o="${k}"]`),res=box.querySelector(`[data-res="${k}"]`);
   const extra={kind:k};if(sel)extra[k==="channel_post"?"post_kind":"variant"]=sel.value;

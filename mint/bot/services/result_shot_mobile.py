@@ -17,6 +17,8 @@ from pathlib import Path
 
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
 SPRITES = json.loads((ASSETS / "binsprites.json").read_text())
+RESULT_FONTS = ("Gilroy-Regular.woff2", "Gilroy-Medium.woff2",
+                "Gilroy-SemiBold.woff2", "Gilroy-Bold.woff2")
 
 # ── точные цвета платформы ──
 PAGE   = "#232A3B"            # фон страницы (rgb 35,42,59)
@@ -160,10 +162,10 @@ def _html(base: str, quote: str, trades: list[dict]) -> str:
                        "clock-circle", "flag", "stopwatch", "close"])
     return f'''<!doctype html><html><head><meta charset="utf-8">
 <style>
-@font-face{{font-family:Gilroy;src:url(data:font/woff2;base64,{_b64_font("Gilroy-Regular.woff2")}) format("woff2");font-weight:400}}
-@font-face{{font-family:Gilroy;src:url(data:font/woff2;base64,{_b64_font("Gilroy-Medium.woff2")}) format("woff2");font-weight:500}}
-@font-face{{font-family:Gilroy;src:url(data:font/woff2;base64,{_b64_font("Gilroy-SemiBold.woff2")}) format("woff2");font-weight:600}}
-@font-face{{font-family:Gilroy;src:url(data:font/woff2;base64,{_b64_font("Gilroy-Bold.woff2")}) format("woff2");font-weight:700}}
+@font-face{{font-family:Gilroy;src:url(data:font/woff2;base64,{_b64_font(RESULT_FONTS[0])}) format("woff2");font-weight:400}}
+@font-face{{font-family:Gilroy;src:url(data:font/woff2;base64,{_b64_font(RESULT_FONTS[1])}) format("woff2");font-weight:500}}
+@font-face{{font-family:Gilroy;src:url(data:font/woff2;base64,{_b64_font(RESULT_FONTS[2])}) format("woff2");font-weight:600}}
+@font-face{{font-family:Gilroy;src:url(data:font/woff2;base64,{_b64_font(RESULT_FONTS[3])}) format("woff2");font-weight:700}}
 *{{margin:0;padding:0;box-sizing:border-box}}
 html{{background:#fff}}
 body{{background:transparent;font-family:Gilroy,sans-serif;width:393px;color:{WHITE};-webkit-font-smoothing:antialiased}}
