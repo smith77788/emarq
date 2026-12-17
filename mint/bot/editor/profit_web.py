@@ -112,7 +112,8 @@ async def handle(action, uid, body):
         if action=="profit_config":
             from bot.config import settings
             cfg=await store.channel()
-            platform=str(settings.broker_platform_url).strip()
+            from bot.services.track_url import with_ref
+            platform=with_ref(str(settings.broker_platform_url).strip())
             try:
                 valid_button("Платформа",platform)
             except ValueError:

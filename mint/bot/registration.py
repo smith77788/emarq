@@ -28,7 +28,7 @@ from pathlib import Path
 from urllib.parse import quote, urlparse
 
 from bot.config import settings
-from bot.services.track_url import set_current_tg, tracked
+from bot.services.track_url import set_current_tg, tracked, with_ref
 from bot.db.database import (
     count_referrals, create_oauth_state, ensure_lead, get_lead, get_tokens,
     grant_welcome, is_live_unlocked, pop_popup, referral_stats, set_mode,
@@ -1556,7 +1556,7 @@ async def _open_pay_core(bot, chat_id: int, tg_id: int, state: FSMContext, mode:
         return
     tok = await create_oauth_state(tg_id, mode)  # purpose-bound (deposit|withdraw)
     pay_url = f"{_pay_base()}/pay?state={tok}&mode={mode}"
-    platform_url = settings.partner_ref_url or settings.broker_platform_url
+    platform_url = with_ref(settings.partner_ref_url or settings.broker_platform_url)
     if mode == "deposit":
         await _enter_c2(tg_id)
         here, there, text, ico = (t("btn_pay_dep_here"), t("btn_pay_dep_there"),
@@ -1654,7 +1654,7 @@ async def _open_warmup(cb: CallbackQuery, state: FSMContext) -> None:
         return
     tok = await create_oauth_state(cb.from_user.id, "deposit")
     pay_url = f"{_pay_base()}/pay?state={tok}&mode=deposit"
-    platform_url = settings.partner_ref_url or settings.broker_platform_url
+    platform_url = with_ref(settings.partner_ref_url or settings.broker_platform_url)
     await _enter_c2(cb.from_user.id)
     await show_screen(cb.bot, cb.message.chat.id, cb.from_user.id, _warmup_text(),
                       _warmup_kb(pay_url, platform_url),

@@ -9,12 +9,37 @@ from __future__ import annotations
 import contextvars
 import hashlib
 import hmac
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from bot.config import settings
 
 KINDS = ("mgr", "plat")
 _cur_tg: contextvars.ContextVar[int | None] = contextvars.ContextVar("track_tg", default=None)
+
+
+def with_ref(url: str) -> str:
+    """Pin our partner link code (``r=<PARTNER_CODE>``) on a Binodex platform URL.
+
+    Any visitor who registers from such a link is credited to us, even when they
+    are not signed in yet (e.g. the terminal opened in Telegram's browser, or a
+    channel button). Only URLs on the platform host are touched; a URL that already
+    carries ``r``/``ref`` or a ``/smart/<code>`` link, a third-party tracker and an
+    empty PARTNER_CODE are returned unchanged."""
+    code = (settings.partner_code or "").strip()
+    if not url or not code:
+        return url
+    try:
+        parts = urlsplit(url)
+        plat_host = (urlsplit(settings.broker_platform_url).hostname or "").lower()
+        host = (parts.hostname or "").lower()
+    except ValueError:
+        return url
+    if not plat_host or host.removeprefix("www.") != plat_host.removeprefix("www."):
+        return url
+    query = parse_qsl(parts.query, keep_blank_values=True)
+    if parts.path.startswith("/smart/") or any(k in ("r", "ref") for k, _ in query):
+        return url
+    return urlunsplit(parts._replace(query=urlencode([*query, ("r", code)])))
 
 
 def set_current_tg(tg_id: int | None) -> None:
@@ -44,7 +69,7 @@ def target(kind: str) -> str:
             return ""
         # Older overrides sometimes contain only the domain. Never send the
         # menu to the marketing root or forward a URL fragment.
-        return urlunsplit(dest._replace(path=dest.path if dest.path not in ("", "/") else "/trade"))
+        return with_ref(urlunsplit(dest._replace(path=dest.path if dest.path not in ("", "/") else "/trade")))
     return ""
 
 
