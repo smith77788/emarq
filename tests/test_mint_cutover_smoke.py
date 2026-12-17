@@ -185,7 +185,8 @@ async def test_new_entrypoint_handles_start_premium_ui_and_web(tmp_path, databas
             # «Платформа» opens the terminal in Telegram's built-in browser (its menu breaks in the Mini App).
             plat = await client.get("/out/plat")
             assert plat.status_code == 200 and 'binodex.app/trade' in plat.text
-            assert "w.openLink(a.href" in plat.text and "location.replace(a.href)" in plat.text
+            assert "w.openLink(open" in plat.text and "location.replace(a.href)" in plat.text
+            assert 'data-intent="intent://binodex.app/trade' in plat.text
             assert plat.headers["Referrer-Policy"] == "no-referrer"
     finally:
         if process.returncode is None:

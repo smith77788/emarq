@@ -21,7 +21,7 @@ import logging
 import re
 import time
 from datetime import datetime, timezone
-from urllib.parse import parse_qsl, quote
+from urllib.parse import parse_qsl, quote, urlsplit
 from zoneinfo import ZoneInfo
 
 from aiohttp import web
@@ -209,19 +209,41 @@ async def out_generic(request: web.Request) -> web.Response:
                 f'setTimeout(function(){{location.replace("{dst}")}},1200);</script></body>')
         return web.Response(text=page, content_type="text/html")
     if kind == "plat":
-        return web.Response(text=_PLAT_PAGE.replace("@@HREF@@", html.escape(dst, quote=True)),
+        base = (settings.webapp_base or "").rstrip("/")
+        page = (_PLAT_PAGE.replace("@@HREF@@", html.escape(dst, quote=True))
+                .replace("@@INTENT@@", html.escape(_android_intent(dst), quote=True))
+                .replace("@@OPEN@@", html.escape(f"{base}/out/plat" if base.startswith("https://") else dst,
+                                                 quote=True)))
+        return web.Response(text=page,
                             content_type="text/html",
                             headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
     raise web.HTTPFound(dst)
 
 
+def _android_intent(url: str) -> str:
+    """intent:// form of an https URL: Android hands it to the phone's own browser (Chrome etc.),
+    also from inside Telegram's in-app browser. browser_fallback_url = the same https URL."""
+    parts = urlsplit(url)
+    if parts.scheme != "https" or not parts.netloc:
+        return url
+    q = f"?{parts.query}" if parts.query else ""
+    return (f"intent://{parts.netloc}{parts.path}{q}#Intent;scheme=https;"
+            f"action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;"
+            f"S.browser_fallback_url={quote(url, safe='')};end")
+
+
 # This is the existing Telegram menu URL, including already-issued menu buttons.
-# Inside the Mini App the terminal is NOT loaded in this webview: on binodex.app the
-# Profile / Withdraw / Support / product-switch screens fail in every Telegram Mini App
-# webview («Не удалось загрузить …», also in Binodex's own bot) while they work in a
-# browser. So the page offers one tap that opens the terminal in Telegram's built-in
-# browser (WebApp.openLink works only in response to a user tap, so no auto-open and
-# no self-close). Outside a Mini App (url buttons, plain browser) it just navigates.
+# On binodex.app the Profile / Withdraw / Support / Digital Options screens fail in every
+# Telegram webview: the Mini App and Telegram's own in-app browser alike («Не удалось загрузить
+# binodex.app»), while they work in the phone's browser. So the terminal is always sent to the
+# phone's browser:
+# - inside the Mini App, one tap calls WebApp.openLink on this same page (openLink takes only
+#   https and needs a user gesture); Telegram opens it in its in-app browser or in the phone's
+#   browser, depending on the user's Telegram setting;
+# - outside the Mini App (that browser, url buttons), on Android the page hands the terminal to
+#   the phone's browser with an intent:// link, so Telegram's in-app browser cannot keep it; if
+#   nothing took it within 1.5 s (page still visible), it opens the terminal right here. iOS and
+#   desktop just navigate.
 # The signed launch data stays on our origin; only the bare terminal URL is opened.
 _PLAT_PAGE = """<!doctype html><html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -234,21 +256,30 @@ font-weight:700;font-size:18px;text-decoration:none}
 #hint{color:#9fb0c7;font-size:14px;line-height:1.45;max-width:340px}
 #back{color:#3DF5A6;font-size:15px;text-decoration:none;padding:8px}</style></head>
 <body><div class="w"><p role="status" id="status">Торговая платформа Binodex</p>
-<a id="terminal" href="@@HREF@@">Открыть платформу ↗</a>
+<a id="terminal" href="@@HREF@@" data-open="@@OPEN@@" data-intent="@@INTENT@@">Открыть платформу ↗</a>
 <div id="hint"></div><a id="back" href="#" hidden>Вернуться в бот</a></div>
 <script>
 (function () {
   var a = document.getElementById("terminal"), w = null;
   try { w = window.Telegram && window.Telegram.WebApp; } catch (e) {}
   var miniApp = !!(w && w.platform && w.platform !== "unknown");
-  if (!miniApp) { location.replace(a.href); return; }
+  if (!miniApp) {
+    var intent = a.getAttribute("data-intent") || "";
+    if (/Android/i.test(navigator.userAgent || "") && intent.indexOf("intent://") === 0) {
+      setTimeout(function () { if (!document.hidden) location.replace(a.href); }, 1500);
+      location.href = intent;
+      return;
+    }
+    location.replace(a.href); return;
+  }
   try { w.ready(); } catch (e) {}
   var hint = document.getElementById("hint"), back = document.getElementById("back");
+  var open = a.getAttribute("data-open") || a.href;
   a.addEventListener("click", function (ev) {
     ev.preventDefault();
-    try { w.openLink(a.href, { try_instant_view: false }); }
+    try { w.openLink(open, { try_instant_view: false }); }
     catch (e) { location.href = a.href; return; }
-    hint.textContent = "Платформа открывается во встроенном браузере Telegram. Если ничего не произошло, нажми кнопку ещё раз.";
+    hint.textContent = "Платформа открывается в браузере. Если ничего не произошло, нажми кнопку ещё раз.";
     back.hidden = false;
   });
   back.addEventListener("click", function (ev) { ev.preventDefault(); try { w.close(); } catch (e) {} });
