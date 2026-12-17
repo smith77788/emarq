@@ -21,7 +21,7 @@ import logging
 import re
 import time
 from datetime import datetime, timezone
-from urllib.parse import parse_qsl, quote, urlencode, urlsplit
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
 from aiohttp import web
@@ -1720,6 +1720,10 @@ _REG_APP_PAGE = r"""<!doctype html><html lang="@@LANG@@" dir="@@DIR@@"><head><me
  input:focus{border-color:#3DF5A6}
  #regional label{margin:14px 0 0;font-size:13px;line-height:1.45;letter-spacing:normal;text-transform:none;color:#c5d9ce;cursor:pointer}
  #use-region{width:17px;height:17px;margin:0 7px 0 0;vertical-align:middle;accent-color:#3df5a6}
+ #sections a{display:block;padding:14px 12px;margin-top:8px;border:1px solid #294438;
+  background:#15231d;border-radius:12px;color:#e8fff4;font-weight:600;text-decoration:none}
+ #sections a:focus-visible,#sections a:active{outline:2px solid #3df5a6}
+ #sections a::after{content:"›";float:right;color:#3df5a6}
  input.code{letter-spacing:.4em;text-align:center;font-weight:700;font-size:22px}
  button{width:100%;margin-top:18px;background:#3DF5A6;color:#07130d;font-weight:800;font-size:16px;
   border:0;border-radius:13px;padding:16px;cursor:pointer;transition:opacity .15s}
@@ -1769,6 +1773,7 @@ _REG_APP_PAGE = r"""<!doctype html><html lang="@@LANG@@" dir="@@DIR@@"><head><me
   <h1>@@PLATFORM_TITLE@@</h1>
   <p class="sub">@@RESUME_NOTE@@</p>
   <button id="b-resume">@@PLATFORM_TITLE@@ →</button>
+  <nav id="sections">@@SECTIONS@@</nav>
  </div>
 </div></div>
 <script>
@@ -1869,6 +1874,14 @@ function _showResume(links){
 // Telegram Mini App webview but work in a browser, so inside Telegram the terminal opens
 // in Telegram's built-in browser (as PR #133/#143 did). openLink works only on a user
 // tap, which is why this runs from the resume button. Outside Telegram: plain navigation.
+// Direct section links load each Binodex page as a new document in this window
+// (PR #159): their in-site menu fails here, a direct page load does not.
+document.querySelectorAll("#sections a[data-regional]").forEach(function(a){
+ a.addEventListener("click",function(ev){
+  var region=document.getElementById("regional");
+  if(region&&!region.hidden&&regional.checked){ev.preventDefault();location.href=a.dataset.regional;}
+ });
+});
 function _inTelegram(){
  try{return !!(tg&&typeof tg.openLink==="function"&&tg.platform&&tg.platform!=="unknown");}catch(e){return false;}
 }
@@ -1997,6 +2010,45 @@ def _regional_terminal(terminal: str) -> str:
     return "https://binrus.org/trade?" + urlencode(params + [("noredirect", "1")])
 
 
+# Binodex routes that open when loaded directly in the Telegram window (PR #159).
+_SECTION_ROUTES = (("Options", ""), ("Forex", "/forex"), ("Futures", "/features"),
+                   ("Predictions", "/predictions"), ("tab_profile", "/profile"),
+                   ("withdraw", None), ("tab_support", "/payments/support"))
+
+
+def _platform_sections(lang: str) -> list[tuple[str, str, str]]:
+    """(label, href, regional href) for each section; withdraw uses our Pay SDK page."""
+    from bot.services.track_url import target
+    from web.cabinet_app import texts
+
+    terminal = target("plat")
+    if not terminal:
+        return []
+    labels = texts(lang)
+    url = urlsplit(terminal)
+    regional = _regional_terminal(terminal)
+    out = []
+    for key, suffix in _SECTION_ROUTES:
+        label = labels.get(key, key)
+        if suffix is None:
+            out.append((label, f"/pay-app?mode=withdraw&lang={quote(lang)}", ""))
+            continue
+        path = url.path.rstrip("/") + suffix
+        href = urlunsplit(url._replace(path=path))
+        alt = urlunsplit(urlsplit(regional)._replace(path=path)) if regional else ""
+        out.append((label, href, alt))
+    return out
+
+
+def _sections_html(lang: str) -> str:
+    parts = []
+    for label, href, alt in _platform_sections(lang):
+        extra = f' data-regional="{html.escape(alt, quote=True)}"' if alt else ""
+        parts.append(f'<a href="{html.escape(href, quote=True)}" referrerpolicy="no-referrer"{extra}>'
+                     f"{html.escape(label)}</a>")
+    return "".join(parts)
+
+
 def _reg_app_render(lang: str, mascot: bool = False) -> str:
     from bot.i18n import SUPPORTED_LANGS, LANG_LABELS
     from bot.services.track_url import target
@@ -2014,6 +2066,7 @@ def _reg_app_render(lang: str, mascot: bool = False) -> str:
         "@@RESUME_NOTE@@": ("Аккаунт уже подключён к MINT. Binodex может отдельно попросить войти."
                            if lang == "ru" else
                            "Your account is already linked to MINT. Binodex may ask you to sign in separately."),
+        "@@SECTIONS@@": _sections_html(lang),
         "@@HAS_REGION@@": json.dumps(bool(_regional_terminal(target("plat")))),
         "@@REGIONAL@@": ("Если вкладки не открываются, использовать российский сайт Binodex (binrus.org). "
                          "Может потребоваться повторный вход." if lang == "ru" else
