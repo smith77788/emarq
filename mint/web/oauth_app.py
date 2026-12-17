@@ -21,7 +21,7 @@ import logging
 import re
 import time
 from datetime import datetime, timezone
-from urllib.parse import parse_qsl, quote
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 from zoneinfo import ZoneInfo
 
 from aiohttp import web
@@ -240,6 +240,24 @@ async def health(_request: web.Request) -> web.Response:
 
 # ─────────────────────────── deposit widget ────────────────────────────────
 
+# Telegram carries launch context across same-origin Mini App pages. Read
+# existing values only; the server verifies them on every payment request.
+_PAY_INIT_DATA_JS = """function payInitData() {
+  try {
+    const data = window.Telegram?.WebApp?.initData;
+    if (typeof data === "string" && data) return data;
+  } catch (e) {}
+  try {
+    const data = new URLSearchParams(location.hash.slice(1)).get("tgWebAppData");
+    if (data) return data;
+  } catch (e) {}
+  try {
+    const data = JSON.parse(sessionStorage.getItem("__telegram__initParams") || "null")?.tgWebAppData;
+    if (typeof data === "string" && data) return data;
+  } catch (e) {}
+  return "";
+}"""
+
 _PAY_PAGE = """<!doctype html><html lang="{lang}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
@@ -359,8 +377,10 @@ _PAY_PAGE = """<!doctype html><html lang="{lang}"><head><meta charset="utf-8">
   }});
   window.addEventListener("error", (e) => evt("jserr", e.message));
   window.addEventListener("unhandledrejection", (e) => evt("jserr", e.reason && (e.reason.message || e.reason)));
+  {pay_init_data_js}
   let tgdata = "";
   try {{ Telegram.WebApp.ready(); Telegram.WebApp.expand(); tgdata = Telegram.WebApp.initData || ""; }} catch (e) {{}}
+  if (mode === "withdraw" && !tgdata) tgdata = payInitData();
   document.getElementById("exitbtn").addEventListener("click", (ev) => {{ ev.preventDefault(); closeApp(); }});
   document.getElementById("platbtn").addEventListener("click", (ev) => {{
     try {{ Telegram.WebApp.openLink(new URL(ev.currentTarget.getAttribute("href"), location.href).href);
@@ -848,6 +868,7 @@ async def pay_page(request: web.Request) -> web.Response:
                 if elem_js else "")
     _mgr_url = _manager_url()  # из админки; пусто → блок «Проблемы с оплатой?» скрыт (не ведёт в бот)
     html = _PAY_PAGE.format(sdk=PAY_SDK_URL, elem_js=elem_js, elem_css=elem_css, state=state, mode=mode, lang=lang, sdk_lang=_widget_lang(lang), mascot=mascot,
+                            pay_init_data_js=_PAY_INIT_DATA_JS,
                             title=t("pay_title", lang=lang), loader=t("pay_loader", lang=lang),
                             fail=t("pay_fail", lang=lang), done=t("pay_done", lang=lang),
                             back=_html_escape(t("page_back", lang=lang)),
@@ -959,6 +980,7 @@ _PAY_APP_PAGE = """<!doctype html><html lang="@@LANG@@"><head><meta charset="utf
 </style></head><body><div id="m">@@LOADER@@</div>
 <script>
 (function(){
+  @@PAY_INIT_DATA_JS@@
   var tg=null, d="", m=document.getElementById("m");
   // ШЕФ 26.11 (нет тупиков): ошибка → текст + кнопка выхода в бота (закрывает апку)
   function fail(){
@@ -969,8 +991,9 @@ _PAY_APP_PAGE = """<!doctype html><html lang="@@LANG@@"><head><meta charset="utf
     m.appendChild(b);
   }
   try{ tg=Telegram.WebApp; tg.ready(); tg.expand(); d=tg.initData||""; }catch(e){}
-  if(!d){ fail(); return; }
   var mode=(new URLSearchParams(location.search).get("mode")==="withdraw")?"withdraw":"deposit";
+  if(mode==="withdraw"&&!d)d=payInitData();
+  if(!d){ fail(); return; }
   fetch("/api/dep-auth",{method:"POST",headers:{"Content-Type":"application/json"},
                          body:JSON.stringify({tgdata:d,mode:mode})})
   .then(function(r){ return r.json().catch(function(){ return {}; }); })
@@ -991,6 +1014,7 @@ async def pay_app_page(request: web.Request) -> web.Response:
     raw = (request.query.get("lang") or "").lower()   # перевыпуск старой кнопки несёт язык лида
     lang = next((x for x in SUPPORTED_LANGS if x.lower() == raw), None) or _lang_from_request(request)
     page = (_PAY_APP_PAGE
+            .replace("@@PAY_INIT_DATA_JS@@", _PAY_INIT_DATA_JS)
             .replace("@@LANG@@", html.escape(lang, quote=True))
             .replace("@@TITLE@@", html.escape(t("pay_title", lang=lang)))
             .replace("@@LOADER@@", html.escape(t("pay_loader", lang=lang)))
@@ -1696,6 +1720,8 @@ _REG_APP_PAGE = r"""<!doctype html><html lang="@@LANG@@" dir="@@DIR@@"><head><me
  input{width:100%;background:#0b100e;border:1px solid rgba(255,255,255,.12);border-radius:13px;
   color:#F2FFF9;font-size:17px;padding:15px 16px;outline:none;transition:border-color .15s}
  input:focus{border-color:#3DF5A6}
+ #regional label{margin:14px 0 0;font-size:13px;line-height:1.45;letter-spacing:normal;text-transform:none;color:#c5d9ce;cursor:pointer}
+ #use-region{width:17px;height:17px;margin:0 7px 0 0;vertical-align:middle;accent-color:#3df5a6}
  input.code{letter-spacing:.4em;text-align:center;font-weight:700;font-size:22px}
  button{width:100%;margin-top:18px;background:#3DF5A6;color:#07130d;font-weight:800;font-size:16px;
   border:0;border-radius:13px;padding:16px;cursor:pointer;transition:opacity .15s}
@@ -1733,6 +1759,9 @@ _REG_APP_PAGE = r"""<!doctype html><html lang="@@LANG@@" dir="@@DIR@@"><head><me
   <label>@@CODE_LABEL@@</label>
   <input id="code" class="code" type="text" inputmode="numeric" autocomplete="one-time-code"
    maxlength="6" placeholder="------">
+  <div id="regional" hidden>
+   <label><input type="checkbox" id="use-region">@@REGIONAL@@</label>
+  </div>
   <button id="b2">@@CODE_BTN@@</button>
   <div class="err" id="e2"></div>
   <div class="hint">@@RESEND@@</div>
@@ -1754,6 +1783,10 @@ try{
  if(_cand && _cand.split("-")[0]!==_cur.split("-")[0]){
   location.replace("/reg-app?lang="+encodeURIComponent(_cand)+"@@MQ@@"+entryQuery); }
 }catch(e){}
+const regional = document.getElementById("use-region");
+if (platformEntry && tg && tg.platform === "android" && @@HAS_REGION@@) {
+  document.getElementById("regional").hidden = false;
+}
 var _ls=document.getElementById("lang");
 if(_ls)_ls.onchange=function(){location.replace("/reg-app?lang="+encodeURIComponent(this.value)+"@@MQ@@"+entryQuery);};
 // Минти — талисман MINT: монета-Lottie + реплики по шагам (только если сервер отдал MI)
@@ -1830,7 +1863,7 @@ $("b2").onclick=async function(){
  this.disabled=true;
  try{
   const result = await post("/api/reg/login", {
-    tgdata:idata(), email:S.email, code:cd, entry:platformEntry ? "platform" : ""
+    tgdata:idata(), email:S.email, code:cd, regional:regional.checked, entry:platformEntry ? "platform" : ""
   });
   _rclear();
   if (result.terminal) {
@@ -1906,8 +1939,20 @@ def _minti_lines(lang: str, prefix: str = "mi_") -> dict[str, str] | None:
     return out
 
 
+def _regional_terminal(terminal: str) -> str:
+    """Only transfer public attribution to the RU primary from Binodex /config."""
+    url = urlsplit(terminal)
+    if (url.scheme, url.netloc, url.path) != ("https", "binodex.app", "/trade") or url.fragment:
+        return ""
+    params = parse_qsl(url.query, keep_blank_values=True)
+    if any(key not in {"r", "ref"} for key, _ in params):
+        return ""
+    return "https://binrus.org/trade?" + urlencode(params + [("noredirect", "1")])
+
+
 def _reg_app_render(lang: str, mascot: bool = False) -> str:
     from bot.i18n import SUPPORTED_LANGS, LANG_LABELS
+    from bot.services.track_url import target
     mi = _minti_lines(lang) if mascot else None
     mascot_html = ('<div class="mi"><div class="coin" id="mic"></div>'
                    f'<div class="bub"><div class="nm">{html.escape(mi.get("name", "MINTI"))}</div>'
@@ -1918,6 +1963,10 @@ def _reg_app_render(lang: str, mascot: bool = False) -> str:
         for l in SUPPORTED_LANGS
     )
     repl = {
+        "@@HAS_REGION@@": json.dumps(bool(_regional_terminal(target("plat")))),
+        "@@REGIONAL@@": ("Если вкладки не открываются, использовать российский сайт Binodex (binrus.org). "
+                         "Может потребоваться повторный вход." if lang == "ru" else
+                         "If tabs fail, use the Russian Binodex site (binrus.org). You may need to sign in again."),
         "@@LANGOPTS@@": lang_opts,
         "@@LANG@@": html.escape(lang, quote=True),
         "@@DIR@@": "rtl" if lang in _REG_RTL_LANGS else "ltr",
@@ -2163,6 +2212,8 @@ async def reg_login(request: web.Request) -> web.Response:
     terminal = None
     if body.get("entry") == "platform":
         terminal = target("plat")
+        if body.get("regional") is True:
+            terminal = _regional_terminal(terminal)
         if not terminal:
             return web.json_response({"ok": False, "error": "check"}, status=503)
 
