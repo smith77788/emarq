@@ -12,8 +12,12 @@ POST /api/cabinet/{action}    — {tgdata, ...}: подпись initData на К
      trades                   — открытые сделки и история: GET /broker/user/trades.
      open                     — открыть сделку: POST /broker/user/trades (демо или реал).
 
-Режимы Forex, Futures и Predictions Broker API открывает только через Socket.IO (REST там —
-только чтение), поэтому здесь их нет: см. docs/references/broker-api, разделы Futures/Forex.
+     fx_pairs / fx_state / fx_order / fx_close — Forex через сокет Broker API (web.cabinet_modes,
+                                 bot.services.broker_sessions): REST там только читает.
+     copy_leaders / copy_leader / copy_mine / copy_start / copy_stop — копи-трейдинг
+                                 (web.cabinet_copy): /broker/user/copy/*, только реальный счёт.
+     pr_events / pr_event / pr_book / pr_order / pr_cancel — рынки предсказаний (web.cabinet_predict):
+                                 каталог REST, цены — публичный сокет коэффициентов, сделки — сокет.
 
 Оформление MINT, с явной строкой, что счёт и деньги хранятся в Binodex. Только реальные данные
 API этого лида: ничего не досчитываем и не приукрашиваем. Токен — только на сервере.
@@ -35,16 +39,22 @@ from aiohttp import web
 
 from bot.config import settings
 from bot.db.database import get_lead, log_action
-from bot.services import bot_links
+from bot.services import bot_links, broker_sessions, predict_odds
 from bot.services.auth import with_token
 from bot.services.broker_api import BrokerApi, BrokerError
+from web import cabinet_copy, cabinet_modes, cabinet_predict
+from web.cabinet_modes import (  # noqa: F401 — _open_locks/_recent_open re-exported for tests
+    TradeRejected, _as_bool, _open_locks, _recent_open, once,
+)
 
 logger = logging.getLogger("binodex.cabinet")
 
 _INITDATA_MAX_AGE_S = 6 * 3600   # кабинет держат открытым; подпись проверяется на каждый запрос
 _NO_STORE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
              "Referrer-Policy": "no-referrer"}
-_ACTIONS = {"me", "pairs", "chart", "trades", "open"}
+_ACTIONS = {"me", "pairs", "chart", "trades", "open", "fx_pairs", "fx_state", "fx_order", "fx_close",
+            "copy_leaders", "copy_leader", "copy_mine", "copy_start", "copy_stop",
+            "pr_events", "pr_event", "pr_book", "pr_order", "pr_cancel"}
 _UI = Path(__file__).with_name("cabinet_ui")
 _LOCALES_PATH = Path(__file__).resolve().parent.parent / "bot" / "i18n" / "cabinet_locales.json"
 _LOCALES: dict[str, dict[str, str]] = json.loads(_LOCALES_PATH.read_text(encoding="utf-8"))
@@ -145,15 +155,6 @@ async def me(tg_id: int, lang: str) -> dict[str, Any]:
 
 # ───────────────────────────── trading (digital options) ─────────────────────────────
 
-class TradeRejected(Exception):
-    """A trade request we (or Binodex) refused; ``reason`` maps to a localized text."""
-
-    def __init__(self, reason: str, status: int = 400) -> None:
-        super().__init__(reason)
-        self.reason = reason
-        self.status = status
-
-
 _PAIR_KEYS = ("id", "symbol", "is_otc", "type", "digits", "payout", "max_payout",
               "min_timeframe", "max_timeframe", "scheduled_until")
 _TRADE_KEYS = ("id", "asset_id", "action", "amount", "payout", "profit", "potential_profit",
@@ -163,10 +164,7 @@ _CHART_INTERVALS = {"5s", "15s", "30s", "1m", "5m"}
 _PAIRS_TTL_S = 20
 _pairs_cache: tuple[float, list[dict[str, Any]]] = (0.0, [])
 _AMOUNT_RE = re.compile(r"^\d{1,9}(\.\d{1,2})?$")
-_DEDUP_S = 30
 _CURRENCIES = ("USD", "EUR", "UAH", "RUB")   # Basics → Currency
-_open_locks: dict[int, asyncio.Lock] = {}
-_recent_open: dict[tuple[int, str], tuple[float, dict[str, Any]]] = {}
 
 # Broker API error ``field`` → our reason key (texts e_*). Anything else → e_trade.
 _FIELD_REASON = {"amount": "e_amount", "trading": "e_trading", "rate_limit": "e_rate",
@@ -190,10 +188,6 @@ async def pairs() -> list[dict[str, Any]]:
 
 def _trade_view(r: Any) -> dict[str, Any] | None:
     return {k: r[k] for k in _TRADE_KEYS if k in r} if isinstance(r, dict) else None
-
-
-def _as_bool(v: Any) -> bool | None:
-    return v if isinstance(v, bool) else None
 
 
 def parse_amount(raw: Any) -> Decimal | None:
@@ -237,26 +231,16 @@ async def open_trade(tg_id: int, body: dict[str, Any]) -> dict[str, Any]:
     if not (lo and hi and lo <= duration <= hi):
         raise TradeRejected("e_duration")
 
-    if len(_open_locks) > 50_000:   # bounded: drop idle locks only
-        for k in [k for k, v in _open_locks.items() if not v.locked()]:
-            _open_locks.pop(k, None)
-    lock = _open_locks.setdefault(tg_id, asyncio.Lock())
-    async with lock:
-        now = time.monotonic()
-        for k in [k for k, (ts, _r) in _recent_open.items() if now - ts > _DEDUP_S]:
-            _recent_open.pop(k, None)
-        seen = _recent_open.get((tg_id, nonce))
-        if seen is not None:          # a double tap / retried request: never open twice
-            return seen[1]
-        payload = {"asset_id": asset_id, "amount": _json_amount(amount), "action": action,
-                   "duration": duration, "is_demo": is_demo}
-        if currency:   # the currency the stake was typed in; a switched account is refused
-            payload["currency"] = currency
+    payload = {"asset_id": asset_id, "amount": _json_amount(amount), "action": action,
+               "duration": duration, "is_demo": is_demo}
+    if currency:   # the currency the stake was typed in; a switched account is refused
+        payload["currency"] = currency
 
-        async def send(token: str) -> dict[str, Any]:
-            async with BrokerApi() as api:
-                return await api.open_trade(token, payload)
+    async def send(token: str) -> dict[str, Any]:
+        async with BrokerApi() as api:
+            return await api.open_trade(token, payload)
 
+    async def go() -> dict[str, Any]:
         try:
             opened = await with_token(tg_id, send)
         except BrokerError as exc:
@@ -268,10 +252,10 @@ async def open_trade(tg_id: int, body: dict[str, Any]) -> dict[str, Any]:
             raise
         if opened is None:
             return {"need": "login"}
-        result = {"trade": _trade_view(opened)}
-        _recent_open[(tg_id, nonce)] = (now, result)
         logger.info("cabinet trade opened tg=%s id=%s demo=%s", tg_id, opened.get("id"), is_demo)
-        return result
+        return {"trade": _trade_view(opened)}
+
+    return await once(tg_id, nonce, go)
 
 
 async def trades(tg_id: int, body: dict[str, Any]) -> dict[str, Any]:
@@ -320,7 +304,26 @@ async def handle(action: str, tg_id: int, lang: str, body: dict[str, Any]) -> di
         return await trades(tg_id, body)
     if action == "open":
         return await open_trade(tg_id, body)
+    if action == "fx_pairs":
+        return {"pairs": await cabinet_modes.fx_pairs()}
+    if action == "fx_state":
+        return await cabinet_modes.fx_state(tg_id, body)
+    if action == "fx_order":
+        return await cabinet_modes.fx_order(tg_id, body)
+    if action == "fx_close":
+        return await cabinet_modes.fx_close(tg_id, body)
+    if action in _COPY:
+        return await _COPY[action](tg_id, body)
+    if action in _PREDICT:
+        return await _PREDICT[action](tg_id, body, lang)
     raise KeyError(action)
+
+
+_COPY = {"copy_leaders": cabinet_copy.leaders, "copy_leader": cabinet_copy.leader,
+         "copy_mine": cabinet_copy.mine, "copy_start": cabinet_copy.start, "copy_stop": cabinet_copy.stop}
+_PREDICT = {"pr_events": cabinet_predict.events, "pr_event": cabinet_predict.event,
+            "pr_book": cabinet_predict.book, "pr_order": cabinet_predict.order,
+            "pr_cancel": cabinet_predict.cancel}
 
 
 def register_cabinet_routes(
@@ -354,28 +357,52 @@ def register_cabinet_routes(
         try:
             data = await handle(action, tg_id, lang, body)
         except TradeRejected as exc:
-            return web.json_response({"error": "trade", "reason": exc.reason}, status=exc.status,
-                                     headers=_NO_STORE)
-        except BrokerError as exc:
-            logger.warning("cabinet %s tg=%s broker error status=%s: %s", action, tg_id, exc.status, exc)
+            out = {"error": "trade", "reason": exc.reason}
+            if exc.extra:
+                out["extra"] = exc.extra
+            return web.json_response(out, status=exc.status, headers=_NO_STORE)
+        except (BrokerError, *cabinet_modes.SOCKET_ERRORS) as exc:
+            logger.warning("cabinet %s tg=%s broker error %s: %s", action, tg_id,
+                           getattr(exc, "status", None) or getattr(exc, "reason", None), exc)
             return web.json_response({"error": "broker", "t": texts(lang), "links": links(lang)},
                                      status=502, headers=_NO_STORE)
         except Exception:  # noqa: BLE001 — кабинет не должен ронять веб-процесс
             logger.exception("cabinet %s failed tg=%s", action, tg_id)
             return web.json_response({"error": "server", "t": texts(lang), "links": links(lang)},
                                      status=500, headers=_NO_STORE)
-        if action in ("me", "open"):
+        if action in ("me", "open", "fx_order", "fx_close", "copy_start", "copy_stop", "pr_order", "pr_cancel"):
             try:
                 detail = None
                 if action == "open" and isinstance(data.get("trade"), dict):
                     tr = data["trade"]
                     detail = (f"id={tr.get('id')} asset={tr.get('asset_id')} {tr.get('action')} "
                               f"amount={tr.get('amount')} demo={tr.get('is_demo')}")
+                elif action == "fx_order" and isinstance(data.get("position"), dict):
+                    pos = data["position"]
+                    detail = (f"fx id={pos.get('id')} asset={pos.get('asset_id')} {pos.get('side')} "
+                              f"volume={pos.get('volume')} demo={body.get('is_demo')}")
+                elif action == "fx_close":
+                    detail = f"fx close id={body.get('position_id')} demo={body.get('is_demo')}"
+                elif action == "copy_start":
+                    detail = f"copy leader={body.get('leader_id')} mode={body.get('sizing_mode')}"
+                elif action == "copy_stop":
+                    detail = f"copy stop leader={body.get('leader_id')}"
+                elif action == "pr_order":
+                    detail = (f"predict {body.get('side')} market={body.get('market_id')} "
+                              f"outcome={body.get('outcome')} amount={body.get('amount')} "
+                              f"shares={body.get('shares')} demo={body.get('is_demo')}")
+                elif action == "pr_cancel":
+                    detail = f"predict cancel order={body.get('order_id')} demo={body.get('is_demo')}"
                 await log_action(tg_id, "app", f"cab:{action}", detail)
             except Exception as exc:  # noqa: BLE001 — трекинг не ломает кабинет
                 logger.debug("cabinet track failed tg=%s: %s", tg_id, exc)
         return web.json_response(data, headers=_NO_STORE)
 
+    async def _close_sockets(_app: web.Application) -> None:
+        await broker_sessions.close_all()
+        await predict_odds.close()
+
+    app.on_cleanup.append(_close_sockets)
     app.router.add_get("/cabinet", page)
     app.router.add_post("/api/cabinet/{action}", api)
 

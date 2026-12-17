@@ -13,7 +13,7 @@ import asyncio
 import logging
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import httpx
 
@@ -282,6 +282,11 @@ class BrokerApi:
         data = await self._request("GET", "/broker/pairs/binary")
         return data if isinstance(data, list) else data.get("pairs", data.get("data", []))
 
+    async def pairs_forex(self) -> list[dict[str, Any]]:
+        """Forex instruments (public): lots, volume bounds, session. Trading is socket-only."""
+        data = await self._request("GET", "/broker/pairs/forex")
+        return data if isinstance(data, list) else data.get("pairs", data.get("data", []))
+
     async def chart(
         self, asset_id: int | str, interval: str = "1m", limit: int = 200,
         start_time: int | None = None,
@@ -334,6 +339,42 @@ class BrokerApi:
     # --- Trade ---
     async def open_trade(self, token: str, payload: dict[str, Any]) -> dict[str, Any]:
         return await self._request("POST", "/broker/user/trades", token=token, json=payload)
+
+    # --- Prediction markets (catalog is public; the book is per user; trading is socket-only) ---
+    async def predict_events(self, **params: Any) -> dict[str, Any]:
+        return await self._request("GET", "/broker/predict/events", params=params)
+
+    async def predict_event(self, event_id: int, lang: str | None = None) -> dict[str, Any]:
+        return await self._request("GET", f"/broker/predict/events/{int(event_id)}",
+                                   params={"lang": lang} if lang else None)
+
+    async def predict_positions(self, token: str, *, is_demo: bool) -> dict[str, Any]:
+        return await self._request("GET", "/broker/user/predict/positions", token=token,
+                                   params={"is_demo": "true" if is_demo else "false"})
+
+    async def predict_orders(self, token: str, *, is_demo: bool, limit: int = 30) -> dict[str, Any]:
+        return await self._request("GET", "/broker/user/predict/orders", token=token,
+                                   params={"is_demo": "true" if is_demo else "false", "limit": limit})
+
+    # --- Copy trading (REST, real account only) ---
+    async def copy_leaders(self, token: str, *, period: str = "30d", limit: int = 30,
+                           offset: int = 0) -> dict[str, Any]:
+        return await self._request("GET", "/broker/user/copy/leaders", token=token,
+                                   params={"period": period, "limit": limit, "offset": offset})
+
+    async def copy_leader(self, token: str, leader_id: str) -> dict[str, Any]:
+        return await self._request("GET", f"/broker/user/copy/leaders/{quote(leader_id, safe='')}",
+                                   token=token)
+
+    async def copy_subscriptions(self, token: str) -> dict[str, Any]:
+        return await self._request("GET", "/broker/user/copy/subscriptions", token=token)
+
+    async def copy_subscribe(self, token: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return await self._request("POST", "/broker/user/copy/subscriptions", token=token, json=payload)
+
+    async def copy_unsubscribe(self, token: str, leader_id: str) -> dict[str, Any]:
+        return await self._request(
+            "DELETE", f"/broker/user/copy/subscriptions/{quote(leader_id, safe='')}", token=token)
 
     async def demo_balance(self, token: str) -> float:
         """Live demo balance (available), in USD, from the account snapshot."""
