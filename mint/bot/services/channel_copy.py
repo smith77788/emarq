@@ -105,12 +105,15 @@ def _head(s: Summary) -> str:
 
 # ─────────────────────────── result posts ───────────────────────────
 
-def series_caption(s: Summary, lang: str = "en", shown: int = 3) -> str:
+def series_caption(s: Summary, lang: str = "en", shown: int = 3, *, demo_note: bool = False) -> str:
     """Reference: «🔥🔥🔥 +$1 350. 5 сделок. Ноль ошибок. / Бот зарабатывал, пока ты листал ленту. /
     Серию собрал сам — от входа до закрытия. // 👇 Пополни счёт — и бот начнёт зарабатывать для тебя.»
 
     ``shown`` is how many trades the card draws in full: when a series is longer, the caption
-    does not claim that every trade is on the picture (the card's bottom line has the totals)."""
+    does not claim that every trade is on the picture (the card's bottom line has the totals).
+
+    A demo series says nothing about the demo in the text: the card carries the big «Демо-счёт»
+    badge. ``demo_note=True`` (a card style without that badge) adds one short «Демо-счёт.» line."""
     lang = _lang(lang)
     asset = html.escape(s.asset or "")
     net = money(s.net, lang, sign=True)
@@ -123,10 +126,11 @@ def series_caption(s: Summary, lang: str = "en", shown: int = 3) -> str:
             lines.append("Первая ушла в минус, серия закрылась в плюс.")
         if s.refunds:
             lines.append(f"Возвратов: {s.refunds} (ставка вернулась, ±0).")
-        acc = "на демо-счёте (виртуальные деньги)" if s.demo else "на реальном счёте"
-        lines.append(f"Серия бота {acc} — от входа до закрытия"
+        acc = "" if s.demo else " на реальном счёте"
+        lines.append(f"Серия бота{acc} — от входа до закрытия"
                      + (", минусы тоже на картинке." if whole and s.losses else "."))
-        lines += ["", "👇 Посмотри, как бот торгует, на демо — без депозита."]
+        lines += _demo_note(s, lang, demo_note)
+        lines += ["", "👇 Посмотри, как бот торгует, без депозита."]
     else:
         tail = "Zero losses." if not s.losses else f"{s.losses} lost."
         lines = [f"{_head(s)}<b>{net}. {trades_word(s.n, lang).capitalize()}. {tail}</b>",
@@ -135,18 +139,27 @@ def series_caption(s: Summary, lang: str = "en", shown: int = 3) -> str:
             lines.append("The first one lost, the series still closed in profit.")
         if s.refunds:
             lines.append(f"Refunds: {s.refunds} (stake returned, ±0).")
-        acc = "our demo account (virtual money)" if s.demo else "our real account"
-        lines.append(f"The bot's series on {acc}, entry to close"
+        acc = "" if s.demo else " on our real account"
+        lines.append(f"The bot's series{acc}, entry to close"
                      + (", losses on the card too." if whole and s.losses else "."))
-        lines += ["", "👇 Watch it trade on demo first — no deposit needed."]
+        lines += _demo_note(s, lang, demo_note)
+        lines += ["", "👇 Watch it trade first — no deposit needed."]
     return _with_risk(lines, lang)
+
+
+def _demo_note(s: Summary, lang: str, wanted: bool) -> list[str]:
+    """The one short demo line, only for a card style that has no big «Демо-счёт» badge."""
+    if not (s.demo and wanted):
+        return []
+    return ["Демо-счёт." if lang == "ru" else "Demo account."]
 
 
 def _with_risk(lines: list[str], lang: str) -> str:
     return "\n".join(lines + ["", RISK[lang]])
 
 
-def stats_caption(s: Summary, lang: str = "en", *, week: bool = False, help_line: bool = False) -> str:
+def stats_caption(s: Summary, lang: str = "en", *, week: bool = False, help_line: bool = False,
+                  demo_note: bool = False) -> str:
     """Reference: «My trading stats for this week 🔥 // Profit: +$8,947» + a quote block
     «If something's not working - don't be shy, just DM me…». The persona («me») becomes «us»."""
     lang = _lang(lang)
@@ -155,23 +168,21 @@ def stats_caption(s: Summary, lang: str = "en", *, week: bool = False, help_line
     fire = " 🔥" if s.net > 0 else ""
     if lang == "ru":
         title = f"Статистика бота за {'неделю ' if week else ''}{when}{fire}"
-        acc = " (демо-счёт, виртуальные деньги)" if s.demo else ""
-        lines = [title, "", f"<b>Профит: {money(s.net, lang, sign=True)}</b>{acc}", _counts(s, lang),
-                 f"Прибыльных: {s.win_rate}% · объём: {money(s.volume, lang)}"]
+        lines = [title, "", f"<b>Профит: {money(s.net, lang, sign=True)}</b>", _counts(s, lang),
+                 f"Прибыльных: {s.win_rate}% · объём: {money(s.volume, lang)}", *_demo_note(s, lang, demo_note)]
         if help_line:
             lines += ["", "<blockquote>Что-то не получается — напиши нам, поможем всё настроить 👇</blockquote>"]
     else:
         title = f"Bot stats for {'the week ' if week else ''}{when}{fire}"
-        acc = " (demo account, virtual money)" if s.demo else ""
-        lines = [title, "", f"<b>Profit: {money(s.net, lang, sign=True)}</b>{acc}", _counts(s, lang),
-                 f"Win rate: {s.win_rate}% · volume: {money(s.volume, lang)}"]
+        lines = [title, "", f"<b>Profit: {money(s.net, lang, sign=True)}</b>", _counts(s, lang),
+                 f"Win rate: {s.win_rate}% · volume: {money(s.volume, lang)}", *_demo_note(s, lang, demo_note)]
         if help_line:
             lines += ["", "<blockquote>If something's not working, just DM us and we'll help you set it up 👇"
                           "</blockquote>"]
     return _with_risk(lines, lang)
 
 
-def table_caption(s: Summary, lang: str = "en", shown: int = 15) -> str:
+def table_caption(s: Summary, lang: str = "en", shown: int = 15, *, demo_note: bool = False) -> str:
     lang = _lang(lang)
     d = _day(s)
     when = day_label(d, lang) if d else s.period
@@ -185,8 +196,7 @@ def table_caption(s: Summary, lang: str = "en", shown: int = 15) -> str:
                  "Each row is a trade from the account, losses too."]
         if s.n > shown:
             lines.append(f"The image shows the latest {shown}; the total covers all {s.n}.")
-    if s.demo:
-        lines.append("Демо-счёт: виртуальные деньги." if lang == "ru" else "Demo account: virtual money.")
+    lines += _demo_note(s, lang, demo_note)
     return _with_risk(lines, lang)
 
 

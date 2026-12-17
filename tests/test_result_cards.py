@@ -256,6 +256,9 @@ class PostEdit(unittest.TestCase):
         self.assertIn("Demo account", both)
         self.assertIn("SAMPLE", both)
         self.assertEqual(pe.ensure_marks("Day closed", "en"), "Day closed")
+        # the card shows the big «Демо-счёт» badge: the text may drop every demo word
+        self.assertEqual(pe.ensure_marks("Закрыли день в плюс", "ru", demo=True, badge=True), "Закрыли день в плюс")
+        self.assertIn("SAMPLE", pe.ensure_marks("Day closed", "en", demo=True, sample=True, badge=True))
 
     def test_plain_text_is_escaped_and_limits_hold(self):
         from bot.services import post_edit as pe

@@ -14,7 +14,7 @@ is used, and Onest (OFL) for Cyrillic text, which Outfit lacks.
 Every figure comes from ``result_model.Summary`` / ``Trade``, i.e. from closed trades of the
 Broker API. Nothing is generated here: a loss is drawn red with its real minus, a refund
 grey. A demo account is always marked «Demo Account» on the card, the way the platform
-marks it, and the series card states how many trades the series really had and its net. ``sample=True`` stamps a
+marks it (the post text has no demo words, so the badge is big and mint, like the switch), and the series card states how many trades the series really had and its net. ``sample=True`` stamps a
 "SAMPLE" watermark and banner for previews built from a fixture.
 
 Public API (paths in, path out; pure, safe to call from ``asyncio.to_thread``):
@@ -372,12 +372,15 @@ def _pill(c: Canvas, x, y, text, fg, bg, border=None, size=12.0, weight=500, h=2
     return w
 
 
-def _demo_pill(c: Canvas, x_right, y, lang: str, h=22.0) -> float:
-    """«Demo Account» badge, kept on every demo card (the platform marks the demo the same way)."""
+def _demo_pill(c: Canvas, x_right, y, lang: str, h=28.0) -> float:
+    """«Demo Account» badge, kept on every demo card. Same mint fill and dark text as the active
+    «Demo Account» half of the stats card's account switch: the post text carries no demo
+    wording, so this badge has to read at a glance in the channel."""
     tx = _t(lang)["demo"]
-    w = c.tw(tx, 500, 11.5) + 20
-    c.rect(x_right - w, y, x_right, y + h, fill=(52, 58, 82), outline=(90, 98, 128), width=1, r=h / 2)
-    c.cap(x_right - w / 2, y + (h - _cap_ratio(500, _cyr(tx)) * 11.5) / 2, tx, 500, 11.5, (226, 232, 246), "m")
+    size = 14.0
+    w = c.tw(tx, 600, size) + 24
+    c.rect(x_right - w, y, x_right, y + h, fill=GREEN, r=h / 2)
+    c.cap(x_right - w / 2, y + (h - _cap_ratio(600, _cyr(tx)) * size) / 2, tx, 600, size, (22, 34, 30), "m")
     return w
 
 
@@ -434,7 +437,7 @@ def _modal_header(c: Canvas, top: float, sub: str, demo: bool, lang: str) -> Non
     c.cap(72.3, top + 30.7, tx["history"], 600, 19.5, WHITE)
     right = 345.0
     if demo:
-        right -= _demo_pill(c, right, top + 27, lang) + 10
+        right -= _demo_pill(c, right, top + 24, lang) + 10
     c.cap(72.3, top + 60.3, sub, 400, c.fit(sub, 400, 12.4, 350 - 72.3), LABEL)
     _close_x(c, 362.7, top + 46.5)
 
