@@ -1678,10 +1678,6 @@ _REG_APP_PAGE = r"""<!doctype html><html lang="@@LANG@@" dir="@@DIR@@"><head><me
   font-family:-apple-system,system-ui,"Segoe UI",Roboto,sans-serif;
   display:flex;align-items:flex-start;justify-content:center;padding:34px 18px}
  .wrap{width:100%;max-width:400px;position:relative}
- #sections a{display:block;padding:14px 12px;margin-top:8px;border:1px solid #294438;
-  background:#15231d;border-radius:12px;color:#e8fff4;font-weight:600;text-decoration:none}
- #sections a:focus-visible,#sections a:active{outline:2px solid #3df5a6}
- #sections a::after{content:"›";float:right;color:#3df5a6}
  .glow{position:fixed;top:-18%;left:50%;transform:translateX(-50%);width:440px;height:440px;
   border-radius:50%;background:radial-gradient(circle,rgba(61,245,166,.15),transparent 65%);pointer-events:none}
  .card{position:relative;background:rgba(255,255,255,.03);border:1px solid rgba(61,245,166,.14);
@@ -1722,7 +1718,6 @@ _REG_APP_PAGE = r"""<!doctype html><html lang="@@LANG@@" dir="@@DIR@@"><head><me
 <div class="wrap">@@MASCOT@@<div class="card">
  <div class="langbar"><select id="lang" aria-label="Language">@@LANGOPTS@@</select></div>
  <div class="logo">⬢ MINT AUTOBOT</div>
- <nav id="sections" hidden></nav>
  <div id="s-email">
   <h1>@@TITLE@@</h1><p class="sub">@@SUB@@</p>
   <div class="note" id="mint-only">@@MINT_ONLY@@</div>
@@ -1838,20 +1833,9 @@ $("b2").onclick=async function(){
     tgdata:idata(), email:S.email, code:cd, entry:platformEntry ? "platform" : ""
   });
   _rclear();
-  if (result.sections) {
+  if (result.terminal) {
     $("code").value = $("email").value = "";
-    $("s-code").hidden = true;
-    $("lang").hidden = true;
-    say(MI && MI.done, "cheer");
-    const menu = $("sections");
-    for (const [label, href] of result.sections) {
-      const link = document.createElement("a");
-      link.textContent = label;
-      link.href = href;
-      link.referrerPolicy = "no-referrer";
-      menu.appendChild(link);
-    }
-    menu.hidden = false;
+    location.replace(result.terminal);
     return;
   }
   if(MI){say(MI.done,"cheer");await new Promise(function(r){setTimeout(r,2200);});}
@@ -2157,24 +2141,6 @@ async def reg_send_code(request: web.Request) -> web.Response:
     return web.json_response({"ok": True})
 
 
-def _platform_sections(lang: str) -> list[tuple[str, str]]:
-    """Open each Binodex route as a new document in the current WebView."""
-    from bot.services.track_url import with_ref
-    from web.cabinet_app import texts
-
-    labels = texts(lang)
-    base = settings.broker_platform_url.rstrip("/") + "/trade"
-    return [
-        ("Options", with_ref(base)),
-        ("Forex", with_ref(base + "/forex")),
-        ("Futures", with_ref(base + "/features")),
-        ("Predictions", with_ref(base + "/predictions")),
-        (labels["tab_profile"], with_ref(base + "/profile")),
-        (labels["withdraw"], f"/pay-app?mode=withdraw&lang={quote(lang)}"),
-        (labels["tab_support"], with_ref(base + "/payments/support")),
-    ]
-
-
 async def reg_login(request: web.Request) -> web.Response:
     body = await _reg_json(request)
     pairs = verify_webapp_init_data(body.get("tgdata", ""), settings.telegram_bot_token,
@@ -2192,7 +2158,13 @@ async def reg_login(request: web.Request) -> web.Response:
         return web.json_response({"ok": False, "error": "input"}, status=400)
     ip = _client_ip(request)
     pub_ip = ip if _is_public_ip(ip) else None
-    from bot.services.track_url import ref_code
+    from bot.services.track_url import ref_code, target
+
+    terminal = None
+    if body.get("entry") == "platform":
+        terminal = target("plat")
+        if not terminal:
+            return web.json_response({"ok": False, "error": "check"}, status=503)
 
     # Binodex assigns new users to the client's default campaign when the code is omitted.
     partner = ref_code()
@@ -2248,8 +2220,8 @@ async def reg_login(request: web.Request) -> web.Response:
     text = await warmup.reg_success_text(tg_id, lang, uid or "—", email)
     await _tg_send_registered(tg_id, text or t("success", lang=lang, uid=uid or "—", email=email),
                               reply_markup=kb, after=_after)
-    if body.get("entry") == "platform":
-        return web.json_response({"ok": True, "sections": _platform_sections(lang)},
+    if terminal:
+        return web.json_response({"ok": True, "terminal": terminal},
                                  headers={"Cache-Control": "no-store"})
     return web.json_response({"ok": True})
 
