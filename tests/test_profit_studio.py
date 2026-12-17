@@ -123,7 +123,7 @@ class Studio(unittest.TestCase):
                 self.assertIn("-$1.50",caption)
                 self.assertIn("Демо-счёт." if lang=="ru" else "Demo account.",caption)
                 self.assertNotIn("🔥",caption)                  # a red total is not dressed up
-        win=selected_results([a],"real")
+        win=selected_results([self.result(id=1,is_demo=False)],"real")
         for caption in report_captions(win,"real","ru"):
             self.assertIn("+$8.50",caption)
             self.assertIn("Реальный счёт. Выбранные сделки, не итог всего счёта. Возможны убытки.",caption)
