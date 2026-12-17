@@ -7,6 +7,7 @@ tg_id берётся явно или из contextvar (его ставит Action
 from __future__ import annotations
 
 import contextvars
+import re
 import hashlib
 import hmac
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -17,15 +18,43 @@ KINDS = ("mgr", "plat")
 _cur_tg: contextvars.ContextVar[int | None] = contextvars.ContextVar("track_tg", default=None)
 
 
+_CODE = re.compile(r"^[A-Za-z0-9_-]{2,64}$")
+
+
+def ref_code() -> str:
+    """Our partner link code: PARTNER_CODE, else the code inside PARTNER_REF_URL
+    (``…/smart/<code>`` on bdclick.app / binodex.app, or ``?r=`` / ``?ref=``).
+
+    The uploaded MINT sent «Платформа» straight to PARTNER_REF_URL, so a deployment
+    that only filled the ref link (no PARTNER_CODE) must keep crediting us."""
+    code = (settings.partner_code or "").strip()
+    if code:
+        return code
+    raw = (settings.partner_ref_url or "").strip()
+    if not raw:
+        return ""
+    try:
+        parts = urlsplit(raw)
+    except ValueError:
+        return ""
+    segs = [s for s in parts.path.split("/") if s]
+    if len(segs) >= 2 and segs[0] == "smart" and _CODE.match(segs[1]):
+        return segs[1]
+    for k, v in parse_qsl(parts.query):
+        if k in ("r", "ref") and _CODE.match(v):
+            return v
+    return ""
+
+
 def with_ref(url: str) -> str:
     """Pin our partner link code (``r=<PARTNER_CODE>``) on a Binodex platform URL.
 
     Any visitor who registers from such a link is credited to us, even when they
     are not signed in yet (e.g. the terminal opened in Telegram's browser, or a
     channel button). Only URLs on the platform host are touched; a URL that already
-    carries ``r``/``ref`` or a ``/smart/<code>`` link, a third-party tracker and an
-    empty PARTNER_CODE are returned unchanged."""
-    code = (settings.partner_code or "").strip()
+    carries ``r``/``ref`` or a ``/smart/<code>`` link, a third-party tracker, and the
+    case with no code at all (see ``ref_code``) are returned unchanged."""
+    code = ref_code()
     if not url or not code:
         return url
     try:
