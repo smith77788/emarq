@@ -98,7 +98,8 @@ def target(kind: str) -> str:
             return ""
         # Older overrides sometimes contain only the domain. Never send the
         # menu to the marketing root or forward a URL fragment.
-        return with_ref(urlunsplit(dest._replace(path=dest.path if dest.path not in ("", "/") else "/trade")))
+        # Match the terminal launch from PR #133 for registered leads.
+        return urlunsplit(dest._replace(path=dest.path if dest.path not in ("", "/") else "/trade"))
     return ""
 
 
