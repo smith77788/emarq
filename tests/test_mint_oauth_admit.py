@@ -148,21 +148,24 @@ def test_regular_lead_still_checked(oauth, monkeypatch):
     assert asyncio.run(oauth._account_admitted(123456, 999)) is False
 
 
-def test_platform_page_opens_terminal_in_telegram_browser_on_tap(oauth):
-    """Binodex's Profile / Withdraw / Support / Options fail inside any Telegram Mini App
-    webview, so inside the Mini App the terminal opens in Telegram's built-in browser,
-    only on a tap (openLink needs a user gesture); outside it the page just navigates."""
+def test_platform_page_preserves_existing_menu_links(oauth):
     page = oauth._PLAT_PAGE
     assert 'name="referrer" content="no-referrer"' in page
-    assert 'if (!miniApp) { location.replace(a.href); return; }' in page
-    assert 'a.addEventListener("click"' in page
-    assert 'w.openLink(a.href, { try_instant_view: false })' in page
-    # never auto-closes the Mini App and never hands the signed launch data to the broker
-    assert page.count("w.close()") == 1 and 'back.addEventListener("click"' in page
-    assert "initData" not in page and "tgWebAppData" not in page and "location.hash" not in page
+    assert '/reg-app?entry=platform' in page
+    assert "openLink" not in page
 
 
-def _reg_open(oauth, monkeypatch, lead):
+def test_platform_sections_keep_partner_on_direct_links(oauth, monkeypatch):
+    monkeypatch.setattr(oauth.settings, "partner_code", "")
+    monkeypatch.setattr(oauth.settings, "partner_ref_url", "https://bdclick.app/smart/example")
+    monkeypatch.setattr(oauth.settings, "broker_platform_url", "https://binodex.app")
+    urls = [url for _, url in oauth._platform_sections("ru")]
+    assert urls.pop(5) == "/pay-app?mode=withdraw&lang=ru"
+    assert urls == ["https://binodex.app/trade" + suffix + "?r=example"
+                    for suffix in ("", "/forex", "/features", "/predictions", "/profile", "/payments/support")]
+
+
+def _reg_open(oauth, monkeypatch, lead, **extra):
     calls = []
 
     async def get_lead(_tg):
@@ -185,7 +188,7 @@ def _reg_open(oauth, monkeypatch, lead):
 
     class Req:
         async def json(self):
-            return {"tgdata": "x"}
+            return {"tgdata": "x", **extra}
 
     async def run():
         r = await oauth.reg_open(Req())
@@ -198,6 +201,11 @@ def test_login_button_sends_registered_lead_to_platform(oauth, monkeypatch):
     # «Войти в приложение» (global menu / main app) for an already registered lead → platform, not the form.
     body = _reg_open(oauth, monkeypatch, {"access_token_enc": "tok"})
     assert body["plat"].startswith("https://bot.example/out/plat?u=42&h=")
+
+
+def test_platform_menu_keeps_email_form_for_registered_lead(oauth, monkeypatch):
+    body = _reg_open(oauth, monkeypatch, {"access_token_enc": "tok"}, entry="platform")
+    assert body == {"ok": True}
 
 
 def test_login_button_keeps_form_for_new_lead(oauth, monkeypatch):

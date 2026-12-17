@@ -209,9 +209,8 @@ _kb_hints: dict[tuple[int, int], int] = {}
 
 
 async def set_platform_menu(bot, chat_id: int, lang: str | None = None) -> None:
-    """Кнопка меню «Платформа» (мини-апп Binodex) — ТОЛЬКО зарегистрированному лиду, на его языке
-    (ШЕФ 22.11). До регистрации у лида стандартное меню: платформа в обход нашей реги не светится."""
-    url = tracked("plat", chat_id)
+    """Кнопка «Платформа» открывает вход по email-коду."""
+    url = login_app_url(lang)
     try:
         await bot.set_chat_menu_button(chat_id=chat_id, menu_button=MenuButtonWebApp(
             text=t("menu_platform", lang=lang) if lang else t("menu_platform"), web_app=WebAppInfo(url=url)))
@@ -221,7 +220,7 @@ async def set_platform_menu(bot, chat_id: int, lang: str | None = None) -> None:
 
 def login_app_url(lang: str | None = None) -> str:
     """Мини-апп входа/регистрации (наша форма → наша партнёрка, реальный IP для гео)."""
-    return f"{settings.webapp_base}/reg-app?lang={lang or get_current_lang()}&m=1"
+    return f"{settings.webapp_base.rstrip('/')}/reg-app?lang={lang or get_current_lang()}&m=1&entry=platform"
 
 
 async def set_login_menu(bot, chat_id: int, lang: str | None = None) -> None:
