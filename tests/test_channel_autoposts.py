@@ -96,6 +96,17 @@ class Autoposts(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await channel_gap.too_soon(kyiv(2026, 12, 10, 11, 0), CH))
         self.assertFalse(await channel_gap.too_soon(kyiv(2026, 12, 10, 11, 27), CH))
 
+    async def test_autopilot_posts_stay_out_while_autoposts_run(self):
+        self.assertTrue(channel.autoposts_cover())
+        self.assertEqual(await channel.publish("evening", self.bot, kyiv(2026, 12, 10, 19, 5)), "replaced")
+        self.assertEqual(await channel.tick(self.bot, kyiv(2026, 12, 10, 19, 5)), [("evening", "replaced")])
+        self.bot.send_message.assert_not_awaited()
+        settings.channel_posts_targets = "-1003000000001:ru"       # autoposts go to another chat only
+        self.assertFalse(channel.autoposts_cover())
+        settings.channel_posts_targets = ""
+        settings.channel_posts_enabled = False                     # toggle off: the autopilot posts again
+        self.assertFalse(channel.autoposts_cover())
+
     async def test_no_source_no_result_posts(self):
         await add(1, 555, 100, 92, kyiv(2026, 12, 10, 13, 0))
         out = await cp.tick(self.bot, kyiv(2026, 12, 10, 14, 5))
