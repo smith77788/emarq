@@ -1,4 +1,6 @@
-"""Real trading results for channel autoposts (no generated numbers).
+"""Trading results for channel autoposts (no generated numbers): the REAL account by default;
+the demo account's trades only on request (CHANNEL_RESULTS_DEMO or an explicit ``demo=True``),
+and then always marked as demo on the card and in the caption.
 
 Source: the ``trades`` table that ``services.trade_sync`` fills from Binodex
 (``GET /broker/user/trades``). Only the account(s) the owner names in
@@ -50,13 +52,15 @@ def source_buids() -> list[int]:
 
 
 def source_demo() -> bool:
-    """Always False: channel posts show only the REAL account's trades (owner's rule, 16.12).
+    """CHANNEL_RESULTS_DEMO=true → the posts use the account's DEMO trades (owner's request, 17.12:
+    no real account yet). Such posts are always marked as demo, the way Binodex marks a demo
+    account: «Demo Account» tab/pill on the card, «DEMO account: virtual money» line under it and
+    «(demo account, virtual money)» in the caption. They never claim to be a real account."""
+    return bool(settings.channel_results_demo)
 
-    CHANNEL_RESULTS_DEMO is kept in config so an old Railway value doesn't break the start, but it
-    is ignored here — a demo series must never reach the channel, labelled or not."""
-    if settings.channel_results_demo:
-        logger.warning("CHANNEL_RESULTS_DEMO=true is ignored: channel posts use real trades only")
-    return False
+
+def _demo(demo: bool | None) -> bool:
+    return source_demo() if demo is None else bool(demo)
 
 
 async def rows(buids: list[int], demo: bool, since: int, until: int) -> list[Trade]:
@@ -135,12 +139,12 @@ def pretty(asset_id: int | None, pairs: dict[int, dict[str, Any]]) -> str:
     return asset_of(asset_id, pairs).label
 
 
-async def series(now: float | None = None) -> Summary | None:
+async def series(now: float | None = None, demo: bool | None = None) -> Summary | None:
     buids = source_buids()
     if not buids:
         return None
     now_i = int(time.time() if now is None else now)
-    demo = source_demo()
+    demo = _demo(demo)
     trades = last_series(await rows(buids, demo, now_i - SERIES_LOOKBACK_S - 6 * 3600, now_i + 1), now_i)
     if not trades:
         return None
@@ -152,21 +156,21 @@ def kyiv_day_bounds(day: datetime) -> tuple[int, int]:
     return int(start.timestamp()), int((start + timedelta(days=1)).timestamp())
 
 
-async def day_stats(now: float | None = None, days_ago: int = 1) -> Summary | None:
+async def day_stats(now: float | None = None, days_ago: int = 1, demo: bool | None = None) -> Summary | None:
     buids = source_buids()
     if not buids:
         return None
     now_f = time.time() if now is None else now
     day = datetime.fromtimestamp(now_f, KYIV) - timedelta(days=days_ago)
     since, until = kyiv_day_bounds(day)
-    demo = source_demo()
+    demo = _demo(demo)
     trades = await rows(buids, demo, since, until)
     if not trades:
         return None
     return summarize(trades, demo=demo, day=day.strftime("%Y-%m-%d"))
 
 
-async def week_stats(now: float | None = None) -> Summary | None:
+async def week_stats(now: float | None = None, demo: bool | None = None) -> Summary | None:
     """The last full Kyiv week (Mon–Sun) before ``now``: every trade of the source account(s)."""
     buids = source_buids()
     if not buids:
@@ -176,7 +180,7 @@ async def week_stats(now: float | None = None) -> Summary | None:
     monday = today - timedelta(days=today.weekday() + 7)
     since, _ = kyiv_day_bounds(monday)
     _, until = kyiv_day_bounds(monday + timedelta(days=6))
-    demo = source_demo()
+    demo = _demo(demo)
     trades = await rows(buids, demo, since, until)
     if not trades:
         return None

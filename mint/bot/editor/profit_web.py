@@ -89,7 +89,7 @@ async def _send_binodex(bot, target, row, parsed, kb):
     owner set their own button); if Telegram refuses custom emoji here, the same post with plain emoji."""
     from bot.services.channel_copy import premium as with_premium
     from bot.services.channel_posts import premium_on
-    kind,lang,_sample=parsed
+    kind,lang=parsed[0],parsed[1]
     variants=[]
     if premium_on():
         variants.append((with_premium(row["text"]),kb or binodex_studio.keyboard(kind,lang,True)))
@@ -146,12 +146,13 @@ async def handle(action, uid, body):
                               "closed":r.closed.isoformat()} for r in rows]}
         if action=="profit_generate" and body.get("mode")=="binodex":
             kind,language,sample=body.get("kind"),body.get("language","ru"),body.get("sample") is True
+            demo=body.get("account","real")=="demo"
             try:
                 async with _render_slots:
-                    png,caption=await binodex_studio.build(kind,language,sample)
+                    png,caption=await binodex_studio.build(kind,language,sample,demo=demo)
             except ValueError as exc:
                 return fail(str(exc))
-            mode=binodex_studio.mode_of(kind,language,sample)
+            mode=binodex_studio.mode_of(kind,language,sample,demo)
             did=secrets.token_hex(16)
             async with store.connection() as db:
                 await init(db)

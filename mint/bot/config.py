@@ -51,7 +51,7 @@ class Settings(BaseSettings):
     channel_cards_lang: str = Field(default="en")
     # Binodex user id счёта(ов), чьи РЕАЛЬНЫЕ сделки показываем в канале («,»). Пусто → только утренние посты.
     channel_results_buids: str = Field(default="")
-    channel_results_demo: bool = Field(default=False)   # НЕ используется: в посты канала идут только реальные сделки
+    channel_results_demo: bool = Field(default=False)   # true → посты по ДЕМО-сделкам счёта, всегда с пометкой «демо-счёт»
     # Промокод для постов канала — ровно как его выдала платформа. Пост идёт, только если заданы
     # код, процент и условия (своими словами владельца); после CHANNEL_PROMO_UNTIL — не идёт.
     channel_promo_code: str = Field(default="")

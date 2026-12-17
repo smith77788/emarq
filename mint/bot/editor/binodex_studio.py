@@ -1,9 +1,13 @@
-"""Binodex cards in Profit Studio: the same real-account images and captions as the channel posts.
+"""Binodex cards in Profit Studio: the same images and captions as the channel posts.
 
 Source is the channel's account(s) from CHANNEL_RESULTS_BUIDS — the ``trades`` table that
-trade_sync fills from the Binodex Broker API (real account only, see channel_results). Nothing is
-entered by hand: if the account has no trades for the chosen period, nothing is built and the
-owner sees why (no login on that account, token expired, no trades that day).
+trade_sync fills from the Binodex Broker API, real or demo trades. Nothing is entered by hand:
+if the account has no trades for the chosen period, nothing is built and the owner sees why
+(no login on that account, token expired, no trades that day).
+
+Demo cards use the identical layout with the account switch on «Demo Account», exactly as the
+Binodex interface shows a demo account, plus «demo account, virtual money» in the caption. That
+mark is part of the card and of the fixed caption: the owner's own text can't remove it.
 
 ``sample=True`` draws the clearly stamped layout fixture (red «ОБРАЗЕЦ» bar + watermark) for a
 look at the design before real trades exist; such drafts go only to the owner's own chat.
@@ -26,25 +30,29 @@ KINDS = {
     "weekstats": "Статистика за прошлую неделю",
 }
 NOTHING = {
-    "series": "За последние сутки на реальном счёте нет серии сделок.",
-    "today": "Сегодня на реальном счёте ещё нет закрытых сделок.",
-    "daystats": "Вчера на реальном счёте не было сделок.",
-    "daytrades": "Вчера на реальном счёте не было сделок.",
-    "weekstats": "На прошлой неделе на реальном счёте не было сделок.",
+    "series": "За последние сутки на {acc} счёте нет серии сделок.",
+    "today": "Сегодня на {acc} счёте ещё нет закрытых сделок.",
+    "daystats": "Вчера на {acc} счёте не было сделок.",
+    "daytrades": "Вчера на {acc} счёте не было сделок.",
+    "weekstats": "На прошлой неделе на {acc} счёте не было сделок.",
 }
 PREFIX = "binodex"
 
 
-def mode_of(kind: str, lang: str, sample: bool) -> str:
-    """Draft ``mode`` column: binodex:<kind>:<lang>[:sample]."""
-    return ":".join([PREFIX, kind, lang] + (["sample"] if sample else []))
+def mode_of(kind: str, lang: str, sample: bool, demo: bool = False) -> str:
+    """Draft ``mode`` column: binodex:<kind>:<lang>[:demo][:sample]."""
+    return ":".join([PREFIX, kind, lang] + (["demo"] if demo else []) + (["sample"] if sample else []))
 
 
-def parse_mode(mode: str | None) -> tuple[str, str, bool] | None:
+def parse_mode(mode: str | None) -> tuple[str, str, bool, bool] | None:
+    """(kind, lang, sample, demo) or None for any other draft."""
     parts = str(mode or "").split(":")
     if len(parts) < 3 or parts[0] != PREFIX or parts[1] not in KINDS or parts[2] not in ("ru", "en"):
         return None
-    return parts[1], parts[2], parts[3:] == ["sample"]
+    flags = parts[3:]
+    if any(f not in ("demo", "sample") for f in flags):
+        return None
+    return parts[1], parts[2], "sample" in flags, "demo" in flags
 
 
 def is_sample(mode: str | None) -> bool:
@@ -60,41 +68,46 @@ async def status() -> list[str]:
     return await _source_lines(time.time())
 
 
-def _sample(kind: str, lang: str, now: float):
+def _sample(kind: str, lang: str, now: float, demo: bool = False):
     from bot.services.result_model import last_series, summarize
     from bot.services.result_preview import SAMPLE_PAIRS, sample_trades
     day = (datetime.fromtimestamp(now, results.KYIV) - timedelta(days=0 if kind in ("series", "today") else 1))
     trades = sample_trades(day.strftime("%Y-%m-%d"))
+    if demo:
+        from dataclasses import replace
+        trades = [replace(t, is_demo=True) for t in trades]
     if kind == "series":
         ser = last_series(trades, trades[-1].close_ts, 10 ** 9)
-        return summarize(ser, demo=False, asset=results.pretty(ser[0].asset_id, SAMPLE_PAIRS)), SAMPLE_PAIRS
+        return summarize(ser, demo=demo, asset=results.pretty(ser[0].asset_id, SAMPLE_PAIRS)), SAMPLE_PAIRS
     if kind == "weekstats":
-        return summarize(trades, demo=False, period=results._week_label(day - timedelta(days=6), day, lang)), SAMPLE_PAIRS
-    return summarize(trades, demo=False, day=day.strftime("%Y-%m-%d")), SAMPLE_PAIRS
+        return summarize(trades, demo=demo, period=results._week_label(day - timedelta(days=6), day, lang)), SAMPLE_PAIRS
+    return summarize(trades, demo=demo, day=day.strftime("%Y-%m-%d")), SAMPLE_PAIRS
 
 
-async def _summary(kind: str, now: float):
+async def _summary(kind: str, now: float, demo: bool = False):
     if kind == "series":
-        return await results.series(now)
+        return await results.series(now, demo=demo)
     if kind == "weekstats":
-        return await results.week_stats(now)
-    return await results.day_stats(now, days_ago=0 if kind == "today" else 1)
+        return await results.week_stats(now, demo=demo)
+    return await results.day_stats(now, days_ago=0 if kind == "today" else 1, demo=demo)
 
 
-async def build(kind: str, lang: str, sample: bool = False, now: float | None = None) -> tuple[bytes, str]:
+async def build(kind: str, lang: str, sample: bool = False, now: float | None = None,
+                demo: bool = False) -> tuple[bytes, str]:
     """(PNG bytes, caption in Telegram HTML with ordinary emoji). ValueError → message for the owner."""
     from bot.services import channel_cards, channel_posts
     if kind not in KINDS or lang not in ("ru", "en"):
         raise ValueError("Выбери вид карточки и язык.")
     now = time.time() if now is None else now
     if sample:
-        s, pairs = _sample(kind, lang, now)
+        s, pairs = _sample(kind, lang, now, demo)
     else:
         if not results.source_buids():
             raise ValueError((await status())[0])
-        s = await _summary(kind, now)
+        s = await _summary(kind, now, demo)
         if s is None:
-            raise ValueError(" ".join([NOTHING[kind], *await status()]))
+            acc = "демо" if demo else "реальном"
+            raise ValueError(" ".join([NOTHING[kind].format(acc=acc), *await status()]))
         ids = sorted({t.asset_id for t in s.trades if t.asset_id is not None})
         pairs = await results.asset_names(ids)
     card_lang = channel_posts.card_lang()

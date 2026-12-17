@@ -6,7 +6,7 @@ the owner's reference posts. Code lives in the MINT runtime (`mint/bot/services/
 ## Data path (no generated numbers)
 
 ```
-Binodex GET /v1/broker/user/trades (is_demo=false, per lead token)   ← trade_sync (every few min)
+Binodex GET /v1/broker/user/trades (is_demo=false, and true for demo posts; per lead token)   ← trade_sync (every few min)
         └─ SQLite `trades` (+ open_price / close_price, added by ALTER on old DBs)
              └─ channel_results.rows(CHANNEL_RESULTS_BUIDS)  → result_model.summarize → Summary
                   ├─ channel_cards.render_series / render_day / render_table   (Pillow PNG, 1179 px)
@@ -61,7 +61,7 @@ whole series.
 | `CHANNEL_POSTS_ENABLED`, `CHANNEL_POSTS_LANG` (`en`/`ru`) | autoposts on, caption language |
 | `CHANNEL_CARDS_LANG` (`en` default / `ru`) | language of the cards; `en` = the platform's own UI, as on the reference screenshots |
 | `CHANNEL_RESULTS_BUIDS` | Binodex user id(s) whose real trades are shown |
-| `CHANNEL_RESULTS_DEMO` | ignored: channel posts show real trades only, whatever its value |
+| `CHANNEL_RESULTS_DEMO` | `true`: autoposts use the DEMO trades of the same account. The card is the same layout with the platform's own demo mark (the «Demo Account» tab/pill, a «DEMO account: virtual money» line) and the caption says «demo account, virtual money». `/postpreview … demo`, `/postnow … demo` and the Profit Studio «Счёт: Демо» switch do the same for one post. |
 | `BOT_PUBLIC_URL`, `PLATFORM_DEPOSIT_URL` / `PARTNER_REF_URL`, `MANAGER_USERNAME` | button targets; a missing one hides its button |
 | `CHANNEL_PROMO_CODE`, `_PERCENT`, `_TERMS` (+ optional `_UNTIL`, `_MIN_DEPOSIT`, `_MAX_BONUS`) | promo post; all three required, terms in the owner's words; no post after `_UNTIL` |
 | `CHANNEL_WEBSITE_URL`, `CHANNEL_IOS_URL`, `CHANNEL_ANDROID_URL` | links row under promo posts |
@@ -111,3 +111,17 @@ Binodex «Real Account». They are not real trades. Two paths send them to leads
 `push_dispatch` (admin toggle «Диспетчер основы», file flag `push_dispatch.on`), whose default push
 kind is `result`. Whether that toggle is on in production is not visible from the code. These
 pictures should be switched to this real-data path, or the `result` kind turned off.
+
+## Profit Studio (admin mini app)
+
+Profit Studio opens on «Карточки Binodex · сделки счёта»: the same cards and captions as the channel
+posts (series, today / yesterday / last week statistics, trades table), from the CHANNEL_RESULTS_BUIDS
+account, real or demo. A demo card keeps the platform's demo mark; the owner's own text is added above
+the fixed caption and can't remove it. «Образец макета» draws the stamped sample fixture and goes to
+the owner's own chat only.
+
+The public `binodex/broker-web` repo is the Broker Desk partner terminal (Next.js, IBM Plex Sans,
+`#0b0e11` background, primary `#80f6bc`). It has no Trade History / Statistics cards; those screens
+are binodex.app's, and the cards follow the reference screenshots of binodex.app. The shared brand
+colour `#80f6bc` is the cards' green. Like Broker Desk's history (Account: Real / Demo on every row),
+the cards always say which account a trade is from.

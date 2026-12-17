@@ -307,6 +307,21 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(bot.send_photo.call_args.args[0],-100)
         self.assertEqual(kw['parse_mode'],'HTML')
         self.assertIn('<tg-emoji',kw['caption'])
+        # demo account: identical card, marked the way Binodex marks a demo account
+        from dataclasses import replace
+        demo = summarize([replace(t, is_demo=True) for t in day], demo=True, day='2026-12-16')
+        with patch.object(binodex_studio,'_summary',AsyncMock(return_value=demo)) as got, \
+             patch.object(binodex_studio.results,'asset_names',AsyncMock(return_value=SAMPLE_PAIRS)), \
+             patch.object(binodex_studio,'status',AsyncMock(return_value=['ok'])):
+            st,d=await self.call('owner','profit_generate',mode='binodex',kind='daystats',language='ru',account='demo')
+        self.assertTrue(got.await_args.args[2])
+        self.assertEqual(d['mode'],'binodex:daystats:ru:demo')
+        self.assertIn('демо-счёт, виртуальные деньги',d['captions'][0])
+        st,d=await self.call('owner','profit_generate',mode='binodex',kind='series',language='en',account='demo',sample=True)
+        self.assertEqual(d['mode'],'binodex:series:en:demo:sample')
+        self.assertIn('demo account',d['captions'][0])
+        self.assertEqual(binodex_studio.parse_mode('binodex:series:en:demo:sample'),('series','en',True,True))
+        self.assertIsNone(binodex_studio.parse_mode('binodex:series:en:other'))
         settings.channel_results_buids = ''
         settings.channel_premium_emoji = False
 

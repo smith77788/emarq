@@ -285,9 +285,11 @@ class Post:
     ref: str | None = None
 
 
-async def build(kind: str, now: float, lg: str | None = None, tag: str = "") -> Post | None:
+async def build(kind: str, now: float, lg: str | None = None, tag: str = "", demo: bool | None = None) -> Post | None:
     """The post for ``kind`` in caption language ``lg``, or None (честно постить нечего).
-    ``tag`` — the target's slot tag: a series already posted to THAT target is not built again."""
+    ``tag`` — the target's slot tag: a series already posted to THAT target is not built again.
+    ``demo`` — True: the source account's DEMO trades (marked as demo on the card and in the
+    caption), False: real, None: CHANNEL_RESULTS_DEMO."""
     lg = _lang(lg) if lg else lang()
     if kind == "morning":
         day = datetime.fromtimestamp(now, results.KYIV).toordinal()
@@ -308,7 +310,7 @@ async def build(kind: str, now: float, lg: str | None = None, tag: str = "") -> 
     from bot.services import channel_cards
     help_line = bool(_help_url())
     if kind in ("daystats", "daytrades", "weekstats"):
-        s = await (results.week_stats(now) if kind == "weekstats" else results.day_stats(now))
+        s = await (results.week_stats(now, demo=demo) if kind == "weekstats" else results.day_stats(now, demo=demo))
         if s is None:
             return None
         pairs = await results.asset_names(sorted({t.asset_id for t in s.trades if t.asset_id is not None}))
@@ -321,7 +323,7 @@ async def build(kind: str, now: float, lg: str | None = None, tag: str = "") -> 
         path = await asyncio.to_thread(channel_cards.render_table, s, var / "daytrades.png", card_lang(), pairs=pairs)
         return Post(kind, lg, results.table_caption(s, lg), str(path), s.day)
     if kind == "series":
-        s = await results.series(now)
+        s = await results.series(now, demo=demo)
         if s is None:
             return None
         ref = f"{s.trades[0].id}-{s.trades[-1].id}"
@@ -429,7 +431,7 @@ async def scheduler_loop(bot) -> None:
 PREVIEW_KINDS = ("series", "daystats", "daytrades", "weekstats", "promo", "promo_official", "morning")
 _NO_PROMO = "промокод не задан (нужны CHANNEL_PROMO_CODE, _PERCENT, _TERMS) или срок вышел"
 NOTHING = {
-    "series": "нет новой реальной серии за последние сутки (или она уже была в этом чате)",
+    "series": "нет новой серии за последние сутки (или она уже была в этом чате)",
     "daystats": "нет сделок за вчера", "daytrades": "нет сделок за вчера",
     "weekstats": "нет сделок за прошлую неделю",
     "promo": _NO_PROMO, "promo_official": _NO_PROMO,
@@ -437,6 +439,14 @@ NOTHING = {
 KIND_RU = {"series": "серия", "daystats": "статистика за вчера", "daytrades": "все сделки за вчера",
            "weekstats": "статистика за неделю", "promo": "промокод (комьюнити)",
            "promo_official": "промокод (официальный анонс)", "morning": "утренний пост"}
+
+
+ACCOUNTS = {"demo": True, "демо": True, "real": False, "реал": False}
+
+
+def _account(args: list[str]) -> bool | None:
+    """«demo» / «real» in the command → which account's trades; nothing → CHANNEL_RESULTS_DEMO."""
+    return next((ACCOUNTS[a.lower()] for a in args if a.lower() in ACCOUNTS), None)
 
 
 def _manual(kind: str) -> str:
@@ -477,9 +487,12 @@ async def cmd_postpreview(message: Message, command: CommandObject) -> None:
     kind_arg = next((a.lower() for a in args if a.lower() in PREVIEW_KINDS + ("all",)), "all")
     lg = next((a.lower() for a in args if a.lower() in ("ru", "en")), None)
     dest = next((c for c in (_chat(a) for a in args) if c is not None), None)
-    unknown = [a for a in args if a.lower() not in PREVIEW_KINDS + ("all", "ru", "en") and _chat(a) is None]
+    demo = _account(args)
+    unknown = [a for a in args if a.lower() not in PREVIEW_KINDS + ("all", "ru", "en") + tuple(ACCOUNTS)
+               and _chat(a) is None]
     if unknown:
-        await message.answer("Формат: /postpreview [" + "|".join(PREVIEW_KINDS) + "|all] [ru|en] [@чат или -100…]")
+        await message.answer("Формат: /postpreview [" + "|".join(PREVIEW_KINDS) + "|all] [ru|en] [demo|real] "
+                             "[@чат или -100…]")
         return
     kinds = PREVIEW_KINDS if kind_arg == "all" else (kind_arg,)
     if lg is None:
@@ -500,10 +513,10 @@ async def cmd_postpreview(message: Message, command: CommandObject) -> None:
             await message.answer(line)
     for kind in kinds:
         if kind in PHOTO and not results.source_buids():
-            await message.answer(f"{kind}: CHANNEL_RESULTS_BUIDS пуст — реальных сделок для поста нет.")
+            await message.answer(f"{kind}: CHANNEL_RESULTS_BUIDS пуст — сделок для поста нет.")
             continue
         try:
-            post = await build(_manual(kind), now, lg)
+            post = await build(_manual(kind), now, lg, demo=demo)
         except Exception as exc:  # noqa: BLE001 — превью не должно ронять бота
             logger.warning("post preview %s failed: %s", kind, exc)
             await message.answer(f"{kind}: не получилось собрать пост ({type(exc).__name__}).")
@@ -526,10 +539,11 @@ PENDING_TTL_S = 30 * 60
 _pending: dict[str, dict] = {}
 STATUS_RU = {"posted": "опубликовано", "skipped": "нечего публиковать", "duplicate": "уже опубликовано",
              "failed": "Telegram не принял (бот админ этого чата?)", "off": "чат не задан"}
-USAGE = ("Опубликовать пост сейчас:\n/postnow вид [ru|en] [@чат или -100…]\n"
+USAGE = ("Опубликовать пост сейчас:\n/postnow вид [ru|en] [demo|real] [@чат или -100…]\n"
          "Виды: " + ", ".join(f"{k} — {v}" for k, v in KIND_RU.items()) + ".\n"
          "Без чата — во все чаты автопостов (CHANNEL_POSTS_TARGETS или канал автопилота), "
-         "без языка — язык каждого чата. Сначала придёт превью и кнопка подтверждения.")
+         "без языка — язык каждого чата. demo — сделки демо-счёта (с пометкой «демо-счёт»), "
+         "без него — как в CHANNEL_RESULTS_DEMO. Сначала придёт превью и кнопка подтверждения.")
 
 
 def _dm(message: Message):
@@ -557,7 +571,8 @@ async def cmd_postnow(message: Message, command: CommandObject) -> None:
     kind = next((a.lower() for a in args if a.lower() in PREVIEW_KINDS), None)
     lg = next((a.lower() for a in args if a.lower() in ("ru", "en")), None)
     dest = next((c for c in (_chat(a) for a in args) if c is not None), None)
-    unknown = [a for a in args if a.lower() not in PREVIEW_KINDS + ("ru", "en") and _chat(a) is None]
+    demo = _account(args)
+    unknown = [a for a in args if a.lower() not in PREVIEW_KINDS + ("ru", "en") + tuple(ACCOUNTS) and _chat(a) is None]
     if kind is None or unknown:
         await message.answer(html.escape(USAGE), parse_mode="HTML")
         return
@@ -573,7 +588,7 @@ async def cmd_postnow(message: Message, command: CommandObject) -> None:
                              "либо укажи чат в команде: /postnow series @канал")
         return
     if kind in PHOTO and not results.source_buids():
-        await message.answer("CHANNEL_RESULTS_BUIDS пуст — реальных сделок для поста нет.")
+        await message.answer("CHANNEL_RESULTS_BUIDS пуст — сделок для поста нет.")
         return
     now = time.time()
     if kind in PHOTO:
@@ -582,7 +597,7 @@ async def cmd_postnow(message: Message, command: CommandObject) -> None:
     ready, skipped = [], []
     for chat, clg, tag in chosen:
         try:
-            post = await build(_manual(kind), now, clg, tag)
+            post = await build(_manual(kind), now, clg, tag, demo=demo)
         except Exception as exc:  # noqa: BLE001
             logger.warning("postnow %s build failed: %s", kind, exc)
             skipped.append(f"{_name(chat, clg)}: не получилось собрать пост ({type(exc).__name__})")
