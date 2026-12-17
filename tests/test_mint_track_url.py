@@ -27,12 +27,12 @@ def test_platform_goes_to_terminal_not_ref_landing(track_url, monkeypatch):
     monkeypatch.setattr(settings, "partner_ref_url", "https://bdclick.example/landing?r=abc")
     monkeypatch.setattr(settings, "broker_platform_url", "https://binodex.app/")
     monkeypatch.setattr(settings, "platform_app_url", "")
-    assert mod.target("plat") == "https://binodex.app/trade?r=abc"   # terminal, but keeps our ref code
+    assert mod.target("plat") == "https://binodex.app/trade"   # terminal, bare: lead is already ours
     monkeypatch.setattr(settings, "webapp_base", "https://bot.example")
     assert mod.tracked("plat") == "https://bot.example/out/plat"          # preserve existing menu URLs
     assert mod.tracked("plat", 42).startswith("https://bot.example/out/plat?u=42&h=")
     monkeypatch.setattr(settings, "platform_app_url", "https://binodex.app/trade?mode=futures")
-    assert mod.target("plat") == "https://binodex.app/trade?mode=futures&r=abc"
+    assert mod.target("plat") == "https://binodex.app/trade?mode=futures"
 
 
 @pytest.mark.parametrize("override, expected", [
@@ -105,9 +105,9 @@ def test_platform_links_carry_our_partner_code(track_url, monkeypatch):
     monkeypatch.setattr(settings, "broker_platform_url", "https://binodex.app")
     monkeypatch.setattr(settings, "platform_app_url", "")
     monkeypatch.setattr(settings, "partner_code", "smithcode")
-    assert mod.target("plat") == "https://binodex.app/trade?r=smithcode"
+    assert mod.target("plat") == "https://binodex.app/trade"   # registered leads only, no ?r=
     monkeypatch.setattr(settings, "platform_app_url", "https://binodex.app/trade?mode=futures")
-    assert mod.target("plat") == "https://binodex.app/trade?mode=futures&r=smithcode"
+    assert mod.target("plat") == "https://binodex.app/trade?mode=futures"
     w = mod.with_ref
     assert w("https://www.binodex.app/") == "https://www.binodex.app/?r=smithcode"
     # already attributed or not ours to touch
@@ -145,4 +145,4 @@ def test_ref_code_falls_back_to_partner_ref_url(track_url, monkeypatch, ref_url,
     monkeypatch.setattr(settings, "broker_platform_url", "https://binodex.app")
     monkeypatch.setattr(settings, "platform_app_url", "")
     assert mod.ref_code() == code
-    assert mod.target("plat") == ("https://binodex.app/trade" + (f"?r={code}" if code else ""))
+    assert mod.target("plat") == "https://binodex.app/trade"

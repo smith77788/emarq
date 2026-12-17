@@ -98,7 +98,10 @@ def target(kind: str) -> str:
             return ""
         # Older overrides sometimes contain only the domain. Never send the
         # menu to the marketing root or forward a URL fragment.
-        return with_ref(urlunsplit(dest._replace(path=dest.path if dest.path not in ("", "/") else "/trade")))
+        # No ?r= here (17.12): «Платформа» is shown only to leads registered through our form, so they
+        # are already credited to us, and since ?r= was added the Binodex sections (Digital Options,
+        # Profile, Withdraw) stopped loading from this button. The bare terminal URL is what worked.
+        return urlunsplit(dest._replace(path=dest.path if dest.path not in ("", "/") else "/trade"))
     return ""
 
 
