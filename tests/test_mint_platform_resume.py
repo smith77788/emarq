@@ -166,3 +166,44 @@ async def test_android_fresh_webview_resumes_without_sending_code(oauth, platfor
             assert "fixture" not in json.dumps(await context.cookies())
         finally:
             await browser.close()
+
+
+@pytest.mark.parametrize("admission", ["new", "existing", "foreign"])
+@pytest.mark.asyncio
+async def test_platform_login_persists_for_fresh_telegram_open(oauth, monkeypatch, tmp_path, admission):
+    from bot import admin_access, warmup
+    from bot.services import antispam
+
+    monkeypatch.setattr(admin_access, "allowed", AsyncMock(return_value=False))
+    monkeypatch.setattr(antispam, "is_banned_sync", lambda _uid: False)
+    monkeypatch.setattr(oauth.settings, "db_path", str(tmp_path / "mint.db"))
+    monkeypatch.setattr(oauth.settings, "broker_platform_url", "https://binodex.app")
+    monkeypatch.setattr(oauth.settings, "platform_app_url", "")
+    monkeypatch.setattr(oauth, "_tg_send_registered", AsyncMock())
+    monkeypatch.setattr(oauth, "_capture_geo", AsyncMock())
+    monkeypatch.setattr(warmup, "reg_success_text", AsyncMock(return_value="fixture"))
+    monkeypatch.setattr(oauth.BrokerApi, "email_login", AsyncMock(return_value=SimpleNamespace(
+        access_token="synthetic-access", refresh_token="synthetic-refresh", expires_in=3600,
+        user={"id": 17, "is_partner_client": admission != "foreign"},
+    )))
+    await oauth.init_db()
+    assert await oauth.get_lead(42) is None
+    if admission == "existing":
+        await oauth.ensure_lead(42, "ru")
+
+    request = SimpleNamespace(headers={}, remote=None, json=AsyncMock(return_value={
+        "entry": "platform", "tgdata": signed(oauth), "email": "demo@example.invalid", "code": "123456",
+    }))
+    result = await oauth.reg_login(request)
+    if admission == "foreign":
+        assert result.status == 409
+        assert await oauth.get_lead(42) is None
+        return
+    assert result.status == 200
+    assert set(json.loads(result.text)) == {"ok", "terminal"}
+    stored = await oauth.get_lead(42)
+    assert stored is not None and stored["binodex_user_id"] == 17
+    assert stored["access_token_enc"] != "synthetic-access"
+    assert stored["lang"] == ("ru" if admission == "existing" else "en")
+    assert "resume" in json.loads((await reopen(oauth, signed(oauth))).text)
+    assert "resume" not in json.loads((await reopen(oauth, signed(oauth, 43))).text)

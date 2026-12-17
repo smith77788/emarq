@@ -28,12 +28,12 @@ from aiohttp import web
 
 from bot.config import settings
 from bot.db.database import (
-    add_tokens, create_oauth_state, get_lead, get_ref_by, grant_ftd_gift,
+    add_tokens, create_oauth_state, ensure_lead, get_lead, get_ref_by, grant_ftd_gift,
     init_db, is_live_unlocked, lead_event_history, log_action, peek_oauth_state, queue_popup,
     minti_met, record_postback, reward_referrer, save_tokens, set_country_ip, set_funnel_step, set_mode,
     state_owner, take_oauth_state, tg_by_binodex_user_id, unlock_live_on_deposit,
 )
-from bot.i18n import SUPPORTED_LANGS, set_current_lang, t
+from bot.i18n import SUPPORTED_LANGS, detect_lang, set_current_lang, t
 from bot.services.auth import ensure_fresh_token
 from bot.services.broker_api import BrokerApi, BrokerError, build_authorize_url
 from bot.services.crypto import crypto
@@ -2291,6 +2291,11 @@ async def reg_login(request: web.Request) -> web.Response:
                        "foreign account" if ours is False else "partner check unavailable")
         return web.json_response({"ok": False, "error": "foreign" if ours is False else "check"},
                                  status=409 if ours is False else 503)
+    if terminal:
+        # Mini App can be reached without /start. save_tokens only updates an
+        # existing lead; materialize it after broker/partner admission, not on open.
+        language = json.loads(pairs["user"]).get("language_code")
+        await ensure_lead(tg_id, detect_lang(language if isinstance(language, str) else None))
     await _track(tg_id, "reg:done")
     expires_in = getattr(bundle, "expires_in", 0) or 0
     expires_at = int(time.time()) + expires_in if expires_in else None
