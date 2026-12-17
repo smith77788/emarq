@@ -343,7 +343,7 @@ class Autoposts(unittest.IsolatedAsyncioTestCase):
         await cp.on_edit_text(new)
         cap = new.answer_photo.await_args.kwargs["caption"]
         self.assertIn("<b>Мой текст</b>", cap)
-        self.assertIn("Демо-счёт", cap)                 # a demo post keeps its demo mark after an edit
+        self.assertNotIn("Демо-счёт", cap)              # the card's big badge marks the demo, not the text
         go = new.answer.await_args.kwargs["reply_markup"].inline_keyboard[0][0].callback_data
         cq.data = go
         await cp.cb_postnow(cq)
