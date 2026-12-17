@@ -216,26 +216,42 @@ async def out_generic(request: web.Request) -> web.Response:
 
 
 # This is the existing Telegram menu URL, including already-issued menu buttons.
-# Owner's request 17.12: «Платформа» goes straight to the terminal, no intermediate page with an
-# «Открыть платформу» button. The page only records the click (server side, above) and replaces
-# itself with the bare terminal URL at once, inside the Mini App too (expanded to full height).
-# The link stays on the page as a fallback while it loads or if scripts are off.
+# Inside the Mini App the terminal is NOT loaded in this webview: on binodex.app the
+# Profile / Withdraw / Support / product-switch screens fail in every Telegram Mini App
+# webview («Не удалось загрузить …», also in Binodex's own bot) while they work in a
+# browser. So the page offers one tap that opens the terminal in Telegram's built-in
+# browser (WebApp.openLink works only in response to a user tap, so no auto-open and
+# no self-close). Outside a Mini App (url buttons, plain browser) it just navigates.
 # The signed launch data stays on our origin; only the bare terminal URL is opened.
 _PLAT_PAGE = """<!doctype html><html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer"><title>Торговая платформа</title>
-<meta http-equiv="refresh" content="2;url=@@HREF@@">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<style>html,body{margin:0;height:100%;background:#0B0F0E;color:#9fb0c7;font:15px system-ui,sans-serif}
-.w{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;text-align:center}
-#terminal{color:#3DF5A6;text-decoration:none}</style></head>
-<body><div class="w"><a id="terminal" href="@@HREF@@">Открываю платформу…</a></div>
+<style>html,body{margin:0;height:100%;background:#0B0F0E;color:#e8edf5;font:16px system-ui,sans-serif}
+.w{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center}
+#terminal{display:block;width:100%;max-width:340px;padding:16px;border-radius:14px;background:#3DF5A6;color:#06120c;
+font-weight:700;font-size:18px;text-decoration:none}
+#hint{color:#9fb0c7;font-size:14px;line-height:1.45;max-width:340px}
+#back{color:#3DF5A6;font-size:15px;text-decoration:none;padding:8px}</style></head>
+<body><div class="w"><p role="status" id="status">Торговая платформа Binodex</p>
+<a id="terminal" href="@@HREF@@">Открыть платформу ↗</a>
+<div id="hint"></div><a id="back" href="#" hidden>Вернуться в бот</a></div>
 <script>
 (function () {
   var a = document.getElementById("terminal"), w = null;
   try { w = window.Telegram && window.Telegram.WebApp; } catch (e) {}
-  if (w) { try { w.ready(); w.expand(); } catch (e) {} }
-  location.replace(a.href);
+  var miniApp = !!(w && w.platform && w.platform !== "unknown");
+  if (!miniApp) { location.replace(a.href); return; }
+  try { w.ready(); } catch (e) {}
+  var hint = document.getElementById("hint"), back = document.getElementById("back");
+  a.addEventListener("click", function (ev) {
+    ev.preventDefault();
+    try { w.openLink(a.href, { try_instant_view: false }); }
+    catch (e) { location.href = a.href; return; }
+    hint.textContent = "Платформа открывается во встроенном браузере Telegram. Если ничего не произошло, нажми кнопку ещё раз.";
+    back.hidden = false;
+  });
+  back.addEventListener("click", function (ev) { ev.preventDefault(); try { w.close(); } catch (e) {} });
 })();
 </script></body></html>"""
 
