@@ -14,11 +14,11 @@ from bot.config import settings
 settings.bot_public_url = 'https://t.me/mint_test_bot'
 settings.webapp_base = 'https://mint.example.org'
 from bot.db.database import init_db, ensure_lead, save_tokens, get_lead
-from bot.services import bot_links, broker_sessions
+from bot.services import bot_links, broker_sessions, predict_odds
 from bot.services.broker_api import BrokerApi, BrokerError
 from bot.services.broker_socket import BrokerSocket, SocketError, ActionFailed, parse_packet, engine_url
 from bot.services.crypto import crypto
-from web import cabinet_app, cabinet_modes
+from web import cabinet_app, cabinet_modes, cabinet_predict
 
 USERS = {'lead': 555, 'nolead': 556}
 def verify(data, token, max_age):
@@ -95,9 +95,43 @@ class FakeBroker:
             pos = {"id": 104233, "asset_id": payload['asset_id'], "side": payload['side'],
                    "volume": payload['volume'], "open_price": 1.08477}
             await self.emit(ws, name + '.success', {"position": pos, "order": None, "request_id": payload.get('request_id')})
+        elif name.endswith('.predict.place_order'):
+            if payload.get('shares', 0) > 40:
+                await self.emit(ws, name + '.fail', [{"message": "More than you hold", "field": "shares"}]); return
+            order = {"id": 88001, "market_id": payload['market_id'], "outcome": payload['outcome'],
+                     "side": payload['side'], "type": "market", "status": "filled", "secret": 1,
+                     "amount": payload.get('amount', 9), "shares": payload.get('shares', 52.9), "price": 0.189}
+            await self.emit(ws, name + '.success', {"order": order, "position": {"id": 1042, "market_id": payload['market_id']}})
+        elif name.endswith('.predict.cancel_order'):
+            await self.emit(ws, name + '.success', {"order": {"id": payload['order_id'], "status": "cancelled"}})
         elif name.endswith('.forex.close'):
             await self.emit(ws, name + '.success', {"deal": {"id": 900, "position_id": payload['position_id'],
                                                              "profit": -3.2, "reason": "client"}, "position": None})
+
+
+EVENT = {"id": 30829, "title": "Nominee 2028", "neg_risk": True, "status": "active", "description": "rules",
+         "markets": [{"id": 559653, "title": "AOC", "question": "Will AOC win?", "outcomes": ["Yes", "No"],
+                      "status": "active", "accepting_orders": True, "min_order_size": 5, "tick_size": 0.001,
+                      "best_bid": 0.1, "best_ask": 0.9, "secret": 1},
+                     {"id": 559654, "title": "Old", "outcomes": ["Yes", "No"], "status": "resolved",
+                      "accepting_orders": False}]}
+
+
+class FakeOdds:
+    """The public odds socket: plain JSON frames."""
+    def __init__(self):
+        self.subs = []
+
+    async def handler(self, request):
+        ws = web.WebSocketResponse(); await ws.prepare(request)
+        async for msg in ws:
+            m = json.loads(msg.data)
+            if m.get('op') == 'sub':
+                self.subs.append(m['events'])
+                for e in m['events']:
+                    await ws.send_str(json.dumps({"t": "snap", "e": e, "q": [[559653, "0.185", "0.189", 1]]}))
+                    await ws.send_str(json.dumps({"t": "q", "e": e, "q": [[559653, "0.186", "0.190", 2]]}))
+        return ws
 
 
 class SocketTests(unittest.IsolatedAsyncioTestCase):
@@ -110,14 +144,31 @@ class SocketTests(unittest.IsolatedAsyncioTestCase):
                           123456, 'lead@example.org')
         await ensure_lead(556, 'ru')
         self.broker = FakeBroker()
+        self.odds = FakeOdds()
         app = web.Application(); app.router.add_get('/socket.io/', self.broker.handler)
+        app.router.add_get('/predict', self.odds.handler)
         self.ws_server = TestServer(app); await self.ws_server.start_server()
         settings.broker_ws_url = str(self.ws_server.make_url('/'))
+        predict_odds._feed = predict_odds.OddsFeed(str(self.ws_server.make_url('/predict')))
+        cabinet_predict._cache.clear()
+        self.rest = []
         self.refreshes = 0
         test = self
         async def _req(api, method, path, *, token=None, **kw):
             if path == '/broker/pairs/forex':
                 return FX_PAIRS
+            test.rest.append((path, kw.get('params')))
+            if path == '/broker/predict/events':
+                return {"total": 1, "events": [dict(EVENT, markets=EVENT['markets'][:1], markets_count=2)]}
+            if path == '/broker/predict/events/30829':
+                return EVENT
+            if path == '/broker/user/predict/positions':
+                return {"positions": [{"id": 1042, "market_id": 559653, "event_id": 30829, "outcome": 0,
+                                       "status": "open", "shares": 40, "reserved_shares": 0, "cost_basis": 10,
+                                       "avg_price": 0.25, "is_demo": True, "secret": 1}], "orders": []}
+            if path == '/broker/user/predict/orders':
+                return {"orders": [{"id": 88213, "market_id": 559653, "event_id": 30829, "outcome": 0, "side": "sell",
+                                    "type": "resolution", "status": "filled", "amount": 0, "profit": -10}]}
             if path == '/broker/user-auth/refresh':
                 test.refreshes += 1
                 if kw['json']['refresh_token'] != 'RT1':
@@ -135,6 +186,7 @@ class SocketTests(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self):
         await broker_sessions.close_all()
+        await predict_odds.close()
         BrokerApi._request = self._orig
         await self.client.close(); await self.ws_server.close()
 
@@ -246,6 +298,62 @@ class SocketTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse([1 for n, _ in self.broker.received if n.endswith('place_order')])
         st, d = await self.call('fx_order', is_demo=True, asset_id=66, side='buy', volume='5', nonce='big')
         self.assertEqual((st, d.get('reason')), (400, 'e_volume'))       # the API's own refusal
+
+    async def test_predict_catalog_live_odds_and_book(self):
+        st, d = await self.call('pr_events', view='live', q='AOC')
+        self.assertEqual(st, 200, d)
+        self.assertEqual(self.rest[-1], ('/broker/predict/events', {"view": "live", "sort": "volume24h", "limit": 20,
+                                                                    "offset": 0, "q": "AOC", "lang": "ru"}))
+        self.assertNotIn('secret', json.dumps(d))
+        for _ in range(50):   # the snapshot, then the move after it
+            st, d = await self.call('pr_event', event_id=30829)
+            self.assertEqual(st, 200, d)
+            if (d['event']['markets'][0].get('quote') or {}).get('ask') == "0.190":
+                break
+            await asyncio.sleep(0.02)
+        self.assertTrue(d['live'])
+        m = d['event']['markets'][0]
+        self.assertEqual(m['quote']['ask'], "0.190")      # the live feed, not the catalog snapshot
+        self.assertNotIn('best_ask', m); self.assertNotIn('secret', m)
+        self.assertEqual(self.odds.subs, [[30829]])
+        self.assertEqual(self.odds.subs, [[30829]])        # subscribed once
+        st, d = await self.call('pr_book', is_demo=True)
+        self.assertEqual(d['positions'][0]['shares'], 40)
+        self.assertEqual(d['positions'][0]['market']['title'], 'AOC')
+        self.assertEqual(d['recent'][0]['profit'], -10)   # a lost market stays a loss
+        self.assertNotIn('secret', json.dumps(d))
+
+    async def test_predict_orders_go_over_the_socket_once(self):
+        st, d = await self.call('pr_order', is_demo=True, event_id=30829, market_id=559653, outcome=0,
+                                side='buy', amount='9.50', nonce='p1')
+        self.assertEqual(st, 200, d)
+        sent = [p for n, p in self.broker.received if n == 'user.demo.predict.place_order']
+        self.assertEqual(sent, [{"market_id": 559653, "outcome": 0, "side": "buy", "type": "market",
+                                 "request_id": "p1", "amount": 9.5}])
+        self.assertNotIn('secret', d['order'])
+        await self.call('pr_order', is_demo=True, event_id=30829, market_id=559653, outcome=0,
+                        side='buy', amount='9.50', nonce='p1')
+        self.assertEqual(len([1 for n, _ in self.broker.received if n.endswith('predict.place_order')]), 1)
+        st, d = await self.call('pr_order', is_demo=False, event_id=30829, market_id=559653, outcome=0,
+                                side='sell', shares='40', nonce='p2')
+        self.assertEqual(st, 200, d)
+        self.assertEqual([p for n, p in self.broker.received if n == 'user.real.predict.place_order'][-1]['shares'], 40)
+        st, d = await self.call('pr_cancel', is_demo=True, order_id=77, nonce='c9')
+        self.assertEqual(d['order']['status'], 'cancelled')
+
+    async def test_predict_validation_and_refusals(self):
+        base = {"is_demo": True, "event_id": 30829, "market_id": 559653, "outcome": 0, "side": "buy",
+                "amount": "5", "nonce": "v"}
+        for over, reason in [({"amount": "1.234"}, "e_amount"), ({"amount": "0"}, "e_amount"),
+                             ({"outcome": 2}, "e_trade"), ({"outcome": True}, "e_trade"), ({"side": "hold"}, "e_trade"),
+                             ({"market_id": 559654}, "e_pr_market"), ({"market_id": 1}, "e_pr_market"),
+                             ({"side": "sell", "shares": "-1"}, "e_pr_shares"), ({"nonce": ""}, "e_trade")]:
+            body = dict(base); body.update(over)
+            st, d = await self.call('pr_order', **body)
+            self.assertEqual((st, d.get('reason')), (400, reason), over)
+        self.assertFalse([1 for n, _ in self.broker.received if n.endswith('predict.place_order')])
+        st, d = await self.call('pr_order', **dict(base, side='sell', shares='41', nonce='big'))
+        self.assertEqual((st, d.get('reason')), (400, 'e_pr_shares'))     # the API's own refusal
 
     def test_book_follows_pushes(self):
         b = broker_sessions.FxBook()

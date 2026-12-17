@@ -256,7 +256,7 @@
     [["demo", T.acc_demo], ["real", T.acc_real]].forEach(function(x){
       var b = el("button", null, x[1]); b.type = "button";
       b.setAttribute("aria-pressed", TR.acc === x[0] ? "true" : "false");
-      b.onclick = function(){ if (TR.acc !== x[0]) { TR.acc = x[0]; TR.hist = []; TR.open = []; render(); } };
+      b.onclick = function(){ if (TR.acc !== x[0]) { TR.acc = x[0]; TR.hist = []; TR.open = []; PR.book = null; render(); } };
       seg.appendChild(b);
     });
     seg.hidden = TR.mode === "copy";   // copy trading has no demo: it always trades the real balance
@@ -270,7 +270,7 @@
 
     // Mode switcher: only modes the Broker API lets us trade natively are listed.
     var modes = el("div", "seg"); modes.setAttribute("aria-label", T.mode);
-    [["options", T.mode_options], ["forex", T.mode_forex], ["copy", T.mode_copy]].forEach(function(x){
+    [["options", T.mode_options], ["forex", T.mode_forex], ["predict", T.mode_predict], ["copy", T.mode_copy]].forEach(function(x){
       var b = el("button", null, x[1]); b.type = "button";
       b.setAttribute("aria-pressed", TR.mode === x[0] ? "true" : "false");
       b.onclick = function(){ TR.mode = x[0]; render(); };
@@ -279,6 +279,7 @@
     app.appendChild(modes);
     if (TR.mode === "forex") { renderForex(); return; }
     if (TR.mode === "copy") { renderCopy(); return; }
+    if (TR.mode === "predict") { renderPredict(); return; }
 
     var card = el("section", "card"); app.appendChild(card);
     if (!TR.pairs) {
@@ -540,6 +541,208 @@
     sellB.onclick = function(){ place("sell"); };
     poll();
     every(1500, poll);
+  }
+
+  // ───────────── Trading mode: prediction markets (catalog REST, live odds, orders over the socket) ─────────────
+  var PR = { view: "all", q: "", events: null, ev: null, evData: null, live: false, book: null, busy: false, sel: null };
+  function num(v) { var n = Number(v); return v === null || v === undefined || v === "" || !isFinite(n) ? null : n; }
+  // outcome 0's book from the feed; outcome 1 is its mirror (bid1 = 1 - ask0, ask1 = 1 - bid0)
+  function buyPrice(q, outcome) {
+    if (!q) return null;
+    if (outcome === 0) return num(q.ask);
+    var b = num(q.bid); return b === null ? null : Math.round((1 - b) * 1e6) / 1e6;
+  }
+  function prob(p) { return p === null ? "—" : (p * 100).toFixed(p * 100 < 10 ? 1 : 0) + "%"; }
+  function outcomeLabel(m, i) { var a = (m && (m.outcomes_localized || m.outcomes)) || []; return a[i] || (i === 0 ? T.pr_yes : T.pr_no); }
+
+  function renderPredict() {
+    var cur = ((side() || {}).currency) || "USD";
+    var top = el("section", "card"); app.appendChild(top);
+    var bookCard = el("section", "card"); bookCard.appendChild(el("h2", null, T.pr_my)); 
+    var bookBox = el("div"); bookCard.appendChild(bookBox);
+    app.appendChild(el("div", "note", T.pr_risk));
+
+    function errText(j) { return j && j.error === "trade" ? trError(j) : T.err_api; }
+
+    function paintBook() {
+      clear(bookBox);
+      if (PR.book === null) { bookBox.appendChild(el("div", "note", T.loading)); return; }
+      var b = PR.book;
+      var open = (b.positions || []).filter(function(x){ return x.status === "open"; });
+      if (!open.length && !(b.orders || []).length) bookBox.appendChild(el("div", "note", T.pr_none));
+      open.forEach(function(x){
+        var m = x.market || {}, r = el("div", "trow"), l1 = el("div", "l1");
+        l1.appendChild(el("span", null, (m.title || ("#" + x.market_id)) + " · " + outcomeLabel(m, x.outcome)));
+        l1.appendChild(el("span", null, x.shares + " " + T.pr_shares));
+        r.appendChild(l1);
+        if (m.event) r.appendChild(el("div", "l2", m.event));
+        r.appendChild(el("div", "l2", T.pr_avg + ": " + prob(num(x.avg_price)) + " · " + T.pr_cost + ": " + money(x.cost_basis, cur)));
+        var free = (num(x.shares) || 0) - (num(x.reserved_shares) || 0);
+        if (free > 0) {
+          var sb = el("button", "btn alt", T.pr_sell); sb.type = "button"; sb.style.marginTop = "6px";
+          sb.onclick = function(){ sellAll(x, m, free); };
+          r.appendChild(sb);
+        }
+        bookBox.appendChild(r);
+      });
+      (b.orders || []).forEach(function(o){
+        var m = o.market || {}, r = el("div", "trow"), l1 = el("div", "l1");
+        l1.appendChild(el("span", null, T.pr_limit + " · " + (o.side === "sell" ? T.pr_sell_word : T.pr_buy_word) + " " + outcomeLabel(m, o.outcome)));
+        l1.appendChild(el("span", null, prob(num(o.limit_price))));
+        r.appendChild(l1);
+        r.appendChild(el("div", "l2", (m.title || ("#" + o.market_id))));
+        var cb = el("button", "btn alt", T.pr_cancel_order); cb.type = "button"; cb.style.marginTop = "6px";
+        cb.onclick = function(){ send("pr_cancel", { order_id: o.id }, T.pr_cancelled); };
+        r.appendChild(cb);
+        bookBox.appendChild(r);
+      });
+      var recent = b.recent || [];
+      if (recent.length) {
+        bookBox.appendChild(el("h2", null, T.pr_recent)).style.marginTop = "12px";
+        recent.slice(0, 15).forEach(function(o){
+          var m = o.market || {}, r = el("div", "trow"), l1 = el("div", "l1");
+          var what = o.type === "resolution" ? T.pr_resolved : (o.side === "sell" ? T.pr_sell_word : T.pr_buy_word);
+          l1.appendChild(el("span", null, what + " · " + (m.title || ("#" + o.market_id)) + " · " + outcomeLabel(m, o.outcome)));
+          var pf = num(o.profit);
+          l1.appendChild(el("span", pf === null || pf === 0 ? null : (pf > 0 ? "pos" : "neg"),
+            pf === null ? money(o.amount, cur) : money(o.profit, cur)));
+          r.appendChild(l1);
+          r.appendChild(el("div", "l2", when(o.filled_at || o.timestamp) + " · " + (o.status || "")));
+          bookBox.appendChild(r);
+        });
+      }
+    }
+    function loadBook() {
+      var isDemo = TR.acc === "demo";
+      api("pr_book", { is_demo: isDemo }).then(function(j){
+        if (state.tab !== "trade" || TR.mode !== "predict" || (TR.acc === "demo") !== isDemo) return;
+        if (j.need === "login") { load(); return; }
+        if (j.error) { clear(bookBox); bookBox.appendChild(el("div", "note", errText(j))); return; }
+        PR.book = j; paintBook();
+      }).catch(function(){});
+    }
+    function send(action, extra, okText) {
+      if (PR.busy) return;
+      PR.busy = true;
+      var body = { is_demo: TR.acc === "demo", nonce: nonce() };
+      for (var k in extra) body[k] = extra[k];
+      return api(action, body).then(function(j){
+        if (j.need === "login") { load(); return; }
+        if (j.error) { toast(trError(j)); return; }
+        toast(okText); PR.sel = null; loadBook(); if (PR.ev) paintEvent();
+      }).catch(function(){ toast(T.err_net); }).then(function(){ PR.busy = false; });
+    }
+    function confirmThen(q, go) {
+      if (TR.acc !== "real") { go(); return; }
+      try { tg.showConfirm(q, function(ok){ if (ok) go(); }); } catch (e) { if (window.confirm(q)) go(); }
+    }
+    function sellAll(x, m, free) {
+      var q = T.pr_sell_confirm.replace("{shares}", String(free)).replace("{outcome}", outcomeLabel(m, x.outcome))
+        .replace("{market}", m.title || ("#" + x.market_id));
+      var go = function(){ send("pr_order", { event_id: x.event_id, market_id: x.market_id, outcome: x.outcome,
+                                             side: "sell", shares: String(free) }, T.pr_sold); };
+      try { tg.showConfirm(q, function(ok){ if (ok) go(); }); } catch (e) { if (window.confirm(q)) go(); }
+    }
+
+    function paintList() {
+      clear(top);
+      var seg = el("div", "seg");
+      [["all", T.pr_v_all], ["live", T.pr_v_live], ["ending", T.pr_v_ending]].forEach(function(x){
+        var b = el("button", null, x[1]); b.type = "button";
+        b.setAttribute("aria-pressed", PR.view === x[0] ? "true" : "false");
+        b.onclick = function(){ if (PR.view !== x[0]) { PR.view = x[0]; PR.events = null; paintList(); fetchEvents(); } };
+        seg.appendChild(b);
+      });
+      top.appendChild(seg);
+      var srch = el("input"); srch.type = "search"; srch.placeholder = T.pr_search; srch.value = PR.q;
+      srch.onkeydown = function(e){ if (e.key === "Enter") { PR.q = srch.value.trim(); PR.events = null; paintList(); fetchEvents(); } };
+      top.appendChild(srch);
+      var box = el("div"); box.style.marginTop = "8px"; top.appendChild(box);
+      if (PR.events === null) { box.appendChild(el("div", "note", T.loading)); return; }
+      if (!PR.events.length) { box.appendChild(el("div", "note", T.pr_no_events)); return; }
+      PR.events.forEach(function(ev){
+        var r = el("div", "trow"); r.style.cursor = "pointer";
+        var l1 = el("div", "l1"); l1.appendChild(el("span", null, ev.title)); 
+        if (ev.live) l1.appendChild(el("span", "pos", T.pr_live_badge));
+        r.appendChild(l1);
+        var names = (ev.markets || []).map(function(m){ return m.title || m.question; }).filter(Boolean).slice(0, 3);
+        r.appendChild(el("div", "l2", (names.length ? names.join(" · ") + " · " : "") +
+          T.pr_markets + ": " + (ev.markets_count || (ev.markets || []).length) + (ev.end_date ? " · " + T.pr_ends + " " + when(ev.end_date) : "")));
+        r.onclick = function(){ PR.ev = ev.id; PR.evData = null; PR.sel = null; render(); };
+        box.appendChild(r);
+      });
+    }
+    function fetchEvents() {
+      var view = PR.view, q = PR.q;
+      api("pr_events", { view: view, q: q }).then(function(j){
+        if (state.tab !== "trade" || TR.mode !== "predict" || PR.ev || view !== PR.view || q !== PR.q) return;
+        if (j.error) { clear(top); top.appendChild(el("div", "note", errText(j))); return; }
+        PR.events = j.events || []; paintList();
+      }).catch(function(){ clear(top); top.appendChild(el("div", "note", T.err_net)); });
+    }
+
+    function paintEvent() {
+      clear(top);
+      var back = el("button", "ghost", "← " + T.pr_back); back.type = "button";
+      back.onclick = function(){ PR.ev = null; PR.evData = null; PR.sel = null; render(); };
+      top.appendChild(back);
+      var d = PR.evData;
+      if (!d) { top.appendChild(el("div", "note", T.loading)); return; }
+      top.appendChild(el("h2", null, d.title || "")).style.marginTop = "10px";
+      if (!PR.live) top.appendChild(el("div", "note", T.pr_no_live));
+      (d.markets || []).forEach(function(m){
+        var r = el("div", "trow");
+        r.appendChild(el("div", "l1")).appendChild(el("span", null, m.title || m.question));
+        var active = m.status === "active" && m.accepting_orders !== false;
+        if (!active) { r.appendChild(el("div", "l2", m.status === "resolved" ? T.pr_resolved : T.closed_market)); top.appendChild(r); return; }
+        var two = el("div", "two"); two.style.marginTop = "6px";
+        [0, 1].forEach(function(i){
+          var price = PR.live ? buyPrice(m.quote, i) : null;
+          var b = el("button", PR.sel && PR.sel.m.id === m.id && PR.sel.o === i ? "btn" : "btn alt",
+                     outcomeLabel(m, i) + " · " + prob(price));
+          b.type = "button"; b.disabled = price === null || price <= 0 || price >= 1;
+          b.onclick = function(){ PR.sel = { m: m, o: i }; paintEvent(); };
+          two.appendChild(b);
+        });
+        r.appendChild(two);
+        if (PR.sel && PR.sel.m.id === m.id) r.appendChild(orderForm(m, PR.sel.o));
+        top.appendChild(r);
+      });
+      if (d.description) { var ds = el("details"); ds.appendChild(el("summary", "note", T.pr_rules)); ds.appendChild(el("div", "note", d.description)); top.appendChild(ds); }
+    }
+    function orderForm(m, o) {
+      var box = el("div"); box.style.marginTop = "8px";
+      box.appendChild(el("label", "f", T.pr_amount + " (" + cur + ")"));
+      var amt = el("input"); amt.inputMode = "decimal"; amt.placeholder = "10"; amt.value = PR.amt || "";
+      amt.oninput = function(){ PR.amt = amt.value; }; box.appendChild(amt);
+      box.appendChild(el("div", "note", T.pr_pays.replace("{cur}", cur)));
+      var go = el("button", "btn", T.pr_buy + " · " + outcomeLabel(m, o)); go.type = "button"; go.style.marginTop = "8px";
+      go.onclick = function(){
+        var v = String(amt.value || "").trim().replace(",", ".");
+        if (!/^\d{1,9}(\.\d{1,2})?$/.test(v) || Number(v) <= 0) { toast(T.e_amount); return; }
+        var price = buyPrice(m.quote, o);
+        var q = T.pr_buy_confirm.replace("{amount}", money(v, cur)).replace("{outcome}", outcomeLabel(m, o))
+          .replace("{market}", m.title || m.question).replace("{price}", prob(price));
+        confirmThen(q, function(){ send("pr_order", { event_id: PR.ev, market_id: m.id, outcome: o, side: "buy", amount: v }, T.pr_bought); });
+      };
+      box.appendChild(go);
+      return box;
+    }
+    function pollEvent() {
+      var id = PR.ev;
+      api("pr_event", { event_id: id }).then(function(j){
+        if (state.tab !== "trade" || TR.mode !== "predict" || PR.ev !== id) return;
+        if (j.error) { if (!PR.evData) { clear(top); top.appendChild(el("div", "note", errText(j))); } return; }
+        PR.evData = j.event; PR.live = !!j.live;
+        var focus = document.activeElement && document.activeElement.tagName === "INPUT";
+        if (!focus) paintEvent();
+      }).catch(function(){});
+    }
+
+    app.appendChild(bookCard);
+    paintBook(); loadBook(); every(5000, loadBook);
+    if (PR.ev) { paintEvent(); pollEvent(); every(2000, pollEvent); }
+    else { paintList(); if (PR.events === null) fetchEvents(); }
   }
 
   // ───────────── Trading mode: copy trading (Broker API REST, real account only) ─────────────
