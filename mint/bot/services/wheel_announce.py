@@ -35,7 +35,7 @@ _FID_CACHE = ROOT / "var/wheel_announce_file_id.json"
 _TICK_S = 60
 _BATCH = 500                # за тик (≈30 с отправки) — остаток в следующий тик
 _SEND_DELAY = 0.06          # ~16 msg/s — под лимитом Telegram, место остаётся прогреву
-_W, _H, _DUR = 780, 900, 11
+_W, _H, _DUR = 1080, 1350, 11
 _UTC = timezone.utc
 
 
