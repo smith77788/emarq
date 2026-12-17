@@ -10,10 +10,15 @@ before sending, so a restart never posts twice):
 * ``weekly``  — Monday 10:30: last week's World Round top 3 with prizes and the
   Live Hall world top 3. Skipped (not faked) when nobody played.
 
+Posts keep ``channel_gap.MIN_GAP_S`` from the autoposts (``channel_posts``) in the same channel:
+one that comes too soon waits inside its window instead of landing on top of another.
 A post is only sent inside its window (WINDOW_S after the scheduled time), so a
 restart late in the evening does not publish the midday digest. A failed send
 releases the claim, retries after RETRY_S and raises an owner alert.
 Engagement only: no deposit pressure, every post carries the risk line.
+
+When the autoposts (``channel_posts``) are on for the same channel, none of these go out
+(``autoposts_cover``): the channel carries the trade posts, not game text next to them.
 """
 from __future__ import annotations
 
@@ -27,6 +32,7 @@ from datetime import datetime, timedelta
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions
 
 from bot.autopilot import core
+from bot.services import channel_gap
 
 logger = logging.getLogger(__name__)
 
@@ -128,6 +134,12 @@ def due(kind: str, now: float) -> str | None:
     if not (at <= dt < at + timedelta(seconds=WINDOW_S)):
         return None
     return at.strftime("%Y-%m-%d")
+
+
+async def _taken(kind: str, key: str) -> bool:
+    async with core.connection() as db:
+        row = await (await db.execute("SELECT 1 FROM channel_post WHERE kind=? AND key=?", (kind, key))).fetchone()
+    return row is not None
 
 
 async def _claim(kind: str, key: str, now: float) -> bool:
@@ -236,11 +248,26 @@ async def build(kind: str, bot, now: float) -> tuple[str, InlineKeyboardMarkup, 
     raise KeyError(kind)
 
 
+def autoposts_cover(chat=None) -> bool:
+    """The autoposts (``channel_posts``: real trade cards, morning, promo) are on for this chat.
+
+    Then the autopilot's own posts (digest, Live Hall evening, weekly game tables) stay out of it
+    (ШЕФ 17.12): the channel carries the trade posts, not game text next to them."""
+    chat = channel_id() if chat is None else chat
+    if chat is None:
+        return False
+    from bot.services import channel_posts
+    return channel_posts.enabled() and any(c == chat for c, _, _ in channel_posts.targets())
+
+
 async def publish(kind: str, bot, now: float, key: str | None = None) -> str:
-    """Post ``kind`` once for ``key``. Returns posted / skipped / duplicate / failed / off."""
+    """Post ``kind`` once for ``key``. Returns posted / skipped / duplicate / failed / off / replaced
+    (the autoposts run in this channel, so the autopilot's posts don't go there)."""
     chat = channel_id()
     if chat is None or not core.enabled("channel"):
         return "off"
+    if autoposts_cover(chat):
+        return "replaced"
     key = key or datetime.fromtimestamp(now, core.KYIV).strftime("%Y-%m-%d")
     if not await _claim(kind, key, now):
         return "duplicate"
@@ -285,6 +312,9 @@ async def tick(bot, now: float | None = None) -> list[tuple[str, str]]:
         key = due(kind, now)
         if key is None or now - _failed.get(kind, 0) < RETRY_S:
             continue
+        chat = channel_id()
+        if chat is not None and await channel_gap.too_soon(now, chat) and not await _taken(kind, key):
+            continue                    # the autoposts went out less than MIN_GAP_S ago: wait, the window is open
         out.append((kind, await publish(kind, bot, now, key)))
     return out
 

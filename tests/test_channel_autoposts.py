@@ -82,6 +82,53 @@ class Autoposts(unittest.IsolatedAsyncioTestCase):
         self.assertIn("risk", args[1].lower())
         self.assertEqual(await cp.tick(self.bot, kyiv(2026, 12, 10, 13, 0)), [])   # outside every window
 
+    async def test_one_rhythm_with_the_autopilot(self):
+        """An autopilot post 10 minutes ago holds the morning post back; it goes after the gap."""
+        async with aiosqlite.connect(_db_file()) as db:
+            await db.execute("INSERT INTO channel_post(kind,key,at,message_id) VALUES('digest','x',?,9)",
+                             (int(kyiv(2026, 12, 10, 9, 55)),))
+            await db.commit()
+        self.assertEqual(await cp.tick(self.bot, kyiv(2026, 12, 10, 10, 5)), [])
+        self.bot.send_message.assert_not_awaited()
+        self.assertEqual(await cp.tick(self.bot, kyiv(2026, 12, 10, 10, 41)), [("morning", "posted")])
+        # and the autopilot waits for the autoposts the same way
+        from bot.services import channel_gap
+        self.assertTrue(await channel_gap.too_soon(kyiv(2026, 12, 10, 11, 0), CH))
+        self.assertFalse(await channel_gap.too_soon(kyiv(2026, 12, 10, 11, 27), CH))
+
+    async def test_autopilot_posts_stay_out_while_autoposts_run(self):
+        self.assertTrue(channel.autoposts_cover())
+        self.assertEqual(await channel.publish("evening", self.bot, kyiv(2026, 12, 10, 19, 5)), "replaced")
+        self.assertEqual(await channel.tick(self.bot, kyiv(2026, 12, 10, 19, 5)), [("evening", "replaced")])
+        self.bot.send_message.assert_not_awaited()
+        settings.channel_posts_targets = "-1003000000001:ru"       # autoposts go to another chat only
+        self.assertFalse(channel.autoposts_cover())
+        settings.channel_posts_targets = ""
+        settings.channel_posts_enabled = False                     # toggle off: the autopilot posts again
+        self.assertFalse(channel.autoposts_cover())
+
+    async def test_owner_hears_when_source_account_has_no_trades(self):
+        from bot.services import channel_alerts as al
+        now = kyiv(2026, 12, 10, 12, 0)
+        # pure rules: never signed in / sign-in expired / a day without trades / fine
+        self.assertEqual(al.problem(555, None, None, now, False)[0], "signin")
+        self.assertEqual(al.problem(555, int(now) - 60, int(now) - 60, now, False)[0], "expired")
+        self.assertEqual(al.problem(555, res.NO_EXPIRY, int(now) - 25 * 3600, now, True)[0], "quiet")
+        self.assertIn("демо-сделок", al.problem(555, res.NO_EXPIRY, None, now, True)[1])
+        self.assertIsNone(al.problem(555, res.NO_EXPIRY, int(now) - 3600, now, False))
+        # the account never signed in to the bot: the owner is told once, again only after a day
+        settings.admin_tg_ids = "4242"
+        settings.channel_results_buids = "555"
+        await add(1, 555, 100, 92, now - 3600)
+        sent = await al.check(self.bot, now, force=True)
+        self.assertEqual(len(sent), 1)
+        self.assertIn("не вошёл в бота", sent[0])
+        self.assertEqual(self.bot.send_message.await_args.args[0], 4242)
+        self.assertEqual(await al.check(self.bot, now + 3600, force=True), [])
+        self.assertEqual(len(await al.check(self.bot, now + al.REPEAT_S + 1, force=True)), 1)
+        settings.channel_posts_enabled = False                    # autoposts off: nothing to warn about
+        self.assertEqual(await al.check(self.bot, now + 3 * al.REPEAT_S, force=True), [])
+
     async def test_no_source_no_result_posts(self):
         await add(1, 555, 100, 92, kyiv(2026, 12, 10, 13, 0))
         out = await cp.tick(self.bot, kyiv(2026, 12, 10, 14, 5))
@@ -116,8 +163,10 @@ class Autoposts(unittest.IsolatedAsyncioTestCase):
         settings.channel_posts_lang = "ru"
         await add(1, 555, 100, 92, kyiv(2026, 12, 9, 15, 0))
         await add(2, 555, 100, -100, kyiv(2026, 12, 9, 16, 0))
-        out = await cp.tick(self.bot, kyiv(2026, 12, 10, 9, 35))
-        self.assertEqual(out, [("daystats", "posted")])
+        self.assertEqual(await cp.tick(self.bot, kyiv(2026, 12, 10, 10, 5)), [("morning", "posted")])
+        self.assertEqual(await cp.tick(self.bot, kyiv(2026, 12, 10, 10, 30)), [("morning", "duplicate")])  # gap
+        out = await cp.tick(self.bot, kyiv(2026, 12, 10, 10, 51))
+        self.assertEqual(out, [("morning", "duplicate"), ("daystats", "posted")])
         cap = self.bot.send_photo.await_args.kwargs["caption"]
         self.assertTrue(cap.startswith("Статистика бота за 9 декабря\n"), cap)   # no 🔥 on a red day
         self.assertIn("<b>Профит: −$8</b>", cap)
@@ -131,9 +180,11 @@ class Autoposts(unittest.IsolatedAsyncioTestCase):
         await add(1, 555, 100, 92, kyiv(2026, 12, 7, 15, 0))       # Mon of the last full week
         await add(2, 555, 100, 92, kyiv(2026, 12, 13, 22, 0))      # Sun
         await add(3, 555, 100, -100, kyiv(2026, 12, 14, 8, 0))     # this week: not counted
-        tue = await cp.tick(self.bot, kyiv(2026, 12, 15, 9, 55))
+        tue = await cp.tick(self.bot, kyiv(2026, 12, 15, 11, 55))
         self.assertNotIn("weekstats", [k for k, _ in tue])                          # Tuesday: no week post
-        out = await cp.tick(self.bot, kyiv(2026, 12, 14, 9, 55))
+        first = await cp.tick(self.bot, kyiv(2026, 12, 14, 11, 5))                  # Sunday's day stats first
+        self.assertEqual(first, [("daystats", "posted")])
+        out = await cp.tick(self.bot, kyiv(2026, 12, 14, 11, 51))                   # 45 min later: the week
         self.assertIn(("weekstats", "posted"), out)
         cap = self.bot.send_photo.await_args.kwargs["caption"]
         self.assertIn("Bot stats for the week Dec 7–13 🔥", cap)
@@ -143,14 +194,14 @@ class Autoposts(unittest.IsolatedAsyncioTestCase):
         self.assertIn("https://t.me/our_manager", urls)
 
     async def test_promo_only_with_real_config(self):
-        mon = kyiv(2026, 12, 14, 12, 5)
+        mon = kyiv(2026, 12, 14, 13, 5)
         settings.channel_promo_code = "MINT50"; settings.channel_promo_percent = 50
         self.assertNotIn(("promo", "posted"), await cp.tick(self.bot, mon))   # no terms → no post
         settings.channel_promo_terms = "Min deposit $20. Bonus needs x50 trading volume within 14 days."
         settings.channel_promo_until = "2026-12-13"
         self.assertNotIn(("promo", "posted"), await cp.tick(self.bot, mon + 3600))   # expired
         settings.channel_promo_until = "2026-12-20"
-        cp_mon2 = kyiv(2026, 12, 17, 12, 5)                                         # Thursday: official form
+        cp_mon2 = kyiv(2026, 12, 17, 13, 5)                                         # Thursday: official form
         self.assertIn(("promo", "posted"), await cp.tick(self.bot, cp_mon2))
         text = self.bot.send_message.await_args.args[1]
         self.assertIn("<code>MINT50</code>", text)
