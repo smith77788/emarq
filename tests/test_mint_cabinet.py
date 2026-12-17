@@ -39,6 +39,14 @@ USER = {"id": 123456, "level": {"code": "standard", "rank": 2}, "min_trade_amoun
 SUMMARY = {"deposits": {"count": 2, "total": 250.5}, "withdrawals": {"count": 1, "total": 40.0},
            "last_deposit": {"sum": 200.0, "timestamp": 1756296000000}}
 
+PAIRS = [{"id": 66, "symbol": "EURUSD", "is_otc": True, "type": "currency", "digits": 5, "payout": 92,
+          "max_payout": 92, "min_timeframe": 15, "max_timeframe": 3600, "scheduled_until": 0, "extra": 1},
+         {"id": 67, "symbol": "GBPUSD", "type": "currency", "digits": 5, "payout": 80,
+          "min_timeframe": 60, "max_timeframe": 3600, "scheduled_until": 1753448160000}]
+CLOSED_TRADE = {"id": 1, "asset_id": 66, "action": "up", "amount": 200, "payout": 92, "profit": -200,
+                "open_price": 1.14561, "close_price": 1.1455, "open_timestamp": 1753448177737,
+                "close_timestamp": 1753448182255, "is_demo": False}
+
 
 class Fake:
     """Routes BrokerApi._request; `valid` is the set of access tokens the API accepts."""
@@ -48,6 +56,10 @@ class Fake:
         self.summary_status = None
         self.calls = []
         self.refreshes = 0
+        self.opened = []
+        self.open_error = None
+        self.trade_queries = []
+        self.charts = []
 
     async def __call__(self, api, method, path, *, token=None, **kw):
         self.calls.append((method, path, token))
@@ -57,6 +69,11 @@ class Fake:
                 raise BrokerError('refresh: invalid', status=401)
             self.valid = {'AT2'}
             return {"access_token": "AT2", "refresh_token": "RT2", "token_type": "Bearer", "expires_in": 604800}
+        if path == '/broker/pairs/binary':
+            return PAIRS
+        if path.startswith('/broker/chart?'):
+            self.charts.append(path)
+            return [[1753448100000, 1.1, 1.2, 1.0, 1.15], [1753448105000, 1.15, 1.2, 1.1, 1.16]]
         if token not in self.valid:
             raise BrokerError(path + ': unauthorized', status=401)
         if path == '/broker/user':
@@ -65,6 +82,16 @@ class Fake:
             if self.summary_status:
                 raise BrokerError(path + ': nope', status=self.summary_status)
             return SUMMARY
+        if path == '/broker/user/trades' and method == 'GET':
+            self.trade_queries.append(kw.get('params'))
+            return {"trades": [dict(CLOSED_TRADE, secret="x")]}
+        if path == '/broker/user/trades' and method == 'POST':
+            self.opened.append(kw['json'])
+            if self.open_error:
+                raise self.open_error
+            return {"id": 4521907, "asset_id": 66, "action": kw['json']['action'], "amount": 2,
+                    "payout": 92, "potential_profit": 1.84, "open_price": 1.14561,
+                    "open_timestamp": 1753448177737, "close_timestamp": 1753448192737, "is_demo": kw['json']['is_demo']}
         raise AssertionError(path)
 
 
@@ -77,6 +104,8 @@ class CabinetTests(unittest.IsolatedAsyncioTestCase):
         await save_tokens(555, crypto.encrypt('AT1'), crypto.encrypt('RT1'),
                           int(time.time()) + 6 * 86400, 123456, 'lead@example.org')
         await ensure_lead(556, 'ru')   # bot started, never signed in
+        cabinet_app._open_locks.clear(); cabinet_app._recent_open.clear()
+        cabinet_app._pairs_cache = (0.0, [])
         self.fake = Fake()
         fake = self.fake
         async def _req(api, method, path, *, token=None, **kw):
@@ -91,9 +120,83 @@ class CabinetTests(unittest.IsolatedAsyncioTestCase):
         BrokerApi._request = self._orig
         await self.client.close()
 
-    async def call(self, who, action='me'):
-        r = await self.client.post('/api/cabinet/' + action, json={'tgdata': who})
+    async def call(self, who, action='me', **extra):
+        r = await self.client.post('/api/cabinet/' + action, json={'tgdata': who, **extra})
         return r.status, await r.json()
+
+    def trade(self, **over):
+        body = {"asset_id": 66, "amount": "2", "action": "up", "duration": 60, "is_demo": True,
+                "currency": "USD", "nonce": "n1"}
+        body.update(over)
+        return self.call('lead', 'open', **body)
+
+    async def test_pairs_and_chart_are_documented_fields_only(self):
+        cabinet_app._pairs_cache = (0.0, [])
+        st, d = await self.call('lead', 'pairs')
+        self.assertEqual(st, 200)
+        self.assertEqual([p['id'] for p in d['pairs']], [66, 67])
+        self.assertNotIn('extra', d['pairs'][0])
+        st, d = await self.call('lead', 'chart', asset_id=66, interval='5s')
+        self.assertEqual(st, 200); self.assertEqual(len(d['candles']), 2)
+        self.assertIn('interval=5s', self.fake.charts[-1])
+        st, d = await self.call('lead', 'chart', asset_id=66, interval='1d')   # not offered → 5s
+        self.assertIn('interval=5s', self.fake.charts[-1])
+
+    async def test_history_shows_losses_as_the_api_reports_them(self):
+        st, d = await self.call('lead', 'trades', status='closed', is_demo=False)
+        self.assertEqual(st, 200)
+        self.assertEqual(d['trades'][0]['profit'], -200)
+        self.assertNotIn('secret', d['trades'][0])
+        q = self.fake.trade_queries[-1]
+        self.assertEqual((q['status'], q['is_demo'], q['limit']), ('closed', 'false', 30))
+
+    async def test_open_trade_sends_the_documented_payload(self):
+        cabinet_app._pairs_cache = (0.0, []); cabinet_app._recent_open.clear()
+        st, d = await self.trade(amount="2.50", is_demo=False, currency="EUR")
+        self.assertEqual(st, 200, d)
+        self.assertEqual(self.fake.opened[-1], {"asset_id": 66, "amount": 2.5, "action": "up",
+                                                "duration": 60, "is_demo": False, "currency": "EUR"})
+        self.assertEqual(d['trade']['id'], 4521907)
+
+    async def test_open_trade_never_opens_twice_for_one_tap(self):
+        cabinet_app._pairs_cache = (0.0, []); cabinet_app._recent_open.clear()
+        r1, r2 = await asyncio.gather(self.trade(nonce="tap"), self.trade(nonce="tap"))
+        self.assertEqual(len(self.fake.opened), 1)
+        self.assertEqual(r1[1], r2[1])
+
+    async def test_open_trade_validation(self):
+        cabinet_app._pairs_cache = (0.0, []); cabinet_app._recent_open.clear()
+        for over, reason in [({"amount": "0"}, "e_amount"), ({"amount": "1.234"}, "e_amount"),
+                             ({"amount": "-1"}, "e_amount"), ({"asset_id": 67}, "e_asset"),
+                             ({"asset_id": 999}, "e_asset"), ({"duration": 5}, "e_duration"),
+                             ({"currency": "BTC"}, "e_currency"), ({"action": "sideways"}, "e_trade"),
+                             ({"is_demo": "yes"}, "e_trade"), ({"nonce": ""}, "e_trade")]:
+            st, d = await self.trade(**over)
+            self.assertEqual((st, d.get('reason')), (400, reason), over)
+        self.assertEqual(self.fake.opened, [])
+
+    async def test_open_trade_maps_api_refusals(self):
+        cabinet_app._pairs_cache = (0.0, []); cabinet_app._recent_open.clear()
+        cases = [(BrokerError('x', status=403, field='trading'), 400, 'e_trading'),
+                 (BrokerError('x', status=429, field='rate_limit'), 429, 'e_rate'),
+                 (BrokerError('x', status=400, field='amount'), 400, 'e_amount'),
+                 (BrokerError('x', status=400, field='weird'), 400, 'e_trade')]
+        for i, (err, status, reason) in enumerate(cases):
+            self.fake.open_error = err
+            st, d = await self.trade(nonce=f"n{i}")
+            self.assertEqual((st, d.get('error'), d.get('reason')), (status, 'trade', reason))
+        self.fake.open_error = BrokerError('x', status=503)
+        st, d = await self.trade(nonce="down")
+        self.assertEqual((st, d['error']), (502, 'broker'))
+
+    async def test_trading_needs_a_session(self):
+        st, d = await self.call('nolead', 'trades', status='open')
+        self.assertEqual(d['need'], 'login')
+        cabinet_app._pairs_cache = (0.0, [])
+        r = await self.client.post('/api/cabinet/open', json={'tgdata': 'nolead', "asset_id": 66, "amount": "2",
+                                    "action": "up", "duration": 60, "is_demo": True, "nonce": "z"})
+        self.assertEqual((await r.json())['need'], 'login')
+        self.assertEqual(self.fake.opened, [])
 
     async def test_page_shell_has_no_data(self):
         r = await self.client.get('/cabinet?lang=ru')

@@ -27,3 +27,23 @@ button{font:inherit;cursor:pointer;border:0}
 .err{color:var(--bad)}
 .custody{color:var(--muted);font-size:12px;text-align:center;margin-top:16px;padding:0 6px}
 .support p{margin:0 0 12px;color:var(--muted)}
+.seg{display:flex;gap:6px;margin-bottom:10px}
+.seg button{flex:1;padding:9px;border-radius:10px;background:var(--card);color:var(--muted);border:1px solid var(--line);font-weight:700}
+.seg button[aria-pressed="true"]{color:var(--text);border-color:var(--accent)}
+label.f{display:block;font-size:13px;color:var(--muted);margin:8px 0 4px}
+select,input{width:100%;font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:11px}
+.two{display:flex;gap:10px}.two>div{flex:1}
+.updown{display:flex;gap:10px;margin-top:12px}
+.updown button{flex:1;padding:15px;border-radius:14px;font-weight:900;font-size:16px;color:#07130d}
+.updown .up{background:var(--accent)} .updown .down{background:var(--bad)}
+.updown button:disabled{opacity:.45}
+svg.chart{width:100%;height:150px;display:block}
+.price{font-weight:800;font-size:20px}
+.pos{color:var(--accent)} .neg{color:var(--bad)}
+.note{font-size:12px;color:var(--muted);margin-top:8px}
+.trow{padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+.trow:first-of-type{border-top:0}
+.trow .l1{display:flex;justify-content:space-between;gap:8px}
+.trow .l2{color:var(--muted);font-size:12px;margin-top:2px}
+.toast{position:fixed;left:14px;right:14px;bottom:calc(16px + env(safe-area-inset-bottom));background:var(--card);border:1px solid var(--line);
+  border-radius:14px;padding:12px;text-align:center;z-index:9}
