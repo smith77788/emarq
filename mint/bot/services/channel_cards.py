@@ -30,6 +30,7 @@ from typing import Any
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
+from bot.services import svg_icons
 from bot.services.result_model import (KYIV, Asset, Summary, Trade, asset_of, duration, price, usd,
                                        usd_short)
 
@@ -84,7 +85,7 @@ GREEN_DARK = (15, 42, 34)
 RED = (244, 114, 114)
 GREY = (148, 171, 206)
 HEAD_TILE = (107, 147, 136)
-HAND = (167, 243, 197)
+HAND = (165, 244, 197)             # #A5F4C5, the clock icon's mint
 SAMPLE_RED = (235, 87, 87)
 
 TEXT = {
@@ -266,73 +267,38 @@ def _hms(ts: int) -> str:
     return datetime.fromtimestamp(ts, KYIV).strftime("%H:%M:%S")
 
 
-def _arrow(c: Canvas, x, y, size, up: bool, color):
-    """↗ / ↘ in a ``size`` box whose top-left is (x, y)."""
-    m = size * 0.12
-    w = max(1.3, size * 0.14)
-    if up:
-        a, b = (x + m, y + size - m), (x + size - m, y + m)
-        head = [(b[0] - size * 0.55, b[1]), b, (b[0], b[1] + size * 0.55)]
-    else:
-        a, b = (x + m, y + m), (x + size - m, y + size - m)
-        head = [(b[0] - size * 0.55, b[1]), b, (b[0], b[1] - size * 0.55)]
-    c.line([a, b], color, w)
-    c.line(head, color, w)
+def _icon(c: Canvas, svg: str, cx, cy, size, color, h=None) -> None:
+    """A platform icon from its SVG source (``svg_icons``), centred on (cx, cy), ``size`` pt box."""
+    h = size if h is None else h
+    img = svg_icons.render(svg if svg.startswith("<") else svg_icons.sprite_svg(svg), _p(size), _p(h), color)
+    c.im.paste(img, (_p(cx - size / 2), _p(cy - h / 2)), img)
 
 
-def _clock(c: Canvas, cx, cy, r, color=ICON_DIM, hand=CARD):
-    c.circle(cx, cy, r, fill=color)
-    c.line([(cx, cy - r * 0.5), (cx, cy), (cx + r * 0.35, cy + r * 0.25)], hand, r * 0.16)
+def _arrow(c: Canvas, cx, cy, up: bool, color, box=16.0):
+    """↗ for UP (the app's arrow-right-up icon), the same icon mirrored ↘ for DOWN."""
+    img = svg_icons.render(svg_icons.sprite_svg("arrow-right-up"), _p(box), _p(box), color)
+    if not up:
+        img = img.transpose(Image.FLIP_TOP_BOTTOM)
+    c.im.paste(img, (_p(cx - box / 2), _p(cy - box / 2)), img)
 
 
-def _flag(c: Canvas, cx, cy, r, color=ICON_LIGHT):
-    """The platform's «closing» flag: a pole with a swallow-tailed banner."""
-    x0 = cx - r * 0.62
-    c.line([(x0, cy + r), (x0, cy - r * 0.85)], color, r * 0.17)
-    pts = [(x0, cy - r * 0.85), (cx + r * 0.7, cy - r * 0.62), (cx + r * 0.28, cy - r * 0.2),
-           (cx + r * 0.72, cy + r * 0.22), (x0, cy + r * 0.05)]
-    c.d.polygon([(_p(px), _p(py)) for px, py in pts], fill=color)
+def _shield(c: Canvas, cx, cy, box=26.0, color=LABEL):
+    """The platform's «protected trade» shield with a check."""
+    _icon(c, svg_icons.SHIELD_SVG, cx, cy, box, color)
 
 
-def _stopwatch(c: Canvas, cx, cy, r, color=ICON_DIM, hand=CARD):
-    c.circle(cx, cy + r * 0.12, r * 0.88, fill=color)
-    c.rect(cx - r * 0.3, cy - r * 1.32, cx + r * 0.3, cy - r * 1.12, fill=color, r=r * 0.08)
-    c.line([(cx, cy + r * 0.12), (cx, cy - r * 0.4)], hand, r * 0.16)
-
-
-def _shield(c: Canvas, cx, cy, r, color=SHIELD, w=None):
-    """Outline shield with a check — the platform's «protected trade» mark."""
-    w = w or max(1.2, r * 0.15)
-    pts = [(cx, cy - r), (cx + r * 0.82, cy - r * 0.64), (cx + r * 0.8, cy + r * 0.02),
-           (cx + r * 0.5, cy + r * 0.6), (cx, cy + r), (cx - r * 0.5, cy + r * 0.6),
-           (cx - r * 0.8, cy + r * 0.02), (cx - r * 0.82, cy - r * 0.64), (cx, cy - r)]
-    c.line(pts, color, w)
-    c.line([(cx - r * 0.36, cy + r * 0.02), (cx - r * 0.08, cy + r * 0.3), (cx + r * 0.4, cy - r * 0.26)],
-           color, w)
-
-
-def _open_glyph(c: Canvas, cx, cy, s, color, w=1.6):
-    """«Open in a new window»: rounded square open at the top-right, arrow out of it."""
-    h = s / 2
-    c.line([(cx + h * 0.05, cy - h), (cx - h + 2, cy - h), (cx - h, cy - h + 2), (cx - h, cy + h - 2),
-            (cx - h + 2, cy + h), (cx + h - 2, cy + h), (cx + h, cy + h - 2), (cx + h, cy - h * 0.05)], color, w)
-    c.line([(cx - h * 0.05, cy + h * 0.05), (cx + h * 1.08, cy - h * 1.08)], color, w)
-    c.line([(cx + h * 0.42, cy - h * 1.08), (cx + h * 1.08, cy - h * 1.08), (cx + h * 1.08, cy - h * 0.42)],
-           color, w)
-
-
-def _share_button(c: Canvas, x0, y0, size):
-    c.rect(x0, y0, x0 + size, y0 + size, fill=PAGE, outline=BTN_LINE, width=1, r=6)
-    _open_glyph(c, x0 + size / 2 - 0.5, y0 + size / 2 + 0.5, size * 0.36, ICON_LIGHT, 1.7)
+def _share_button(c: Canvas, x0, y0, size=40.0):
+    """40 pt outlined square with the app's square-top-down «share» icon (16 pt)."""
+    c.rect(x0, y0, x0 + size, y0 + size, fill=FOOT, outline=BTN_LINE, width=1, r=5)
+    _icon(c, "square-top-down", x0 + size / 2, y0 + size / 2, 16, LABEL)
 
 
 def _chevron(c: Canvas, x, y, color, s=5.0, w=1.6):
     c.line([(x - s, y - s * 0.5), (x, y + s * 0.5), (x + s, y - s * 0.5)], color, w)
 
 
-def _close_x(c: Canvas, cx, cy, s=4.3, color=ICON_LIGHT):
-    c.line([(cx - s, cy - s), (cx + s, cy + s)], color, 1.4)
-    c.line([(cx - s, cy + s), (cx + s, cy - s)], color, 1.4)
+def _close_x(c: Canvas, cx, cy, box=20.0, color=LABEL):
+    _icon(c, "close", cx, cy, box, color)
 
 
 def _glow(c: Canvas, box, radius, fill, alpha, blur):
@@ -342,27 +308,23 @@ def _glow(c: Canvas, box, radius, fill, alpha, blur):
     c.im.paste(Image.new("RGB", c.im.size, fill), (0, 0), mask)
 
 
-def _history_icon(c: Canvas, x, y, size=26.5):
-    """Header tile of the «Trade History» modal: sage square, mint clock hand, faint halo."""
-    cx, cy = x + size / 2, y + size / 2
-    _glow(c, (cx - 26, cy - 26, cx + 26, cy + 26), 26, (40, 50, 68), 160, 3)
-    c.rect(x, y, x + size, y + size, fill=HEAD_TILE, r=6)
-    c.line([(cx - 1.4, cy - 4.6), (cx - 0.8, cy + 0.4), (cx + 2.6, cy + 3.6)], HAND, 1.9)
+def _history_icon(c: Canvas, x, y, size=32.0):
+    """Header icon of «Trade History»: the app's clock-square icon in mint with its soft glow."""
+    img = svg_icons.render(svg_icons.sprite_svg("clock-square-32"), _p(size), _p(size), HAND)
+    glow = img.getchannel("A").point(lambda v: round(v * 0.30))
+    pad = _p(9)
+    halo = Image.new("L", (img.size[0] + 2 * pad, img.size[1] + 2 * pad), 0)
+    halo.paste(glow, (pad, pad))
+    halo = halo.filter(ImageFilter.GaussianBlur(_p(7) / 2))
+    c.im.paste(Image.new("RGB", halo.size, GREEN), (_p(x) - pad, _p(y) - pad), halo)
+    c.im.paste(img, (_p(x), _p(y)), img)
 
 
-def _brand(c: Canvas, cx, cy, h, bg):
-    """Binodex mark: two parallel slanted capsules, each a bright mint head with a fading tail."""
-    d = h * 0.23                                   # capsule thickness
-    ax, ay = h * 0.21, h * 0.40                    # axis direction (top-left → bottom-right)
-    heads = ((cx + h * 0.02, cy - h * 0.38, +1), (cx - h * 0.02, cy + h * 0.38, -1))
-    for hx, hy, sgn in heads:
-        tx, ty = hx + sgn * ax, hy + sgn * ay
-        n = 28
-        for i in range(n, -1, -1):
-            u = i / n
-            col = _blend(bg, (88, 190, 150), 0.85 - 0.75 * u)
-            c.circle(hx + (tx - hx) * u, hy + (ty - hy) * u, d / 2, fill=col)
-        c.circle(hx, hy, d / 2, fill=(132, 248, 192))
+def _brand(c: Canvas, cx, cy, h):
+    """The Binodex mark (``assets/binui/leaf.svg``), ``h`` pt tall."""
+    w = h * 25 / 31
+    img = svg_icons.leaf(_p(w), _p(h))
+    c.im.paste(img, (_p(cx - w / 2), _p(cy - h / 2)), img)
 
 
 def _flag_img(cur: str, d_pt: float) -> tuple[Image.Image, Image.Image] | None:
@@ -376,10 +338,10 @@ def _flag_img(cur: str, d_pt: float) -> tuple[Image.Image, Image.Image] | None:
     return im.convert("RGB"), mask
 
 
-def _coin(c: Canvas, code: str, cx, cy, d_pt: float, ring=CARD):
+def _coin(c: Canvas, code: str, cx, cy, d_pt: float, ring=CARD, ring_w=1.3):
     """One round flag (or a lettered coin for a currency/asset without a flag)."""
     if ring is not None:
-        c.circle(cx, cy, d_pt / 2 + 1.3, fill=ring)
+        c.circle(cx, cy, d_pt / 2 + ring_w, fill=ring)
     got = _flag_img(code, d_pt)
     if got:
         img, mask = got
@@ -391,11 +353,14 @@ def _coin(c: Canvas, code: str, cx, cy, d_pt: float, ring=CARD):
 
 
 def _pair_icon(c: Canvas, a: Asset, x, cy, small=False, ring=CARD) -> float:
-    """Two overlapping round flags, the quote in front (card: 21.5/25 pt; table: 15/18 pt)."""
-    d1, d2, dx = (15.0, 18.0, 10.0) if small else (21.5, 25.0, 14.5)
-    _coin(c, a.base, x + d1 / 2, cy + (0.4 if small else 0.6), d1, ring=None)
+    """Two overlapping round flags, the quote in front with a ring of the card colour.
+
+    Card: both 24 pt, the quote 14 pt to the right inside a 2 pt ring (the app's 40×28 pair
+    icon); table: 15/18 pt."""
+    d1, d2, dx, rw = (15.0, 18.0, 10.0, 1.3) if small else (24.0, 24.0, 14.0, 2.0)
+    _coin(c, a.base, x + d1 / 2, cy + (0.4 if small else 0.0), d1, ring=None)
     if a.quote:
-        _coin(c, a.quote, x + d1 / 2 + dx, cy, d2, ring=ring)
+        _coin(c, a.quote, x + d1 / 2 + dx, cy, d2, ring=ring, ring_w=rw)
         return x + d1 / 2 + dx + d2 / 2
     return x + d1
 
@@ -465,13 +430,13 @@ def _modal_header(c: Canvas, top: float, sub: str, demo: bool, lang: str) -> Non
     """«Trade History» modal head: top rule, icon tile, title, subtitle, close cross."""
     tx = _t(lang)
     c.line([(0, top + 5), (c.w_pt, top + 5)], (63, 68, 87), 2)
-    _history_icon(c, 27, top + 32.7)
+    _history_icon(c, 24, top + 30.45)
     c.cap(72.3, top + 30.7, tx["history"], 600, 19.5, WHITE)
     right = 345.0
     if demo:
         right -= _demo_pill(c, right, top + 27, lang) + 10
     c.cap(72.3, top + 60.3, sub, 400, c.fit(sub, 400, 12.4, 350 - 72.3), LABEL)
-    _close_x(c, 362.3, top + 47)
+    _close_x(c, 362.7, top + 46.5)
 
 
 # ─────────────────────────── «Trade History» series ───────────────────────────
@@ -491,7 +456,7 @@ def _trade_card(c: Canvas, y: float, t: Trade, a: Asset, lang: str = "en") -> fl
     c.rect(x0, y, x1, y + CARD_H, fill=CARD, outline=CARD_LINE, width=1, r=6)
     # pair row
     cy = y + 33
-    _pair_icon(c, a, x0 + 13.3, cy)
+    _pair_icon(c, a, x0 + 13, cy)
     nx = x0 + 61
     c.cap(nx, y + 24, a.name, 500, 15.3, WHITE)
     nx += c.tw(a.name, 500, 15.3) + 8.7
@@ -501,7 +466,7 @@ def _trade_card(c: Canvas, y: float, t: Trade, a: Asset, lang: str = "en") -> fl
     col = GREEN if up else RED
     word = tx["up" if up else "down"]
     c.cap(x1 - 13.7, y + 27.7, word, 500, 11, col, "r")
-    _arrow(c, x1 - 13.7 - c.tw(word, 500, 11) - 20.7, y + 27.4, 10, up, col)
+    _arrow(c, x1 - 13.7 - c.tw(word, 500, 11) - 7 - 8, y + 27.7 + _cap_ratio(500, _cyr(word)) * 5.5, up, col)
     # sum | profit, the shield and the «open» button
     c.cap(x0 + 13.7, y + 63.7, tx["sum"], 400, 11.7, LABEL)
     amount = usd(t.amount)
@@ -516,17 +481,18 @@ def _trade_card(c: Canvas, y: float, t: Trade, a: Asset, lang: str = "en") -> fl
     badge = f"{'+' if t.pct > 0 else ''}{t.pct}%"
     bx = px + c.tw(ptxt, 600, 14.9) + 8.3
     bw = _pill(c, bx, y + 79, badge, rc, _blend(CARD, rc, 0.07), _blend(CARD, rc, 0.17), 11.7, 600, 23.7, 9.7)
-    _share_button(c, x1 - 52.7, y + 65.3, 39.4)
+    _share_button(c, x1 - 52.7, y + 65)
     if bx + bw < x1 - 74 - 14:
-        _shield(c, x1 - 74, y + 84.7, 10.5)
+        _shield(c, x1 - 73.7, y + 84.7)
     # opening / closing / duration
     fy = y + CARD_TOP_H
     c.rect(x0 + 0.5, fy, x1 - 0.5, y + CARD_H - 0.5, fill=FOOT, r=5.5, corners=(False, False, True, True))
     c.line([(x0, fy), (x1, fy)], FOOT_LINE, 1)
-    cells = ((22.7, 40.3, "opening", _hms(t.open_ts), _clock), (146.0, 163.0, "closing", _hms(t.close_ts), _flag),
-             (261.0, 278.3, "duration", duration(t.duration_s, lang), _stopwatch))
+    cells = ((22.7, 40.3, "opening", _hms(t.open_ts), "clock-circle"),
+             (146.0, 163.0, "closing", _hms(t.close_ts), "flag"),
+             (261.0, 278.3, "duration", duration(t.duration_s, lang), "stopwatch"))
     for i, (ix, lx, key, val, icon) in enumerate(cells):
-        icon(c, x0 + ix, fy + 20.5, 8.2)
+        _icon(c, icon, x0 + ix, fy + 20.5, 20, LABEL)
         room = (cells[i + 1][0] - 9 if i < 2 else x1 - x0 - 4) - lx
         c.cap(x0 + lx, fy + 7.7, tx[key], 400, c.fit(tx[key], 400, 12, room), LABEL)
         c.cap(x0 + lx, fy + 23.7, val, 500, c.fit(val, 500, 12, room), WHITE)
@@ -865,7 +831,7 @@ def render_day(s: Summary, out: str | Path, lang: str = "en", *,
     # product selector
     y = p0 + 15.5
     c.rect(sx0, y, sx1, y + 43, fill=PRODUCT, outline=PRODUCT_LINE, width=1, r=7)
-    _brand(c, sx0 + 22.5, y + 21.5, 21, PRODUCT)
+    _brand(c, sx0 + 22.5, y + 21.5, 23)
     c.cap(sx0 + 38.8, y + 11.6, tx["digital"], 500, 7.5, GREEN)
     c.cap(sx0 + 38.8, y + 21.2, tx["options"], 700, 12.3, WHITE)
     c.d.polygon([(_p(sx1 - 25), _p(y + 19.5)), (_p(sx1 - 15), _p(y + 19.5)), (_p(sx1 - 20), _p(y + 24.5))],
@@ -971,8 +937,8 @@ def render_table(s: Summary, out: str | Path, lang: str = "en", *,
         c.cap(cols["close"], cy - 3.6, cl, 500, c.fit(cl, 500, 10.4, 52), WHITE)
         res = usd(t.profit, sign=True)
         c.cap(res_r, cy - 3.5, res, 500, c.fit(res, 500, 10.2, 62), _result_color(t), "r")
-        _open_glyph(c, share_cx, cy, 10.5, (188, 200, 222), 1.4)
-        _shield(c, shield_cx, cy, 8.6, (188, 200, 222), 1.3)
+        _icon(c, "square-top-down", share_cx, cy, 13, (188, 200, 222))
+        _shield(c, shield_cx, cy, 22, (188, 200, 222))
         y += RH
         c.line([(x0, y), (x1, y)], ROW_LINE, 1)
     if more:

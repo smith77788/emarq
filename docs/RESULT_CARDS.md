@@ -146,6 +146,14 @@ sampled from the screenshots, and the layout of each screen:
 - table = the trades modal: header row, 53 pt rows with pair, side, open, close, result, share and
   shield, «+N more» and the totals.
 
+Icons and mark come from the platform's own SVG sources in `mint/bot/assets` (the same files
+the earlier MINT screenshots used): the `trade-ui-*` icons of `binsprites.json` (clock tile,
+arrow, share, opening clock, closing flag, stopwatch, close), the check shield and the Binodex
+mark `binui/leaf.svg`, drawn by `svg_icons.py` (a small Pillow rasterizer, no native library).
+The pair icon follows the app's 40×28 box: two 24 pt flags, the quote 14 pt to the right in a
+2 pt ring of the card colour. Only the look was taken from those renderers; their generated
+trades (seeded series, «always in profit» totals) are not used anywhere in these cards.
+
 Font: the platform uses Gilroy (commercial, not shipped). If licensed `Gilroy-{Regular,Medium,
 SemiBold,Bold}.ttf` are put in `assets/fonts`, they are used. Otherwise Outfit (OFL,
 `assets/fonts/Outfit-Variable.ttf`), the closest free match for digits and Latin, and Onest for

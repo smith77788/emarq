@@ -223,6 +223,28 @@ class AppLook(unittest.TestCase):
         with Image.open(real) as a, Image.open(demo) as b:
             self.assertNotEqual(a.tobytes(), b.tobytes())
 
+class PlatformIcons(unittest.TestCase):
+    def test_app_icons_render_from_their_svg(self):
+        from bot.services import svg_icons as si
+        for name in ("clock-square-32", "arrow-right-up", "square-top-down", "clock-circle", "flag",
+                     "stopwatch", "close"):
+            im = si.sprite(name, 48, (148, 171, 206))
+            self.assertEqual(im.size, (48, 48))
+            lo, hi = im.getchannel("A").getextrema()
+            self.assertEqual(lo, 0)
+            self.assertGreater(hi, 200, name)
+        leaf = si.leaf(50, 62)
+        self.assertGreater(leaf.getchannel("A").getextrema()[1], 200)
+        r, g, b, _a = leaf.getpixel((leaf.width // 2 + 8, 8))
+        self.assertGreater(g, r)                             # the mark is mint
+
+    def test_path_parser(self):
+        from bot.services import svg_icons as si
+        subs = si.path_points("M1 2L3 4H5V6Z m1 1 l2 0", steps=4)
+        self.assertEqual(subs[0], ([(1.0, 2.0), (3.0, 4.0), (5.0, 4.0), (5.0, 6.0)], True))
+        self.assertEqual(subs[1], ([(2.0, 3.0), (4.0, 3.0)], False))
+        self.assertEqual(si.parse_transform("translate(2 3) scale(2)"), (2, 0, 0, 2, 2, 3))
+
 class PostEdit(unittest.TestCase):
     def test_marks_are_kept_on_edit(self):
         from bot.services import post_edit as pe
