@@ -240,6 +240,24 @@ async def health(_request: web.Request) -> web.Response:
 
 # ─────────────────────────── deposit widget ────────────────────────────────
 
+# Telegram carries launch context across same-origin Mini App pages. Read
+# existing values only; the server verifies them on every payment request.
+_PAY_INIT_DATA_JS = """function payInitData() {
+  try {
+    const data = window.Telegram?.WebApp?.initData;
+    if (typeof data === "string" && data) return data;
+  } catch (e) {}
+  try {
+    const data = new URLSearchParams(location.hash.slice(1)).get("tgWebAppData");
+    if (data) return data;
+  } catch (e) {}
+  try {
+    const data = JSON.parse(sessionStorage.getItem("__telegram__initParams") || "null")?.tgWebAppData;
+    if (typeof data === "string" && data) return data;
+  } catch (e) {}
+  return "";
+}"""
+
 _PAY_PAGE = """<!doctype html><html lang="{lang}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
@@ -359,8 +377,10 @@ _PAY_PAGE = """<!doctype html><html lang="{lang}"><head><meta charset="utf-8">
   }});
   window.addEventListener("error", (e) => evt("jserr", e.message));
   window.addEventListener("unhandledrejection", (e) => evt("jserr", e.reason && (e.reason.message || e.reason)));
+  {pay_init_data_js}
   let tgdata = "";
   try {{ Telegram.WebApp.ready(); Telegram.WebApp.expand(); tgdata = Telegram.WebApp.initData || ""; }} catch (e) {{}}
+  if (mode === "withdraw" && !tgdata) tgdata = payInitData();
   document.getElementById("exitbtn").addEventListener("click", (ev) => {{ ev.preventDefault(); closeApp(); }});
   document.getElementById("platbtn").addEventListener("click", (ev) => {{
     try {{ Telegram.WebApp.openLink(new URL(ev.currentTarget.getAttribute("href"), location.href).href);
@@ -848,6 +868,7 @@ async def pay_page(request: web.Request) -> web.Response:
                 if elem_js else "")
     _mgr_url = _manager_url()  # из админки; пусто → блок «Проблемы с оплатой?» скрыт (не ведёт в бот)
     html = _PAY_PAGE.format(sdk=PAY_SDK_URL, elem_js=elem_js, elem_css=elem_css, state=state, mode=mode, lang=lang, sdk_lang=_widget_lang(lang), mascot=mascot,
+                            pay_init_data_js=_PAY_INIT_DATA_JS,
                             title=t("pay_title", lang=lang), loader=t("pay_loader", lang=lang),
                             fail=t("pay_fail", lang=lang), done=t("pay_done", lang=lang),
                             back=_html_escape(t("page_back", lang=lang)),
@@ -959,6 +980,7 @@ _PAY_APP_PAGE = """<!doctype html><html lang="@@LANG@@"><head><meta charset="utf
 </style></head><body><div id="m">@@LOADER@@</div>
 <script>
 (function(){
+  @@PAY_INIT_DATA_JS@@
   var tg=null, d="", m=document.getElementById("m");
   // ШЕФ 26.11 (нет тупиков): ошибка → текст + кнопка выхода в бота (закрывает апку)
   function fail(){
@@ -969,8 +991,9 @@ _PAY_APP_PAGE = """<!doctype html><html lang="@@LANG@@"><head><meta charset="utf
     m.appendChild(b);
   }
   try{ tg=Telegram.WebApp; tg.ready(); tg.expand(); d=tg.initData||""; }catch(e){}
-  if(!d){ fail(); return; }
   var mode=(new URLSearchParams(location.search).get("mode")==="withdraw")?"withdraw":"deposit";
+  if(mode==="withdraw"&&!d)d=payInitData();
+  if(!d){ fail(); return; }
   fetch("/api/dep-auth",{method:"POST",headers:{"Content-Type":"application/json"},
                          body:JSON.stringify({tgdata:d,mode:mode})})
   .then(function(r){ return r.json().catch(function(){ return {}; }); })
@@ -991,6 +1014,7 @@ async def pay_app_page(request: web.Request) -> web.Response:
     raw = (request.query.get("lang") or "").lower()   # перевыпуск старой кнопки несёт язык лида
     lang = next((x for x in SUPPORTED_LANGS if x.lower() == raw), None) or _lang_from_request(request)
     page = (_PAY_APP_PAGE
+            .replace("@@PAY_INIT_DATA_JS@@", _PAY_INIT_DATA_JS)
             .replace("@@LANG@@", html.escape(lang, quote=True))
             .replace("@@TITLE@@", html.escape(t("pay_title", lang=lang)))
             .replace("@@LOADER@@", html.escape(t("pay_loader", lang=lang)))
