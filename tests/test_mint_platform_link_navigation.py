@@ -1,7 +1,6 @@
 """Offline browser acceptance for the deployed Platform menu and signed pay navigation."""
 import json
 import os
-import re
 import shutil
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
@@ -19,12 +18,17 @@ async def test_platform_links_keep_current_webview(oauth, monkeypatch):
     from playwright.async_api import async_playwright, expect
 
     origin = "https://mint.fixture.invalid"
-    broker = "https://broker.fixture.invalid"
+    broker = "https://binodex.app"
     proof = "synthetic-telegram-proof"
     monkeypatch.setattr(oauth.settings, "broker_platform_url", broker)
     monkeypatch.setattr(oauth.settings, "partner_code", "fixture-ref")
-    links = oauth._platform_sections("ru")
-    assert len(links) == 7
+    monkeypatch.setattr(oauth.settings, "platform_app_url", "")
+    from bot.services.track_url import target
+    terminal = target("plat")
+    regional = oauth._regional_terminal(terminal)
+    assert regional == "https://binrus.org/trade?r=fixture-ref&noredirect=1"
+    assert not oauth._regional_terminal("https://other.invalid/trade")
+    assert not oauth._regional_terminal(terminal + "&state=private")
 
     async def value(*_args, **_kwargs):
         return "ru"
@@ -49,7 +53,7 @@ async def test_platform_links_keep_current_webview(oauth, monkeypatch):
     pay_page = (await oauth.pay_page(SimpleNamespace(query={"mode": "withdraw", "state": "fixture-state"}))).text
     entry = oauth._reg_app_render("ru", False)
 
-    async def check_link(browser, width, label, destination):
+    async def check_link(browser, width, destination):
         context = await browser.new_context(viewport={"width": width, "height": 760}, is_mobile=True,
                                             has_touch=True, service_workers="block")
         page = await context.new_page()
@@ -64,7 +68,7 @@ async def test_platform_links_keep_current_webview(oauth, monkeypatch):
           // Telegram stored valid context on the entry page. The
           // simulated SDK does not load on either payment document.
           sessionStorage.setItem('__telegram__initParams', JSON.stringify({tgWebAppData: proof}));
-          window.Telegram={WebApp:{initData:proof,ready(){},expand(){}}};
+          window.Telegram={WebApp:{platform:"android",initData:proof,ready(){},expand(){}}};
         })();""".replace("FIXTURE_PROOF", json.dumps(proof)))
 
         async def route(r):
@@ -83,7 +87,8 @@ async def test_platform_links_keep_current_webview(oauth, monkeypatch):
                               "/api/dep-auth", "/api/wd-auth"}:
                     seen.append((u.path, req.post_data_json))
                     if u.path == "/api/reg/login":
-                        return await r.fulfill(json={"ok": True, "sections": links})
+                        url = regional if req.post_data_json["regional"] else terminal
+                        return await r.fulfill(json={"ok": True, "terminal": url})
                     if u.path == "/api/dep-auth":
                         return await r.fulfill(json={"state": "fixture-state"})
                     if u.path == "/api/wd-auth":
@@ -92,8 +97,8 @@ async def test_platform_links_keep_current_webview(oauth, monkeypatch):
                     return await r.fulfill(json={"ok": True})
                 if u.path == "/api/pay-evt":
                     return await r.fulfill(json={"ok": True})
-            if u.hostname == "broker.fixture.invalid" and req.is_navigation_request():
-                assert not u.fragment and parse_qs(u.query) == {"r": ["fixture-ref"]}
+            if u.hostname in {"binodex.app", "binrus.org"} and req.is_navigation_request():
+                assert not u.fragment and parse_qs(u.query)["r"] == ["fixture-ref"]
                 assert proof not in req.url and proof not in json.dumps(req.headers)
                 return await r.fulfill(body="<h1>Broker destination fixture</h1>", content_type="text/html")
             if req.method != "GET":
@@ -103,19 +108,20 @@ async def test_platform_links_keep_current_webview(oauth, monkeypatch):
         try:
             await page.route("**/*", route)
             await page.goto(origin + "/reg-app?entry=platform&m=0&lang=ru")
-            await page.locator("#email").fill("fixture@example.invalid")
-            await page.locator("#b1").click()
-            await page.locator("#code").fill("123456")
-            await page.locator("#b2").click()
-            await expect(page.locator("#sections a")).to_have_count(7)
-            await page.get_by_role("link", name=re.compile("^" + re.escape(label))).click()
             if destination.startswith("/pay-app"):
+                await page.goto(origin + destination)
                 await page.wait_for_url(origin + "/pay?mode=withdraw&state=fixture-state", timeout=3000)
                 await expect(page.locator("#exit")).to_be_visible(timeout=3000)
                 assert ("/api/dep-auth", {"mode": "withdraw", "tgdata": proof}) in seen
                 assert ("/api/wd-auth", {"state": "fixture-state", "tgdata": proof}) in seen
                 assert proof not in page.url
             else:
+                await page.locator("#email").fill("fixture@example.invalid")
+                await page.locator("#b1").click()
+                await page.locator("#code").fill("123456")
+                if destination == regional:
+                    await page.locator("#use-region").check()
+                await page.locator("#b2").click()
                 await page.wait_for_url(destination, timeout=3000)
                 await expect(page.get_by_role("heading")).to_have_text("Broker destination fixture")
                 assert not any(path in {"/api/dep-auth", "/api/wd-auth"} for path, _body in seen)
@@ -127,8 +133,8 @@ async def test_platform_links_keep_current_webview(oauth, monkeypatch):
         browser = await playwright.chromium.launch(executable_path=chrome)
         try:
             for width in (320, 390):
-                for label, destination in links:
-                    await check_link(browser, width, label, destination)
+                for destination in (terminal, regional, "/pay-app?mode=withdraw&lang=ru"):
+                    await check_link(browser, width, destination)
             # A plain browser visit with no signed context cannot bootstrap pay.
             page = await browser.new_page()
             blocked = []

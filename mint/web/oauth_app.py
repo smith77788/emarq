@@ -21,7 +21,7 @@ import logging
 import re
 import time
 from datetime import datetime, timezone
-from urllib.parse import parse_qsl, quote
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 from zoneinfo import ZoneInfo
 
 from aiohttp import web
@@ -1702,10 +1702,6 @@ _REG_APP_PAGE = r"""<!doctype html><html lang="@@LANG@@" dir="@@DIR@@"><head><me
   font-family:-apple-system,system-ui,"Segoe UI",Roboto,sans-serif;
   display:flex;align-items:flex-start;justify-content:center;padding:34px 18px}
  .wrap{width:100%;max-width:400px;position:relative}
- #sections a{display:block;padding:14px 12px;margin-top:8px;border:1px solid #294438;
-  background:#15231d;border-radius:12px;color:#e8fff4;font-weight:600;text-decoration:none}
- #sections a:focus-visible,#sections a:active{outline:2px solid #3df5a6}
- #sections a::after{content:"›";float:right;color:#3df5a6}
  .glow{position:fixed;top:-18%;left:50%;transform:translateX(-50%);width:440px;height:440px;
   border-radius:50%;background:radial-gradient(circle,rgba(61,245,166,.15),transparent 65%);pointer-events:none}
  .card{position:relative;background:rgba(255,255,255,.03);border:1px solid rgba(61,245,166,.14);
@@ -1724,6 +1720,8 @@ _REG_APP_PAGE = r"""<!doctype html><html lang="@@LANG@@" dir="@@DIR@@"><head><me
  input{width:100%;background:#0b100e;border:1px solid rgba(255,255,255,.12);border-radius:13px;
   color:#F2FFF9;font-size:17px;padding:15px 16px;outline:none;transition:border-color .15s}
  input:focus{border-color:#3DF5A6}
+ #regional label{margin:14px 0 0;font-size:13px;line-height:1.45;letter-spacing:normal;text-transform:none;color:#c5d9ce;cursor:pointer}
+ #use-region{width:17px;height:17px;margin:0 7px 0 0;vertical-align:middle;accent-color:#3df5a6}
  input.code{letter-spacing:.4em;text-align:center;font-weight:700;font-size:22px}
  button{width:100%;margin-top:18px;background:#3DF5A6;color:#07130d;font-weight:800;font-size:16px;
   border:0;border-radius:13px;padding:16px;cursor:pointer;transition:opacity .15s}
@@ -1746,7 +1744,6 @@ _REG_APP_PAGE = r"""<!doctype html><html lang="@@LANG@@" dir="@@DIR@@"><head><me
 <div class="wrap">@@MASCOT@@<div class="card">
  <div class="langbar"><select id="lang" aria-label="Language">@@LANGOPTS@@</select></div>
  <div class="logo">⬢ MINT AUTOBOT</div>
- <nav id="sections" hidden></nav>
  <div id="s-email">
   <h1>@@TITLE@@</h1><p class="sub">@@SUB@@</p>
   <div class="note" id="mint-only">@@MINT_ONLY@@</div>
@@ -1762,6 +1759,9 @@ _REG_APP_PAGE = r"""<!doctype html><html lang="@@LANG@@" dir="@@DIR@@"><head><me
   <label>@@CODE_LABEL@@</label>
   <input id="code" class="code" type="text" inputmode="numeric" autocomplete="one-time-code"
    maxlength="6" placeholder="------">
+  <div id="regional" hidden>
+   <label><input type="checkbox" id="use-region">@@REGIONAL@@</label>
+  </div>
   <button id="b2">@@CODE_BTN@@</button>
   <div class="err" id="e2"></div>
   <div class="hint">@@RESEND@@</div>
@@ -1783,6 +1783,10 @@ try{
  if(_cand && _cand.split("-")[0]!==_cur.split("-")[0]){
   location.replace("/reg-app?lang="+encodeURIComponent(_cand)+"@@MQ@@"+entryQuery); }
 }catch(e){}
+const regional = document.getElementById("use-region");
+if (platformEntry && tg && tg.platform === "android" && @@HAS_REGION@@) {
+  document.getElementById("regional").hidden = false;
+}
 var _ls=document.getElementById("lang");
 if(_ls)_ls.onchange=function(){location.replace("/reg-app?lang="+encodeURIComponent(this.value)+"@@MQ@@"+entryQuery);};
 // Минти — талисман MINT: монета-Lottie + реплики по шагам (только если сервер отдал MI)
@@ -1859,23 +1863,12 @@ $("b2").onclick=async function(){
  this.disabled=true;
  try{
   const result = await post("/api/reg/login", {
-    tgdata:idata(), email:S.email, code:cd, entry:platformEntry ? "platform" : ""
+    tgdata:idata(), email:S.email, code:cd, regional:regional.checked, entry:platformEntry ? "platform" : ""
   });
   _rclear();
-  if (result.sections) {
+  if (result.terminal) {
     $("code").value = $("email").value = "";
-    $("s-code").hidden = true;
-    $("lang").hidden = true;
-    say(MI && MI.done, "cheer");
-    const menu = $("sections");
-    for (const [label, href] of result.sections) {
-      const link = document.createElement("a");
-      link.textContent = label;
-      link.href = href;
-      link.referrerPolicy = "no-referrer";
-      menu.appendChild(link);
-    }
-    menu.hidden = false;
+    location.replace(result.terminal);
     return;
   }
   if(MI){say(MI.done,"cheer");await new Promise(function(r){setTimeout(r,2200);});}
@@ -1946,8 +1939,20 @@ def _minti_lines(lang: str, prefix: str = "mi_") -> dict[str, str] | None:
     return out
 
 
+def _regional_terminal(terminal: str) -> str:
+    """Only transfer public attribution to the RU primary from Binodex /config."""
+    url = urlsplit(terminal)
+    if (url.scheme, url.netloc, url.path) != ("https", "binodex.app", "/trade") or url.fragment:
+        return ""
+    params = parse_qsl(url.query, keep_blank_values=True)
+    if any(key not in {"r", "ref"} for key, _ in params):
+        return ""
+    return "https://binrus.org/trade?" + urlencode(params + [("noredirect", "1")])
+
+
 def _reg_app_render(lang: str, mascot: bool = False) -> str:
     from bot.i18n import SUPPORTED_LANGS, LANG_LABELS
+    from bot.services.track_url import target
     mi = _minti_lines(lang) if mascot else None
     mascot_html = ('<div class="mi"><div class="coin" id="mic"></div>'
                    f'<div class="bub"><div class="nm">{html.escape(mi.get("name", "MINTI"))}</div>'
@@ -1958,6 +1963,10 @@ def _reg_app_render(lang: str, mascot: bool = False) -> str:
         for l in SUPPORTED_LANGS
     )
     repl = {
+        "@@HAS_REGION@@": json.dumps(bool(_regional_terminal(target("plat")))),
+        "@@REGIONAL@@": ("Если вкладки не открываются, использовать российский сайт Binodex (binrus.org). "
+                         "Может потребоваться повторный вход." if lang == "ru" else
+                         "If tabs fail, use the Russian Binodex site (binrus.org). You may need to sign in again."),
         "@@LANGOPTS@@": lang_opts,
         "@@LANG@@": html.escape(lang, quote=True),
         "@@DIR@@": "rtl" if lang in _REG_RTL_LANGS else "ltr",
@@ -2181,24 +2190,6 @@ async def reg_send_code(request: web.Request) -> web.Response:
     return web.json_response({"ok": True})
 
 
-def _platform_sections(lang: str) -> list[tuple[str, str]]:
-    """Open each Binodex route as a new document in the current WebView."""
-    from bot.services.track_url import with_ref
-    from web.cabinet_app import texts
-
-    labels = texts(lang)
-    base = settings.broker_platform_url.rstrip("/") + "/trade"
-    return [
-        ("Options", with_ref(base)),
-        ("Forex", with_ref(base + "/forex")),
-        ("Futures", with_ref(base + "/features")),
-        ("Predictions", with_ref(base + "/predictions")),
-        (labels["tab_profile"], with_ref(base + "/profile")),
-        (labels["withdraw"], f"/pay-app?mode=withdraw&lang={quote(lang)}"),
-        (labels["tab_support"], with_ref(base + "/payments/support")),
-    ]
-
-
 async def reg_login(request: web.Request) -> web.Response:
     body = await _reg_json(request)
     pairs = verify_webapp_init_data(body.get("tgdata", ""), settings.telegram_bot_token,
@@ -2216,11 +2207,18 @@ async def reg_login(request: web.Request) -> web.Response:
         return web.json_response({"ok": False, "error": "input"}, status=400)
     ip = _client_ip(request)
     pub_ip = ip if _is_public_ip(ip) else None
-    from bot.services.track_url import ref_code
+    from bot.services.track_url import ref_code, target
 
+    terminal = None
+    if body.get("entry") == "platform":
+        terminal = target("plat")
+        if body.get("regional") is True:
+            terminal = _regional_terminal(terminal)
+        if not terminal:
+            return web.json_response({"ok": False, "error": "check"}, status=503)
+
+    # Binodex assigns new users to the client's default campaign when the code is omitted.
     partner = ref_code()
-    if not partner and body.get("entry") == "platform":
-        return web.json_response({"ok": False, "error": "check"}, status=503)
     try:
         async with BrokerApi() as api:
             bundle = await api.email_login(
@@ -2273,8 +2271,8 @@ async def reg_login(request: web.Request) -> web.Response:
     text = await warmup.reg_success_text(tg_id, lang, uid or "—", email)
     await _tg_send_registered(tg_id, text or t("success", lang=lang, uid=uid or "—", email=email),
                               reply_markup=kb, after=_after)
-    if body.get("entry") == "platform":
-        return web.json_response({"ok": True, "sections": _platform_sections(lang)},
+    if terminal:
+        return web.json_response({"ok": True, "terminal": terminal},
                                  headers={"Cache-Control": "no-store"})
     return web.json_response({"ok": True})
 

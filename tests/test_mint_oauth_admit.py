@@ -155,14 +155,43 @@ def test_platform_page_preserves_existing_menu_links(oauth):
     assert "openLink" not in page
 
 
-def test_platform_sections_keep_partner_on_direct_links(oauth, monkeypatch):
-    monkeypatch.setattr(oauth.settings, "partner_code", "")
-    monkeypatch.setattr(oauth.settings, "partner_ref_url", "https://bdclick.app/smart/example")
-    monkeypatch.setattr(oauth.settings, "broker_platform_url", "https://binodex.app")
-    urls = [url for _, url in oauth._platform_sections("ru")]
-    assert urls.pop(5) == "/pay-app?mode=withdraw&lang=ru"
-    assert urls == ["https://binodex.app/trade" + suffix + "?r=example"
-                    for suffix in ("", "/forex", "/features", "/predictions", "/profile", "/payments/support")]
+@pytest.mark.parametrize("code,link,expected", [
+    ("campaign", "https://bdclick.app/smart/fallback", "campaign"),
+    ("", "https://bdclick.app/smart/fallback", "fallback"),
+    ("", "", None),
+])
+async def test_platform_email_login_attribution(oauth, monkeypatch, code, link, expected):
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr(oauth.settings, "partner_code", code)
+    monkeypatch.setattr(oauth.settings, "partner_ref_url", link)
+    monkeypatch.setattr(oauth, "verify_webapp_init_data", lambda *args, **kwargs: {"user": '{"id":42}'})
+    monkeypatch.setattr(oauth, "_track", AsyncMock())
+    request = AsyncMock()
+    request.headers = {}
+    request.json.return_value = {
+        "entry": "platform", "tgdata": "fixture", "email": "a@example.org", "code": "123456",
+        "partner_code": "untrusted",
+    }
+    # Stop at the broker boundary, before any account or token is stored.
+    send = AsyncMock(side_effect=oauth.BrokerError("fixture", status=400))
+    monkeypatch.setattr(oauth.BrokerApi, "_request", send)
+    response = await oauth.reg_login(request)
+    assert response.status == 400
+    send.assert_awaited_once()
+    assert send.await_args.args == ("POST", "/broker/user-auth/email/login")
+    payload = send.await_args.kwargs["json"]
+    if expected is None:
+        assert "partner_code" not in payload
+    else:
+        assert payload["partner_code"] == expected
+
+
+def test_platform_goes_straight_to_terminal_after_login(oauth):
+    page = oauth._reg_app_render("ru", True)
+    assert "location.replace(result.terminal)" in page
+    assert 'id="sections"' not in page
+    assert "result.sections" not in page
 
 
 def _reg_open(oauth, monkeypatch, lead, **extra):
