@@ -20,13 +20,12 @@ from aiogram.types import (CallbackQuery, ForceReply, InlineKeyboardButton, Inli
 
 from bot.config import settings
 from bot.db.database import get_lead
-from bot.i18n import all_variants
+from bot.reply_menu import MENU_TEXTS
 
 logger = logging.getLogger(__name__)
 
 _CODE_RE = re.compile(r"^\s*\d{4,8}\s*$")
 _EMAIL_RE = re.compile(r"^\s*[^\s@]{1,64}@[^\s@.]{1,63}(?:\.[^\s@.]{1,63})+\s*$")
-_MENU_KEYS = ("rbtn_launch_demo", "rbtn_launch_real", "rbtn_home", "rbtn_topup", "rbtn_account", "rbtn_faq")
 _KIND = {"photo": "📷 фото", "voice": "🎤 голосовое", "video": "🎬 видео", "video_note": "⭕ кружок",
          "sticker": "🙂 стикер", "document": "📎 файл", "audio": "🎵 аудио", "animation": "🎞 гифка",
          "contact": "👤 контакт", "location": "📍 локация"}
@@ -110,8 +109,7 @@ reply_router = Router()
 
 
 def _is_menu_tap(text: str) -> bool:
-    t = text.strip()
-    return any(t in all_variants(k) for k in _MENU_KEYS)
+    return text.strip() in MENU_TEXTS
 
 
 async def _recent_context(uid: int) -> str:

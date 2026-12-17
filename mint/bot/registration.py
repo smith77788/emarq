@@ -150,37 +150,6 @@ def _wheel_btn() -> InlineKeyboardButton:
     return wheel_button()
 
 
-def home_kb(mode_demo: bool = True) -> InlineKeyboardMarkup:
-    """Approved DEMO/REAL hub (ШЕФ, 13.11). DEMO and REAL are SEPARATE menus —
-    the launch button + FAQ colour switch by the lead's current mode."""
-    if mode_demo:
-        launch = InlineKeyboardButton(text=t("btn_launch_demo"), callback_data="demo:start",
-                                      style="primary", icon_custom_emoji_id=ROCKET)
-        faq_style = "success"   # демо FAQ — зелёная
-    else:
-        launch = InlineKeyboardButton(text=t("btn_launch_real"), callback_data="live:start",
-                                      style="success", icon_custom_emoji_id=ROCKET)
-        faq_style = "primary"   # реал FAQ — синяя (фиолетового в TG нет)
-    rows = [
-        [launch],
-        [_wheel_btn()],
-        [InlineKeyboardButton(text=t("btn_topup"), callback_data="real:start", icon_custom_emoji_id=MONEY),
-         InlineKeyboardButton(text=t("btn_account"), callback_data="demo:account", icon_custom_emoji_id=GAME)],
-        [InlineKeyboardButton(text=t("btn_mints"), callback_data="demo:tokens", icon_custom_emoji_id=MINT_EMOJI),
-         InlineKeyboardButton(text=t("btn_levels"), callback_data="demo:levels", icon_custom_emoji_id=TROPHY)],
-        [InlineKeyboardButton(text=t("btn_faq"), callback_data="demo:faq", style=faq_style, icon_custom_emoji_id=QUESTION)],
-        [InlineKeyboardButton(text=t("btn_invite"), callback_data="demo:invite", icon_custom_emoji_id=GIFT)],
-    ]
-    if settings.mint_extras_enabled:  # «Мировой раунд» — надстройка, в исходном MINT её нет
-        rows.append([InlineKeyboardButton(text=_league_btn(), callback_data="lg:home")])
-    return InlineKeyboardMarkup(inline_keyboard=rows)
-
-
-def _league_btn() -> str:
-    from bot.league.texts import lang_of
-    return "🌍 Мировой раунд" if lang_of() == "ru" else "🌍 World Round"
-
-
 # ─── Постоянная reply-клава снизу (как в phantom) — быстрый доступ к главному ───
 # Фильтры reply-кнопок матчат подпись во ВСЕХ локалях (лид шлёт на своём языке).
 _LAUNCH_TEXTS = reply_texts("launch_demo") | reply_texts("launch_real")
@@ -340,7 +309,7 @@ async def deliver_entry(bot, chat_id: int, tg_id: int, name: str,
     if status in ("connected", "active"):
         mode_demo = (lead or {}).get("mode", "demo") != "real"
         text = await _home_text(lead or {}, mode_demo)
-        await show_screen(bot, chat_id, tg_id, text, home_kb(mode_demo),
+        await show_screen(bot, chat_id, tg_id, text,
                           source_message_id=source_message_id, photo="home")
     elif (not (lead or {}).get("access_token_enc") and not (lead or {}).get("binodex_user_id")
           and _warmup_on(tg_id)):
@@ -526,6 +495,36 @@ async def kb_account(message: Message, state: FSMContext) -> None:
     await _render_account_core(message.bot, message.chat.id, message.from_user.id)
 
 
+_MORE_TEXTS = {text: key for key in ("wheel", "mints", "levels", "invite", "round")
+               for text in reply_texts(key)}
+
+
+@router.message(F.chat.type == "private", F.text.in_(_MORE_TEXTS))
+async def kb_more(message: Message, state: FSMContext) -> None:
+    await _eat_kb_tap(message)
+    await state.clear()
+    tg_id = message.from_user.id
+    chat_id = message.chat.id
+    lead = await get_lead(tg_id)
+    if not (lead and lead.get("access_token_enc")):
+        await deliver_entry(message.bot, chat_id, tg_id, message.from_user.first_name or t("default_name"))
+        return
+    key = _MORE_TEXTS[message.text]
+    if key == "wheel":
+        # A reply-keyboard WebApp launch lacks the signed initData required by the wheel.
+        await show_screen(message.bot, chat_id, tg_id, t("wheel_open_hint"),
+                          InlineKeyboardMarkup(inline_keyboard=[[_wheel_btn()]]))
+    elif key == "round":
+        if settings.mint_extras_enabled:
+            from bot.league.handlers import cmd_league
+            await cmd_league(message)
+        else:
+            await _attach_reply_kb(message.bot, chat_id, tg_id)
+    else:
+        render = {"mints": _show_tokens, "levels": _show_levels, "invite": _show_invite}
+        await render[key](message.bot, chat_id, tg_id)
+
+
 @router.message(F.chat.type == "private", F.text.in_(_FAQ_TEXTS))
 async def kb_faq(message: Message, state: FSMContext) -> None:
     await _eat_kb_tap(message)
@@ -658,6 +657,8 @@ async def on_bot_blocked(ev) -> None:
 @router.callback_query(F.data == "trade:start")
 async def cb_trade_start(cb: CallbackQuery) -> None:
     await _answer_or_gift(cb)
+    if (cb.message.chat.id, cb.from_user.id) not in _kb_hints:
+        await _attach_reply_kb(cb.bot, cb.message.chat.id, cb.from_user.id)
     await deliver_entry(cb.bot, cb.message.chat.id, cb.from_user.id,
                         cb.from_user.first_name or t("default_name"),
                         source_message_id=cb.message.message_id)
@@ -1125,7 +1126,11 @@ async def cb_wheel_legacy(cb: CallbackQuery) -> None:
 @router.callback_query(F.data == "demo:tokens")
 async def cb_demo_tokens(cb: CallbackQuery) -> None:
     await _answer_or_gift(cb)
-    lead = await get_lead(cb.from_user.id)
+    await _show_tokens(cb.bot, cb.message.chat.id, cb.from_user.id, cb.message.message_id)
+
+
+async def _show_tokens(bot, chat_id: int, tg_id: int, source_message_id: int | None = None) -> None:
+    lead = await get_lead(tg_id)
     tokens = int((lead or {}).get("tokens", 0) or 0)
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=t("btn_topup_mint"), callback_data="real:start",
@@ -1134,10 +1139,10 @@ async def cb_demo_tokens(cb: CallbackQuery) -> None:
         [InlineKeyboardButton(text=t("btn_back"), callback_data="trade:start",
                               icon_custom_emoji_id=BACK_ARROW)],
     ])
-    await show_screen(cb.bot, cb.message.chat.id, cb.from_user.id,
+    await show_screen(bot, chat_id, tg_id,
                       t("tokens_info", tokens=tokens, usd=f"{tokens * MINT_PRICE_USD:.2f}",
                         welcome=WELCOME_MINTS), kb,
-                      source_message_id=cb.message.message_id, photo="home")
+                      source_message_id=source_message_id, photo="home")
 
 
 def _levels_text(real: float) -> str:
@@ -1173,10 +1178,14 @@ def _levels_text(real: float) -> str:
 @router.callback_query(F.data == "demo:levels")
 async def cb_demo_levels(cb: CallbackQuery) -> None:
     await _answer_or_gift(cb)
-    real = await _live_balance(cb.from_user.id)
-    await show_screen(cb.bot, cb.message.chat.id, cb.from_user.id,
+    await _show_levels(cb.bot, cb.message.chat.id, cb.from_user.id, cb.message.message_id)
+
+
+async def _show_levels(bot, chat_id: int, tg_id: int, source_message_id: int | None = None) -> None:
+    real = await _live_balance(tg_id)
+    await show_screen(bot, chat_id, tg_id,
                       _levels_text(real), _back_home_kb(),
-                      source_message_id=cb.message.message_id, photo="levels")
+                      source_message_id=source_message_id, photo="levels")
 
 
 def _sess_line(cnt: int, pf: float) -> str:
@@ -1518,10 +1527,14 @@ def _invite_link(tg_id: int) -> str:
 @router.callback_query(F.data == "demo:invite")
 async def cb_demo_invite(cb: CallbackQuery) -> None:
     await cb.answer()
-    invited, joined = await referral_stats(cb.from_user.id)
+    await _show_invite(cb.bot, cb.message.chat.id, cb.from_user.id, cb.message.message_id)
+
+
+async def _show_invite(bot, chat_id: int, tg_id: int, source_message_id: int | None = None) -> None:
+    invited, joined = await referral_stats(tg_id)
     pending = max(0, invited - joined)
     earned = joined * REFERRAL_FLAT_MINTS
-    link = _invite_link(cb.from_user.id)
+    link = _invite_link(tg_id)
     share_url = (f"https://t.me/share/url?url={quote(link, safe='')}"
                  f"&text={quote(t('share', link=link, welcome=WELCOME_MINTS), safe='')}")
     kb = InlineKeyboardMarkup(inline_keyboard=[
@@ -1532,10 +1545,10 @@ async def cb_demo_invite(cb: CallbackQuery) -> None:
         [InlineKeyboardButton(text=t("btn_back"), callback_data="trade:start",
                               icon_custom_emoji_id=BACK_ARROW)],
     ])
-    await show_screen(cb.bot, cb.message.chat.id, cb.from_user.id,
+    await show_screen(bot, chat_id, tg_id,
                       t("invite", link=link, invited=invited, joined=joined,
                         pending=pending, earned=earned), kb,
-                      source_message_id=cb.message.message_id, photo="refer")
+                      source_message_id=source_message_id, photo="refer")
 
 
 @router.callback_query(F.data == "demo:copylink")
