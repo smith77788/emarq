@@ -6,8 +6,8 @@ if the account has no trades for the chosen period, nothing is built and the own
 (no login on that account, token expired, no trades that day).
 
 Demo cards use the identical layout with the account switch on «Demo Account», exactly as the
-Binodex interface shows a demo account, plus «demo account, virtual money» in the caption. That
-mark is part of the card and of the fixed caption: the owner's own text can't remove it.
+Binodex interface shows a demo account, with a big «Demo Account» badge. The mark is part of the
+image, so the caption has no demo wording (Broker Desk style: one short «Демо-счёт.» line).
 
 ``sample=True`` draws the clearly stamped layout fixture (red «ОБРАЗЕЦ» bar + watermark) for a
 look at the design before real trades exist; such drafts go only to the owner's own chat.
@@ -243,7 +243,7 @@ async def build(kind: str, lang: str, sample: bool = False, now: float | None = 
         else:
             await asyncio.to_thread(channel_cards.render_day, s, out, card_lang, pairs=pairs, sample=sample)
             weekly = kind == "weekstats" and not trade_ids     # picked trades: «за 15–17 дек», not «за неделю»
-            caption = (results.week_caption if weekly else results.day_caption)(s, lang, help_line)
+            caption = (results.week_caption if weekly else results.day_caption)(s, lang, help_line, style)
         png = out.read_bytes()
     if trade_ids is not None and not sample:
         caption = await _picked_note(caption, s.trades, lang)

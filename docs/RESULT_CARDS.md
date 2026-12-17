@@ -68,7 +68,7 @@ whole series.
 | `CHANNEL_CARDS_LANG` (`en` default / `ru`) | language of the cards; `en` = the platform's own UI, as on the reference screenshots |
 | `CHANNEL_CARDS_STYLE` (`app` default / `desk`) | `app`: the binodex.app mobile screens of the owner's reference screenshots (`channel_cards.py`); `desk`: the Broker Desk trading terminal of binodex/broker-web (`channel_cards_desk.py`). Profit Studio has the same «Вид» switch per card. A value set on the server wins over the default. |
 | `CHANNEL_RESULTS_BUIDS` | Binodex user id(s) whose real trades are shown |
-| `CHANNEL_RESULTS_DEMO` | `true`: autoposts use the DEMO trades of the same account. The card is the same layout with the platform's own demo mark (the «Demo Account» tab/pill, a «DEMO account: virtual money» line) and the caption says «demo account, virtual money». `/postpreview … demo`, `/postnow … demo` and the Profit Studio «Счёт: Демо» switch do the same for one post. |
+| `CHANNEL_RESULTS_DEMO` | `true`: autoposts use the DEMO trades of the same account. The card is the same layout with the platform's own demo mark (the «Demo Account» tab of the stats card, a big mint «Demo Account» badge on the series and trades cards, a «DEMO account: virtual money» line). The caption says nothing about the demo, because the card already shows it big; only the Broker Desk style, which has no big badge, keeps one short «Демо-счёт.» line in the caption. `/postpreview … demo`, `/postnow … demo` and the Profit Studio «Счёт: Демо» switch do the same for one post. |
 | `BOT_PUBLIC_URL`, `PLATFORM_DEPOSIT_URL` / `PARTNER_REF_URL`, `MANAGER_USERNAME` | button targets; a missing one hides its button |
 | `CHANNEL_PROMO_CODE`, `_PERCENT`, `_TERMS` (+ optional `_UNTIL`, `_MIN_DEPOSIT`, `_MAX_BONUS`) | promo post; all three required, terms in the owner's words; no post after `_UNTIL` |
 | `CHANNEL_WEBSITE_URL`, `CHANNEL_IOS_URL`, `CHANNEL_ANDROID_URL` | links row under promo posts |
@@ -95,8 +95,9 @@ whole series.
   to drop) replaces the caption, a new preview is shown, then the same confirm. After publishing,
   «✏️ Изменить в <chat>» edits the post already in the channel (`editMessageCaption` /
   `editMessageText`, buttons kept). The published-post links live in memory for 7 days and are lost
-  on a bot restart; scheduled autoposts have no edit button. A demo post whose new text lost the
-  word «демо»/«demo» gets the demo mark appended, a sample gets its «SAMPLE» mark; Telegram's
+  on a bot restart; scheduled autoposts have no edit button. A demo post whose card shows the big
+  «Демо-счёт» badge needs no demo words in its text; any other demo post whose new text lost the
+  word «демо»/«demo» gets a short «Демо-счёт.» line, a sample gets its «SAMPLE» mark; Telegram's
   1024 / 4096 limits are checked before sending. Profit Studio has the same: «Текст поста» under
   a Binodex card is the whole caption, freely editable, with the same marks kept.
 * **Owner preview:** `/postpreview [kind|all] [ru|en] [@chat|-100…]` sends the post to the owner's DM,
@@ -132,8 +133,8 @@ pictures should be switched to this real-data path, or the `result` kind turned 
 
 Profit Studio opens on «Карточки Binodex · сделки счёта»: the same cards and captions as the channel
 posts (series, today / yesterday / last week statistics, trades table), from the CHANNEL_RESULTS_BUIDS
-account, real or demo. A demo card keeps the platform's demo mark; the owner's own text is added above
-the fixed caption and can't remove it. «Образец макета» draws the stamped sample fixture and goes to
+account, real or demo. A demo card keeps the platform's demo mark on the image; the caption carries no demo wording
+(Broker Desk style: one short «Демо-счёт.» line, kept on edit). «Образец макета» draws the stamped sample fixture and goes to
 the owner's own chat only.
 
 ### binodex.app style (`CHANNEL_CARDS_STYLE=app`, default)

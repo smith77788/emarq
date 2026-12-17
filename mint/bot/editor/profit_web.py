@@ -295,7 +295,9 @@ async def handle(action, uid, body):
                     if len(edited)>3500:
                         raise ValueError("Text too long")
                     caption=post_edit.from_plain(edited)
-                caption=post_edit.ensure_marks(caption,parsed[1],demo=parsed[3],sample=parsed[2])
+                # An app-style card carries the big «Демо-счёт» badge, so the text needs no demo words.
+                badge=bool(row["image"]) and "app" in str(row["mode"]).split(":")
+                caption=post_edit.ensure_marks(caption,parsed[1],demo=parsed[3],sample=parsed[2],badge=badge)
             text=(note+"\n\n" if note and caption else note)+caption
             if (not text and action=="profit_prepare") or post_edit.tg_len(text)>(1024 if row["image"] else 3500):
                 raise ValueError("Текст пуст или слишком длинный (1024 с фото, 3500 без фото).")
