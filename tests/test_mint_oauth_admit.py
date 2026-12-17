@@ -148,21 +148,53 @@ def test_regular_lead_still_checked(oauth, monkeypatch):
     assert asyncio.run(oauth._account_admitted(123456, 999)) is False
 
 
-def test_platform_page_opens_terminal_in_telegram_browser_on_tap(oauth):
-    """Binodex's Profile / Withdraw / Support / Options fail inside any Telegram Mini App
-    webview, so inside the Mini App the terminal opens in Telegram's built-in browser,
-    only on a tap (openLink needs a user gesture); outside it the page just navigates."""
+def test_platform_page_preserves_existing_menu_links(oauth):
     page = oauth._PLAT_PAGE
     assert 'name="referrer" content="no-referrer"' in page
-    assert 'if (!miniApp) { location.replace(a.href); return; }' in page
-    assert 'a.addEventListener("click"' in page
-    assert 'w.openLink(a.href, { try_instant_view: false })' in page
-    # never auto-closes the Mini App and never hands the signed launch data to the broker
-    assert page.count("w.close()") == 1 and 'back.addEventListener("click"' in page
-    assert "initData" not in page and "tgWebAppData" not in page and "location.hash" not in page
+    assert '/reg-app?entry=platform' in page
+    assert "openLink" not in page
 
 
-def _reg_open(oauth, monkeypatch, lead):
+@pytest.mark.parametrize("code,link,expected", [
+    ("campaign", "https://bdclick.app/smart/fallback", "campaign"),
+    ("", "https://bdclick.app/smart/fallback", "fallback"),
+    ("", "", None),
+])
+async def test_platform_email_login_attribution(oauth, monkeypatch, code, link, expected):
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr(oauth.settings, "partner_code", code)
+    monkeypatch.setattr(oauth.settings, "partner_ref_url", link)
+    monkeypatch.setattr(oauth, "verify_webapp_init_data", lambda *args, **kwargs: {"user": '{"id":42}'})
+    monkeypatch.setattr(oauth, "_track", AsyncMock())
+    request = AsyncMock()
+    request.headers = {}
+    request.json.return_value = {
+        "entry": "platform", "tgdata": "fixture", "email": "a@example.org", "code": "123456",
+        "partner_code": "untrusted",
+    }
+    # Stop at the broker boundary, before any account or token is stored.
+    send = AsyncMock(side_effect=oauth.BrokerError("fixture", status=400))
+    monkeypatch.setattr(oauth.BrokerApi, "_request", send)
+    response = await oauth.reg_login(request)
+    assert response.status == 400
+    send.assert_awaited_once()
+    assert send.await_args.args == ("POST", "/broker/user-auth/email/login")
+    payload = send.await_args.kwargs["json"]
+    if expected is None:
+        assert "partner_code" not in payload
+    else:
+        assert payload["partner_code"] == expected
+
+
+def test_platform_goes_straight_to_terminal_after_login(oauth):
+    page = oauth._reg_app_render("ru", True)
+    assert "location.replace(result.terminal)" in page
+    assert 'id="sections"' not in page
+    assert "result.sections" not in page
+
+
+def _reg_open(oauth, monkeypatch, lead, **extra):
     calls = []
 
     async def get_lead(_tg):
@@ -185,7 +217,7 @@ def _reg_open(oauth, monkeypatch, lead):
 
     class Req:
         async def json(self):
-            return {"tgdata": "x"}
+            return {"tgdata": "x", **extra}
 
     async def run():
         r = await oauth.reg_open(Req())
@@ -198,6 +230,11 @@ def test_login_button_sends_registered_lead_to_platform(oauth, monkeypatch):
     # «Войти в приложение» (global menu / main app) for an already registered lead → platform, not the form.
     body = _reg_open(oauth, monkeypatch, {"access_token_enc": "tok"})
     assert body["plat"].startswith("https://bot.example/out/plat?u=42&h=")
+
+
+def test_platform_menu_keeps_email_form_without_valid_saved_session(oauth, monkeypatch):
+    body = _reg_open(oauth, monkeypatch, {"access_token_enc": "tok"}, entry="platform")
+    assert body == {"ok": True}
 
 
 def test_login_button_keeps_form_for_new_lead(oauth, monkeypatch):
@@ -231,3 +268,33 @@ def test_reg_gate_never_closes_the_form_for_bot_owners(oauth, monkeypatch):
     monkeypatch.setattr(oauth.settings, "admin_tg_ids", "100")
     assert asyncio.run(oauth._reg_gated(100)) is False
     assert asyncio.run(oauth._reg_gated(42)) is True
+
+
+def _regular_lead(monkeypatch, oauth):
+    async def lead(_tg):
+        return {"binodex_user_id": None}
+
+    async def role(_uid):
+        return None
+    monkeypatch.setattr(oauth, "get_lead", lead)
+    import bot.admin_access as aa
+    monkeypatch.setattr(aa, "role", role)
+
+
+def test_login_flag_decides_without_partner_api(oauth, monkeypatch):
+    _regular_lead(monkeypatch, oauth)
+    _no_partner_call(monkeypatch, oauth)
+    assert asyncio.run(oauth._account_admitted(123456, 999, {"is_partner_client": True})) is True
+    assert asyncio.run(oauth._account_admitted(123456, 999, {"is_partner_client": False})) is False
+
+
+def test_login_without_flag_falls_back_to_partner_api(oauth, monkeypatch):
+    _regular_lead(monkeypatch, oauth)
+    seen = []
+
+    async def ours(uid):
+        seen.append(uid)
+        return True
+    monkeypatch.setattr(oauth, "_is_our_trader", ours)
+    assert asyncio.run(oauth._account_admitted(123456, 999, {"id": 999})) is True
+    assert seen == [999]
