@@ -552,6 +552,43 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
         st,latest=await self.call('owner','content_config')
         self.assertEqual(latest['deliveries'][0]['status'],'sent')
 
+    async def test_result_preview_is_owner_only_and_cannot_send(self):
+        from unittest.mock import patch
+        from bot.services import notify_test, push_dispatch, result_push
+        for who in ('editor', 'lead', 'forged'):
+            self.assertEqual((await self.call(who, 'notify_result_preview'))[0], 403)
+        before = (await self.call('owner', 'flags'))[1]
+        with patch.object(push_dispatch, 'enabled', return_value=True), \
+             patch.object(admin_ops, '_bot', side_effect=AssertionError('bot constructed')), \
+             patch.object(result_push, 'broadcast_once', side_effect=AssertionError('broadcast called')), \
+             patch.object(notify_test, 'send', side_effect=AssertionError('delivery called')):
+            st, sample = await self.call('owner', 'notify_result_preview', slot='evening', tg_id=555)
+            self.assertEqual(st, 200)
+            self.assertEqual(sample['mode'], 'synthetic_preview')
+            self.assertEqual(sample['route'], 'dispatcher')
+            self.assertEqual(sample['slot'], 'evening')
+            self.assertIn('Синтетический', sample['label'])
+            self.assertTrue(sample['example']['pair'])
+            self.assertNotIn('tg_id', sample)
+            self.assertNotIn('caption', sample)
+            st, bad = await self.call('owner', 'notify_result_preview', slot='promo')
+            self.assertEqual(st, 200)
+            self.assertIn('error', bad)
+        from pathlib import Path
+        from bot.services import result_shot_mobile
+        font_fixture = Path(settings.db_path).parent / 'preview-assets' / 'binfonts'
+        font_fixture.mkdir(parents=True)
+        (font_fixture / 'Gilroy-Regular.woff2').write_bytes(b'synthetic fixture')
+        with patch.object(result_shot_mobile, 'ASSETS', font_fixture.parent), \
+             patch.object(runtime_flags, 'pushes_halted', return_value=True):
+            st, halted = await self.call('owner', 'notify_result_preview')
+            self.assertEqual(st, 200)
+            self.assertEqual(halted['route'], 'halted')
+            self.assertFalse(halted['delivery_tested'])
+            self.assertNotIn('Gilroy-Regular.woff2', halted['missing_fonts'])
+            self.assertEqual(len(halted['missing_fonts']), 3)
+        self.assertEqual(before, (await self.call('owner', 'flags'))[1])
+
     async def test_notify_test_only_to_saved_owner_target(self):
         from types import SimpleNamespace
         from unittest.mock import patch

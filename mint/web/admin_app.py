@@ -24,6 +24,7 @@ _INITDATA_MAX_AGE_S = 6 * 3600   # панель держат открытой д
 _STAFF = {"me", "overview", "attention", "channel", "channel_toggle"}
 _OWNER = {"leads", "lead", "stats", "system", "audit", "roles", "role_set", "links", "link_set", "link_reset",
           "flags", "flag_set", "flag_reset", "halt", "notify_test", "notify_test_target", "notify_test_send",
+          "notify_result_preview",
           "mints_adjust", "note_add", "ban", "lead_message", "bc_audience", "bc_test", "bc_start", "bc_cancel",
           "bc_list", "export_csv", "backup", "env", "profit_config", "profit_capture", "profit_trades", "profit_bx_trades", "profit_generate", "profit_prepare", "profit_send", "profit_history", "profit_open", "profit_cancel", "profit_save", "channel_connect", "channel_schedule", "channel_queue_action", "channel_metrics", "content_config", "content_policy", "content_create", "content_schedule", "content_unschedule"}
 _NO_STORE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"}
@@ -196,6 +197,11 @@ async def handle(action: str, uid: int, role: str, body: dict) -> dict:
             await runtime_flags.set_flag(key, on, uid)
             await access.audit(uid, f"flag_{'on' if on else 'off'}:{key}")
         return _flags_payload()
+    if action == "notify_result_preview":
+        if role != "owner":
+            return {"error": "Раздел доступен владельцу"}
+        from bot.services import result_push_preview
+        return result_push_preview.diagnose(str(body.get("slot") or "morning"))
     if action in {"notify_test", "notify_test_target", "notify_test_send"}:
         return await _notify_test(action, uid, body)
     if action == "halt":
