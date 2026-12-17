@@ -163,6 +163,47 @@ class Render(unittest.TestCase):
         with self.assertRaises(ValueError):
             cards.render_table(summarize([]), Path("x.png"), "en")
 
+class Desk(unittest.TestCase):
+    """Broker Desk style (binodex/broker-web): same data, the terminal's tokens and components."""
+
+    def test_desk_cards_render(self):
+        from bot.services import channel_cards_desk as desk
+        out = Path("desk"); out.mkdir()
+        ts = [T(i, "270" if i % 4 else "-300", 1765900000 + 40 * i, "300") for i in range(1, 14)]
+        day = summarize(ts, day="2025-12-16")
+        ser = summarize(ts[-5:])
+        for lang in ("en", "ru"):
+            for fn, s, name in ((desk.render_series, ser, "s"), (desk.render_day, day, "d"),
+                                (desk.render_table, day, "t")):
+                with Image.open(fn(s, out / f"{name}-{lang}.png", lang, pairs=PAIRS)) as im:
+                    self.assertEqual(im.width, 1179)
+                    self.assertEqual(im.convert("RGB").getpixel((3, 300)), (11, 14, 17))   # #0b0e11
+        with self.assertRaises(ValueError):
+            desk.render_table(summarize([]), Path("x.png"), "en")
+
+    def test_desk_demo_is_marked(self):
+        from dataclasses import replace
+        from bot.services import channel_cards_desk as desk
+        ts = [T(i, "90", 1765900000 + 40 * i) for i in range(1, 4)]
+        real = desk.render_series(summarize(ts), Path("r.png"), "en", pairs=PAIRS)
+        demo = desk.render_series(summarize([replace(t, is_demo=True) for t in ts], demo=True), Path("d.png"),
+                                  "en", pairs=PAIRS)
+        with Image.open(real) as a, Image.open(demo) as b:
+            self.assertNotEqual(a.tobytes(), b.tobytes())
+        self.assertIn("DEMO ACCOUNT", desk.TEXT["en"]["src_demo"])
+        self.assertIn("ДЕМО-СЧЁТ", desk.TEXT["ru"]["src_demo"])
+
+    def test_desk_format_and_brand(self):
+        from bot.services import channel_cards_desk as desk
+        self.assertEqual(desk.money(Decimal("1234.5"), sign=True), "+1,234.50")
+        self.assertEqual(desk.money(Decimal("-300")), "-300.00")
+        self.assertEqual(desk.money(Decimal("0"), sign=True), "0.00")
+        self.assertEqual(desk.price(Decimal("1.0941"), 5), "1.09410")
+        polys = desk.BRAND_POLYS                          # «B» outline + its two counters
+        self.assertEqual(len(polys), 3)
+        for poly in polys:
+            self.assertTrue(all(8 <= x <= 24 and 7.9 <= y <= 25.1 for x, y in poly))
+
 unittest.main(argv=["x"], exit=True)
 '''
     env = {**os.environ, 'PYTHONPATH': str(Path(__file__).resolve().parents[1] / 'mint')}

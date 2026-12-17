@@ -39,9 +39,10 @@ NOTHING = {
 PREFIX = "binodex"
 
 
-def mode_of(kind: str, lang: str, sample: bool, demo: bool = False) -> str:
-    """Draft ``mode`` column: binodex:<kind>:<lang>[:demo][:sample]."""
-    return ":".join([PREFIX, kind, lang] + (["demo"] if demo else []) + (["sample"] if sample else []))
+def mode_of(kind: str, lang: str, sample: bool, demo: bool = False, style: str = "desk") -> str:
+    """Draft ``mode`` column: binodex:<kind>:<lang>[:demo][:sample][:app]."""
+    return ":".join([PREFIX, kind, lang] + (["demo"] if demo else []) + (["sample"] if sample else [])
+                    + (["app"] if style == "app" else []))
 
 
 def parse_mode(mode: str | None) -> tuple[str, str, bool, bool] | None:
@@ -50,7 +51,7 @@ def parse_mode(mode: str | None) -> tuple[str, str, bool, bool] | None:
     if len(parts) < 3 or parts[0] != PREFIX or parts[1] not in KINDS or parts[2] not in ("ru", "en"):
         return None
     flags = parts[3:]
-    if any(f not in ("demo", "sample") for f in flags):
+    if any(f not in ("demo", "sample", "app") for f in flags):
         return None
     return parts[1], parts[2], "sample" in flags, "demo" in flags
 
@@ -93,9 +94,12 @@ async def _summary(kind: str, now: float, demo: bool = False):
 
 
 async def build(kind: str, lang: str, sample: bool = False, now: float | None = None,
-                demo: bool = False) -> tuple[bytes, str]:
-    """(PNG bytes, caption in Telegram HTML with ordinary emoji). ValueError → message for the owner."""
-    from bot.services import channel_cards, channel_posts
+                demo: bool = False, style: str | None = None) -> tuple[bytes, str]:
+    """(PNG bytes, caption in Telegram HTML with ordinary emoji). ValueError → message for the owner.
+
+    ``style``: desk (Broker Desk terminal) / app (binodex.app screens); None → CHANNEL_CARDS_STYLE."""
+    from bot.services import channel_posts
+    channel_cards = results.cards(style)
     if kind not in KINDS or lang not in ("ru", "en"):
         raise ValueError("Выбери вид карточки и язык.")
     now = time.time() if now is None else now
@@ -116,10 +120,10 @@ async def build(kind: str, lang: str, sample: bool = False, now: float | None = 
         out = Path(tmp) / "card.png"
         if kind == "series":
             await asyncio.to_thread(channel_cards.render_series, s, out, card_lang, pairs=pairs, sample=sample)
-            caption = results.series_caption(s, lang)
+            caption = results.series_caption(s, lang, style)
         elif kind == "daytrades":
             await asyncio.to_thread(channel_cards.render_table, s, out, card_lang, pairs=pairs, sample=sample)
-            caption = results.table_caption(s, lang)
+            caption = results.table_caption(s, lang, style)
         else:
             await asyncio.to_thread(channel_cards.render_day, s, out, card_lang, pairs=pairs, sample=sample)
             caption = (results.week_caption if kind == "weekstats" else results.day_caption)(s, lang, help_line)

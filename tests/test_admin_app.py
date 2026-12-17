@@ -322,6 +322,14 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('demo account',d['captions'][0])
         self.assertEqual(binodex_studio.parse_mode('binodex:series:en:demo:sample'),('series','en',True,True))
         self.assertIsNone(binodex_studio.parse_mode('binodex:series:en:other'))
+        # card style: Broker Desk terminal by default, binodex.app screens on request
+        st,d=await self.call('owner','profit_generate',mode='binodex',kind='series',language='en',sample=True,style='app')
+        self.assertEqual(d['mode'],'binodex:series:en:sample:app')
+        self.assertEqual(binodex_studio.parse_mode(d['mode']),('series','en',True,False))
+        self.assertEqual(binodex_studio.results.card_style(),'desk')
+        self.assertEqual(binodex_studio.results.card_style('nonsense'),'desk')
+        self.assertEqual(binodex_studio.results.cards('app').__name__,'bot.services.channel_cards')
+        self.assertEqual(binodex_studio.results.cards().__name__,'bot.services.channel_cards_desk')
         settings.channel_results_buids = ''
         settings.channel_premium_emoji = False
 
