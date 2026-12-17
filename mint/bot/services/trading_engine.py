@@ -501,11 +501,13 @@ class DemoEngine:
         Долив не прошёл (кулдаун/ошибка) → лид голый: пуш на платформу (там ↻ долив).
         Демо есть, но меньше `need` → «мало, выбери сумму меньше». False = сессия стоп."""
         try:
-            bal = await api.demo_balance(self.token)
+            bal, total = await api.demo_funds(self.token)
         except BrokerError as exc:
             logger.warning("funds check: balance read failed tg=%s: %s", self.tg_id, exc)
             return True  # баланс не прочитали — не блокируем вслепую, решит сама сделка
-        if bal <= DEMO_REFILL_MAX:
+        # Binodex доливает только при total (свободно + в открытых сделках) ≤ $10: деньги,
+        # застрявшие в открытой сделке, — не «голый», а «мало» (долив всё равно откажет).
+        if total <= DEMO_REFILL_MAX:
             try:
                 bal = await api.demo_topup(self.token)
             except BrokerError as exc:
@@ -532,11 +534,11 @@ class DemoEngine:
         """ДЕМО-догон: ставка = нужная, но не больше демо-баланса. Демо ≤ $10 → долив до
         $10k (_funds_check). None — долив не прошёл (кулдаун Binodex), сессия стоп."""
         try:
-            bal = await api.demo_balance(self.token)
+            bal, total = await api.demo_funds(self.token)
         except BrokerError as exc:
             logger.warning("demo cap: balance read failed tg=%s: %s", self.tg_id, exc)
             return need
-        if bal <= DEMO_REFILL_MAX:
+        if total <= DEMO_REFILL_MAX:
             if not await self._funds_check(api, 1.0):
                 return None
             bal = self.balance
@@ -754,8 +756,10 @@ class DemoEngine:
             # Направление НЕ фиксировано на сессию (ШЕФ 21.11): перед каждой сделкой бот
             # заново читает рынок (MACD/RSI по живым 1m-свечам) и торгует туда, куда он идёт.
             self.direction = await self._read_direction(api)
+            # Ставка считается в долларах → шлём currency=USD: на EUR/UAH/RUB-счёте без него
+            # Binodex прочитал бы «10» как 10 рублей (Broker API: сумма в валюте счёта).
             payload = {"asset_id": self.pair["id"], "amount": stake, "action": self.direction,
-                       "duration": self.duration, "is_demo": not self.live}
+                       "duration": self.duration, "is_demo": not self.live, "currency": "USD"}
             try:
                 try:
                     opened = await api.open_trade(self.token, payload)
@@ -1003,8 +1007,8 @@ class DemoEngine:
                                 await self._say(t("eng_live_empty"))
                                 break
                         else:
-                            self.balance = await api.demo_balance(self.token)
-                            if self.balance <= 10:
+                            self.balance, total = await api.demo_funds(self.token)
+                            if total <= DEMO_REFILL_MAX:
                                 self.balance = await api.demo_topup(self.token)
                                 await self._say(t("eng_topup", bal=f"{self.balance:,.2f}"))
                     except BrokerError:

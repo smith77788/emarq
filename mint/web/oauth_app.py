@@ -606,8 +606,13 @@ async def _is_our_trader(uid: int | str | None) -> bool | None:
     return None
 
 
-async def _account_admitted(tg_id: int, uid: int | str | None) -> bool | None:
+async def _account_admitted(tg_id: int, uid: int | str | None,
+                            user: dict | None = None) -> bool | None:
     """Можно ли привязать этот аккаунт Binodex к лиду. True/False/None как у _is_our_trader.
+
+    `user` — объект `user` из ответа входа (OAuth /token или email-OTP login). Broker API сам
+    говорит, наш ли это клиент: `is_partner_client` = привязан к партнёру этого OAuth-клиента.
+    Есть это поле → решаем по нему, без похода в Partner API; нет (старый ответ) → как раньше.
 
     Не спрашиваем партнёрку, если ответ уже известен:
       • этот же лид раньше уже был привязан к этому же uid (повторный вход после выхода/протухшего
@@ -629,6 +634,9 @@ async def _account_admitted(tg_id: int, uid: int | str | None) -> bool | None:
             return True
     except Exception as exc:  # noqa: BLE001
         logger.warning("account admit: owner check failed tg=%s: %s", tg_id, exc)
+    flag = user.get("is_partner_client") if isinstance(user, dict) else None
+    if isinstance(flag, bool):
+        return flag
     return await _is_our_trader(uid)
 
 
@@ -658,7 +666,7 @@ async def oauth_callback(request: web.Request) -> web.Response:
         return _page("⚠️", "oauth_binodex_t", "oauth_binodex_x", lang)
 
     binodex_user_id = bundle.user.get("id") if isinstance(bundle.user, dict) else None
-    ours = await _account_admitted(tg_id, binodex_user_id)
+    ours = await _account_admitted(tg_id, binodex_user_id, bundle.user)
     if ours is not True:
         await _track(tg_id, "reg:foreign" if ours is False else "reg:check_fail")
         logger.warning("oauth tg=%s binodex_user=%s rejected: %s", tg_id, binodex_user_id,
@@ -2160,7 +2168,7 @@ async def reg_login(request: web.Request) -> web.Response:
     uid = bundle.user.get("id") if isinstance(bundle.user, dict) else None
     # старая почта = вход в СУЩЕСТВУЮЩИЙ аккаунт; наш partner_code к нему не цепляется →
     # чужой аккаунт не пускаем, токены не сохраняем (ШЕФ 23.11)
-    ours = await _account_admitted(tg_id, uid)
+    ours = await _account_admitted(tg_id, uid, bundle.user)
     if ours is not True:
         await _track(tg_id, "reg:foreign" if ours is False else "reg:check_fail")
         logger.warning("reg(web) tg=%s uid=%s rejected: %s", tg_id, uid,

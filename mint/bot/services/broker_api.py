@@ -8,6 +8,8 @@ Authorize URL (lead is sent here to approve):
 """
 from __future__ import annotations
 
+import asyncio
+
 import logging
 from dataclasses import dataclass
 from typing import Any
@@ -75,6 +77,53 @@ class TokenBundle:
     expires_in: int = 0
 
 
+_RETRY_AFTER_MAX_S = 5.0
+_sleep = asyncio.sleep   # seam for tests
+
+
+def _retry_after(resp: httpx.Response, data: Any) -> float:
+    """Seconds to wait after a 429: `Retry-After` header, else `details.retry_after`, else 1 s."""
+    details = _error_parts(data)[3] if isinstance(data, dict) else {}
+    for raw in (resp.headers.get("Retry-After"), details.get("retry_after")):
+        try:
+            secs = float(raw)
+        except (TypeError, ValueError):
+            continue
+        if secs >= 0:
+            return min(secs, _RETRY_AFTER_MAX_S)
+    return 1.0
+
+
+def usd_side(snapshot: Any, side: str) -> dict[str, float]:
+    """One side (`real`/`demo`) of an account snapshot as USD `available`/`held`/`total`.
+
+    A USD account reports USD and carries nothing more. An EUR/UAH/RUB account reports its
+    own currency plus `currency`, `rate` (units per 1 USD) and a `usd` copy of the figures —
+    the bot sizes stakes in USD, so a RUB balance must never be read as dollars. No rate at
+    all (`rate`/`usd` null) → the balance can't be valued: BrokerError, like a failed read.
+    """
+    raw = (snapshot or {}).get(side) if isinstance(snapshot, dict) else None
+    raw = raw if isinstance(raw, dict) else {}
+    cur = str(raw.get("currency") or "USD").upper()
+    keys = ("available", "held", "total")
+    if cur == "USD":
+        src, rate = raw, 1.0
+    elif isinstance(raw.get("usd"), dict):
+        src, rate = raw["usd"], 1.0
+    else:
+        try:
+            rate = float(raw.get("rate") or 0)
+        except (TypeError, ValueError):
+            rate = 0.0
+        if rate <= 0:
+            raise BrokerError(f"{side} balance is in {cur} with no USD rate")
+        src = raw
+    out = {k: float(src.get(k, 0) or 0) / rate for k in keys}
+    if "total" not in src:
+        out["total"] = out["available"] + out["held"]
+    return out
+
+
 def build_authorize_url(state: str) -> str:
     """URL the lead opens to approve the bot on their Binodex account."""
     params = {
@@ -108,14 +157,22 @@ class BrokerApi:
         if self._client is None:
             raise BrokerError("BrokerApi used outside async context")
         headers = {"Authorization": f"Bearer {token}"} if token else None
-        try:
-            resp = await self._client.request(method, f"{self._base}{path}", headers=headers, **kwargs)
-        except (httpx.TimeoutException, httpx.TransportError) as exc:
-            raise BrokerError(f"{path}: network error ({exc})") from exc
-        try:
-            data = resp.json()
-        except ValueError:
-            data = {"raw": resp.text}
+        for attempt in range(2):
+            try:
+                resp = await self._client.request(method, f"{self._base}{path}", headers=headers, **kwargs)
+            except (httpx.TimeoutException, httpx.TransportError) as exc:
+                raise BrokerError(f"{path}: network error ({exc})") from exc
+            try:
+                data = resp.json()
+            except ValueError:
+                data = {"raw": resp.text}
+            # 429 = rate limit (per-IP or per-user budget). A read is safe to repeat: wait what the
+            # API asks (capped) and try once more. Never repeat a write — a trade, a top-up or a
+            # login code must not be sent twice; those surface the 429 to the caller.
+            if resp.status_code == 429 and method.upper() == "GET" and attempt == 0:
+                await _sleep(_retry_after(resp, data))
+                continue
+            break
         if not resp.is_success:
             err, field, code, details = _error_parts(data)
             msg = err or field or code or f"HTTP {resp.status_code}"
@@ -276,23 +333,23 @@ class BrokerApi:
         return await self._request("POST", "/broker/user/trades", token=token, json=payload)
 
     async def demo_balance(self, token: str) -> float:
-        """Live demo balance (available) from the account snapshot."""
-        data = await self.user(token)
-        demo = data.get("demo") or {}
-        return float(demo.get("available", 0) or 0)
+        """Live demo balance (available), in USD, from the account snapshot."""
+        return usd_side(await self.user(token), "demo")["available"]
+
+    async def demo_funds(self, token: str) -> tuple[float, float]:
+        """Demo (available, total) in USD. Refill is allowed only while `total` ≤ 10 USD."""
+        side = usd_side(await self.user(token), "demo")
+        return side["available"], side["total"]
 
     async def balances(self, token: str) -> tuple[float, float]:
-        """Live (real_available, demo_available) from one account snapshot."""
+        """Live (real_available, demo_available) in USD from one account snapshot."""
         data = await self.user(token)
-        real = data.get("real") or {}
-        demo = data.get("demo") or {}
-        return float(real.get("available", 0) or 0), float(demo.get("available", 0) or 0)
+        return usd_side(data, "real")["available"], usd_side(data, "demo")["available"]
 
     async def demo_topup(self, token: str) -> float:
-        """Refill demo to $10k (allowed only when demo total ≤ $10). Returns new available."""
+        """Refill demo to $10k (allowed only when demo total ≤ $10). Returns new available, USD."""
         data = await self._request("POST", "/broker/user/demo/topup", token=token)
-        demo = data.get("demo") or {}
-        return float(demo.get("available", 0) or 0)
+        return usd_side(data, "demo")["available"]
 
     async def widget_session(self, token: str, origin: str, mode: str = "deposit",
                              user_ip: str | None = None) -> dict[str, Any]:
