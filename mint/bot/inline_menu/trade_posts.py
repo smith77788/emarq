@@ -175,7 +175,7 @@ async def _ask_llm(prompt: str) -> str | None:
     async with httpx.AsyncClient(timeout=httpx.Timeout(20, connect=3), trust_env=False) as client:
         if local:
             r = await client.post(local + "/api/chat", json={
-                "model": os.getenv("PROFIT_STUDIO_OLLAMA_MODEL", "qwen2.5:0.5b"),
+                "model": "qwen2.5:0.5b",          # same private model as Profit Studio
                 "messages": [{"role": "user", "content": prompt}], "stream": False, "format": "json",
                 "options": {"num_predict": 160, "temperature": 0.9}, "keep_alive": "5m"})
             r.raise_for_status()
