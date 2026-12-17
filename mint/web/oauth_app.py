@@ -1774,10 +1774,10 @@ try{
  var _lc=(_u.language_code||"").toLowerCase(), _SUP=@@SUPPORTED@@, _cur="@@CURLANG@@";
  var _cand=_SUP.indexOf(_lc)>=0?_lc:(_SUP.indexOf(_lc.split("-")[0])>=0?_lc.split("-")[0]:"");
  if(_cand && _cand.split("-")[0]!==_cur.split("-")[0]){
-  location.replace("/reg-app?lang="+encodeURIComponent(_cand)+"@@MQ@@"); }
+  location.replace("/reg-app?lang="+encodeURIComponent(_cand)+"@@MQ@@"+(new URLSearchParams(location.search).get("entry")==="platform"?"&entry=platform":"")); }
 }catch(e){}
 var _ls=document.getElementById("lang");
-if(_ls)_ls.onchange=function(){location.replace("/reg-app?lang="+encodeURIComponent(this.value)+"@@MQ@@");};
+if(_ls)_ls.onchange=function(){location.replace("/reg-app?lang="+encodeURIComponent(this.value)+"@@MQ@@"+(new URLSearchParams(location.search).get("entry")==="platform"?"&entry=platform":""));};
 // Минти — талисман MINT: монета-Lottie + реплики по шагам (только если сервер отдал MI)
 var MI=@@MIJS@@, _typ=null;
 function _mi(){return window.__minti||null;}
@@ -1812,7 +1812,7 @@ function idata(){try{if(tg&&tg.initData)return tg.initData;}catch(e){}
 // Трекер шагов лида: «открыл форму реги» (клик по web_app-кнопке боту не приходит).
 // гейт единого пути: лид не прошёл разминку → мини-апка закрывается, в чате его шаг разминки
 function _gateClose(){try{tg.close();}catch(e){location.replace("@@BOTURL@@");}}
-try{fetch("/api/reg/open",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({tgdata:idata()}),keepalive:true})
+try{fetch("/api/reg/open",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({tgdata:idata(),entry:new URLSearchParams(location.search).get("entry")}),keepalive:true})
  .then(function(r){return r.json();}).then(function(j){if(j&&j.plat){location.replace(j.plat);return;}if(j&&j.gate)_gateClose();}).catch(function(){});}catch(e){}
 function $(i){return document.getElementById(i);}
 var EMAIL=/^[^@\s]+@[^@\s]+\.[^@\s]+$/, S={email:""};
@@ -2067,6 +2067,9 @@ async def reg_open(request: web.Request) -> web.Response:
                                     max_age=_REG_INITDATA_MAX_AGE_S)
     tg_id = _init_data_user_id(pairs) if pairs else None
     if tg_id and await _registered(tg_id):
+        if body.get("entry") == "platform":
+            await _track(tg_id, "reg:open")
+            return web.json_response({"ok": True})
         # Уже вошёл (глобальная кнопка «Войти в приложение» / main app из профиля бота) →
         # не форма реги, а сама платформа в этом же окне мини-аппа; кнопку меню чиним на «Платформа».
         from bot.services.track_url import tracked
@@ -2169,10 +2172,12 @@ async def reg_login(request: web.Request) -> web.Response:
         return web.json_response({"ok": False, "error": "input"}, status=400)
     ip = _client_ip(request)
     pub_ip = ip if _is_public_ip(ip) else None
+    from bot.services.track_url import ref_code
+
     try:
         async with BrokerApi() as api:
             bundle = await api.email_login(
-                email, code, partner_code=settings.partner_code or None, ip=pub_ip)
+                email, code, partner_code=ref_code() or None, ip=pub_ip)
     except BrokerError as exc:
         logger.warning("reg(web) login failed tg=%s: %s", tg_id, exc)
         await _track(tg_id, "reg:code_wrong")

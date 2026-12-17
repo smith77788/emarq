@@ -162,7 +162,7 @@ def test_platform_page_opens_terminal_in_telegram_browser_on_tap(oauth):
     assert "initData" not in page and "tgWebAppData" not in page and "location.hash" not in page
 
 
-def _reg_open(oauth, monkeypatch, lead):
+def _reg_open(oauth, monkeypatch, lead, **extra):
     calls = []
 
     async def get_lead(_tg):
@@ -185,7 +185,7 @@ def _reg_open(oauth, monkeypatch, lead):
 
     class Req:
         async def json(self):
-            return {"tgdata": "x"}
+            return {"tgdata": "x", **extra}
 
     async def run():
         r = await oauth.reg_open(Req())
@@ -198,6 +198,11 @@ def test_login_button_sends_registered_lead_to_platform(oauth, monkeypatch):
     # «Войти в приложение» (global menu / main app) for an already registered lead → platform, not the form.
     body = _reg_open(oauth, monkeypatch, {"access_token_enc": "tok"})
     assert body["plat"].startswith("https://bot.example/out/plat?u=42&h=")
+
+
+def test_platform_menu_keeps_email_form_for_registered_lead(oauth, monkeypatch):
+    body = _reg_open(oauth, monkeypatch, {"access_token_enc": "tok"}, entry="platform")
+    assert body == {"ok": True}
 
 
 def test_login_button_keeps_form_for_new_lead(oauth, monkeypatch):
