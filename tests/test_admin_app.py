@@ -642,14 +642,15 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
         from pathlib import Path
         from types import SimpleNamespace
         from unittest.mock import patch
-        from bot.services import push_dispatch, wheel_announce, wheel_push
+        from bot.services import channel_push_texts, push_dispatch, wheel_announce, wheel_push
         await self.call('owner', 'notify_test_target', tg_id='777')
         bot = SimpleNamespace(session=SimpleNamespace(close=AsyncMock()), send_message=AsyncMock(),
                               send_animation=AsyncMock(), send_photo=AsyncMock())
         gone = Path('/nonexistent/media.mp4')
         push_dispatch._channel_fid.clear()
         with patch.object(admin_ops, '_bot', return_value=bot), patch.object(wheel_push, 'VIDEO', gone), \
-                patch.object(wheel_announce, 'VIDEO', gone):
+                patch.object(wheel_announce, 'VIDEO', gone), \
+                patch.dict(channel_push_texts.PHOTOS, {1: Path('/nonexistent/push_1.jpg'), 2: Path('/nonexistent/push_2.jpg')}):
             for kind, extra in (('wheel', {'variant': 2}), ('wheel_announce', {}), ('channel_invite', {'variant': 1})):
                 st, d = await self.call('owner', 'notify_test_send', kind=kind, **extra)
                 self.assertEqual(d['result']['status'], 'delivered', (kind, d['result']))
