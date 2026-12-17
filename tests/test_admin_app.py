@@ -272,7 +272,7 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.call('editor','profit_generate',mode='binodex',kind='series'))[0],403)
         # layout sample: stamped, personal preview only
         st,d=await self.call('owner','profit_generate',mode='binodex',kind='series',language='ru',sample=True)
-        self.assertEqual(d['mode'],'binodex:series:ru:sample')
+        self.assertEqual(d['mode'],'binodex:series:ru:sample:app')
         self.assertTrue(d['image'])
         self.assertIn('ОБРАЗЕЦ',d['captions'][0])
         bot=SimpleNamespace(session=SimpleNamespace(close=AsyncMock()),
@@ -290,7 +290,7 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
              patch.object(binodex_studio.results,'asset_names',AsyncMock(return_value=SAMPLE_PAIRS)), \
              patch.object(binodex_studio,'status',AsyncMock(return_value=['ok'])):
             st,d=await self.call('owner','profit_generate',mode='binodex',kind='daystats',language='ru')
-        self.assertEqual(d['mode'],'binodex:daystats:ru')
+        self.assertEqual(d['mode'],'binodex:daystats:ru:app')
         self.assertNotIn('ОБРАЗЕЦ',d['captions'][0])
         self.assertIn(str(real.n),d['captions'][0])
         with patch.object(admin_ops,'_bot',return_value=bot):
@@ -315,10 +315,10 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
              patch.object(binodex_studio,'status',AsyncMock(return_value=['ok'])):
             st,d=await self.call('owner','profit_generate',mode='binodex',kind='daystats',language='ru',account='demo')
         self.assertTrue(got.await_args.args[2])
-        self.assertEqual(d['mode'],'binodex:daystats:ru:demo')
+        self.assertEqual(d['mode'],'binodex:daystats:ru:demo:app')
         self.assertIn('демо-счёт, виртуальные деньги',d['captions'][0])
         st,d=await self.call('owner','profit_generate',mode='binodex',kind='series',language='en',account='demo',sample=True)
-        self.assertEqual(d['mode'],'binodex:series:en:demo:sample')
+        self.assertEqual(d['mode'],'binodex:series:en:demo:sample:app')
         self.assertIn('demo account',d['captions'][0])
         self.assertEqual(binodex_studio.parse_mode('binodex:series:en:demo:sample'),('series','en',True,True))
         self.assertIsNone(binodex_studio.parse_mode('binodex:series:en:other'))
@@ -328,6 +328,8 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(binodex_studio.parse_mode(d['mode']),('series','en',True,False))
         self.assertEqual(binodex_studio.results.card_style(),'app')
         self.assertEqual(binodex_studio.results.card_style('nonsense'),'app')
+        st,d=await self.call('owner','profit_generate',mode='binodex',kind='series',language='en',sample=True,style='desk')
+        self.assertEqual(d['mode'],'binodex:series:en:sample')    # no flag: Broker Desk (older drafts too)
         self.assertEqual(binodex_studio.results.cards('desk').__name__,'bot.services.channel_cards_desk')
         self.assertEqual(binodex_studio.results.cards().__name__,'bot.services.channel_cards')
         settings.channel_results_buids = ''
