@@ -232,7 +232,7 @@ def test_login_button_sends_registered_lead_to_platform(oauth, monkeypatch):
     assert body["plat"].startswith("https://bot.example/out/plat?u=42&h=")
 
 
-def test_platform_menu_keeps_email_form_for_registered_lead(oauth, monkeypatch):
+def test_platform_menu_keeps_email_form_without_valid_saved_session(oauth, monkeypatch):
     body = _reg_open(oauth, monkeypatch, {"access_token_enc": "tok"}, entry="platform")
     assert body == {"ok": True}
 

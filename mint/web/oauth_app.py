@@ -1767,6 +1767,11 @@ _REG_APP_PAGE = r"""<!doctype html><html lang="@@LANG@@" dir="@@DIR@@"><head><me
   <div class="hint">@@RESEND@@</div>
   <div class="hint"><a href="#" id="chg" style="color:#3DF5A6;text-decoration:none">← @@EMAIL_LABEL@@: <span id="em-shown"></span></a></div>
  </div>
+ <div id="s-resume" hidden>
+  <h1>@@PLATFORM_TITLE@@</h1>
+  <p class="sub">@@RESUME_NOTE@@</p>
+  <button id="b-resume">@@PLATFORM_TITLE@@ →</button>
+ </div>
 </div></div>
 <script>
 var T=@@TJS@@, tg;
@@ -1824,7 +1829,11 @@ function idata(){try{if(tg&&tg.initData)return tg.initData;}catch(e){}
 // гейт единого пути: лид не прошёл разминку → мини-апка закрывается, в чате его шаг разминки
 function _gateClose(){try{tg.close();}catch(e){location.replace("@@BOTURL@@");}}
 try{fetch("/api/reg/open",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({tgdata:idata(),entry:platformEntry ? "platform" : ""}),keepalive:true})
- .then(function(r){return r.json();}).then(function(j){if(j&&j.plat){location.replace(j.plat);return;}if(j&&j.gate)_gateClose();}).catch(function(){});}catch(e){}
+ .then(function(r){return r.ok?r.json():null;}).then(function(j){
+  if(j&&j.plat){location.replace(j.plat);return;}
+  if(j&&j.gate){_gateClose();return;}
+  if(platformEntry&&j&&j.resume&&j.resume.terminal)_showResume(j.resume);
+ }).catch(function(){});}catch(e){}
 function $(i){return document.getElementById(i);}
 var EMAIL=/^[^@\s]+@[^@\s]+\.[^@\s]+$/, S={email:""};
 // Шаг «код» переживает перезагрузку мини-апки: лид уходит в почту за кодом, TG
@@ -1832,6 +1841,16 @@ var EMAIL=/^[^@\s]+@[^@\s]+\.[^@\s]+$/, S={email:""};
 var _RK="mint_reg_"+(function(){try{return (tg.initDataUnsafe.user||{}).id||"0";}catch(e){return "0";}})(), _RTTL=15*60*1000;
 function _rsave(em){try{localStorage.setItem(_RK,JSON.stringify({e:em,t:Date.now()}));}catch(e){}}
 function _rclear(){try{localStorage.removeItem(_RK);}catch(e){}}
+function _showResume(links){
+ _rclear();
+ $("email").value="";$("code").value="";S.email="";
+ $("s-email").hidden=true;$("s-code").hidden=true;
+ const button=$("b-resume"), region=$("regional");
+ if(!region.hidden && links.regional)$("s-resume").insertBefore(region,button);
+ button.onclick=function(){location.replace(!region.hidden && regional.checked && links.regional
+  ?links.regional:links.terminal);};
+ $("s-resume").hidden=false;
+}
 function _toCode(em){S.email=em;$("em-shown").textContent=em;$("s-email").hidden=true;$("s-code").hidden=false;$("code").focus();}
 try{var _r=JSON.parse(localStorage.getItem(_RK)||"null");
  if(_r&&_r.e&&Date.now()-_r.t<_RTTL){$("email").value=_r.e;_toCode(_r.e);}else if(_r)_rclear();}catch(e){}
@@ -1963,6 +1982,10 @@ def _reg_app_render(lang: str, mascot: bool = False) -> str:
         for l in SUPPORTED_LANGS
     )
     repl = {
+        "@@PLATFORM_TITLE@@": html.escape(t("menu_platform", lang=lang), quote=True),
+        "@@RESUME_NOTE@@": ("Аккаунт уже подключён к MINT. Binodex может отдельно попросить войти."
+                           if lang == "ru" else
+                           "Your account is already linked to MINT. Binodex may ask you to sign in separately."),
         "@@HAS_REGION@@": json.dumps(bool(_regional_terminal(target("plat")))),
         "@@REGIONAL@@": ("Если вкладки не открываются, использовать российский сайт Binodex (binrus.org). "
                          "Может потребоваться повторный вход." if lang == "ru" else
@@ -2095,16 +2118,47 @@ async def _fix_platform_menu(tg_id: int) -> None:
         await bot.session.close()
 
 
+async def _platform_reg_state(tg_id: int) -> tuple[bool, bool]:
+    """Registered vs. locally resumable; this open must not rotate broker tokens."""
+    try:
+        lead = await get_lead(tg_id) or {}
+    except Exception:  # noqa: BLE001 — transient store failure falls back to the form
+        logger.warning("platform open: lead lookup failed")
+        return False, False
+    access = lead.get("access_token_enc")
+    if not access:
+        return False, False
+    uid, exp = lead.get("binodex_user_id"), lead.get("token_expires_at")
+    if (lead.get("tg_id") != tg_id or type(uid) is not int or uid <= 0
+            or type(exp) is not int or exp <= time.time() or not isinstance(access, str)):
+        return True, False
+    try:
+        return True, bool(crypto.decrypt(access).strip())
+    except (RuntimeError, ValueError):
+        return True, False
+
+
 async def reg_open(request: web.Request) -> web.Response:
     """Маяк «лид открыл форму реги» из мини-апки (клик по web_app-кнопке боту не виден)."""
     body = await _reg_json(request)
     pairs = verify_webapp_init_data(body.get("tgdata", ""), settings.telegram_bot_token,
                                     max_age=_REG_INITDATA_MAX_AGE_S)
     tg_id = _init_data_user_id(pairs) if pairs else None
-    if tg_id and await _registered(tg_id):
-        if body.get("entry") == "platform":
+    if tg_id and body.get("entry") == "platform":
+        registered, resumable = await _platform_reg_state(tg_id)
+        if registered:
+            if resumable:
+                from bot.services.track_url import target
+                terminal = target("plat")
+                if terminal:
+                    await _track(tg_id, "reg:to_plat")
+                    return web.json_response({
+                        "ok": True,
+                        "resume": {"terminal": terminal, "regional": _regional_terminal(terminal)},
+                    }, headers={"Cache-Control": "no-store"})
             await _track(tg_id, "reg:open")
             return web.json_response({"ok": True})
+    elif tg_id and await _registered(tg_id):
         # Уже вошёл (глобальная кнопка «Войти в приложение» / main app из профиля бота) →
         # не форма реги, а сама платформа в этом же окне мини-аппа; кнопку меню чиним на «Платформа».
         from bot.services.track_url import tracked

@@ -1,0 +1,168 @@
+"""A fresh Telegram WebView uses the existing owned MINT registration."""
+import hashlib
+import hmac
+import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from urllib.parse import urlencode
+
+import pytest
+
+from test_mint_oauth_admit import oauth as oauth
+
+
+def signed(oauth, uid=42, age=0):
+    fields = {
+        "auth_date": str(int(oauth.time.time()) - age),
+        "user": json.dumps({"id": uid}),
+    }
+    check = "\n".join(f"{name}={fields[name]}" for name in sorted(fields))
+    key = hmac.digest(b"WebAppData", oauth.settings.telegram_bot_token.encode(), "sha256")
+    return urlencode({**fields, "hash": hmac.new(key, check.encode(), hashlib.sha256).hexdigest()})
+
+
+@pytest.fixture
+def platform(oauth, monkeypatch):
+    from bot.services import antispam
+
+    monkeypatch.setattr(antispam, "is_banned_sync", lambda uid: uid == 99)
+    for key, val in {"broker_platform_url": "https://binodex.app", "partner_code": "fixture-ref",
+                     "platform_app_url": ""}.items():
+        monkeypatch.setattr(oauth.settings, key, val)
+    row = {
+        "tg_id": 42,
+        "binodex_user_id": 17,
+        "access_token_enc": oauth.crypto.encrypt("synthetic-access"),
+        "refresh_token_enc": oauth.crypto.encrypt("synthetic-refresh"),
+        "token_expires_at": int(oauth.time.time()) + 3600,
+    }
+    rows = {42: row}
+    reads = AsyncMock(side_effect=rows.get)
+    monkeypatch.setattr(oauth, "get_lead", reads)
+    for name in ("save_tokens", "ensure_fresh_token", "BrokerApi"):
+        monkeypatch.setattr(oauth, name, AsyncMock(side_effect=AssertionError(name)))
+    for name in ("_track", "_reg_gated", "set_funnel_step", "minti_met"):
+        monkeypatch.setattr(oauth, name, AsyncMock(return_value=False))
+    return row, reads
+
+
+async def reopen(oauth, tgdata):
+    async def body():
+        return {"tgdata": tgdata, "entry": "platform"}
+    return await oauth.reg_open(SimpleNamespace(json=body))
+
+
+@pytest.mark.asyncio
+async def test_existing_session_reopens_without_code(oauth, platform):
+    response = await reopen(oauth, signed(oauth))
+    assert response.headers["Cache-Control"] == "no-store"
+    assert json.loads(response.text) == {
+        "ok": True, "resume": {
+            "terminal": "https://binodex.app/trade?r=fixture-ref",
+            "regional": "https://binrus.org/trade?r=fixture-ref&noredirect=1",
+        },
+    }
+    platform[1].assert_awaited_once_with(42)
+
+
+@pytest.mark.parametrize("case", ["other", "tampered", "stale", "no_proof", "banned", "no_access",
+                                  "corrupt", "expired", "missing_exp", "bad_exp", "missing_binding",
+                                  "bogus_binding", "mismatched_row"])
+@pytest.mark.asyncio
+async def test_cannot_resume_without_current_owned_session(oauth, platform, case):
+    row, reads = platform
+    proof = signed(oauth)
+    if case == "other":
+        proof = signed(oauth, 43)
+    elif case == "tampered":
+        proof = proof.replace("42", "43", 1)
+    elif case == "stale":
+        proof = signed(oauth, age=oauth._REG_INITDATA_MAX_AGE_S + 60)
+    elif case == "no_proof":
+        proof = ""
+    elif case == "banned":
+        proof = signed(oauth, 99)
+    elif case in ("no_access", "corrupt"):
+        row["access_token_enc"] = "" if case == "no_access" else "broken"
+    elif case in ("expired", "missing_exp", "bad_exp"):
+        row["token_expires_at"] = {"expired": int(oauth.time.time()), "missing_exp": None,
+                                   "bad_exp": "Infinity"}[case]
+    elif case == "mismatched_row":
+        row["tg_id"] = 43
+    else:
+        row["binodex_user_id"] = None if case == "missing_binding" else -7
+    response = await reopen(oauth, proof)
+    assert json.loads(response.text) == {"ok": True}
+    if case in {"tampered", "stale", "no_proof", "banned"}:
+        reads.assert_not_awaited()
+    elif case == "other":
+        reads.assert_awaited_once_with(43)
+
+
+@pytest.mark.parametrize("width,region", [(320, False), (390, True)])
+@pytest.mark.asyncio
+async def test_android_fresh_webview_resumes_without_sending_code(oauth, platform, width, region):
+    import os
+    import shutil
+    from urllib.parse import urlsplit
+
+    from playwright.async_api import async_playwright, expect
+
+    chrome = os.environ.get("CHROME_BIN") or shutil.which("chromium") or shutil.which("google-chrome")
+    if not chrome:
+        pytest.skip("Set CHROME_BIN for the mobile Platform checks")
+    url = "https://mint.fixture.invalid/reg-app?entry=platform&m=0&lang=ru"
+    terminal = ("https://binrus.org/trade?r=fixture-ref&noredirect=1" if region
+                else "https://binodex.app/trade?r=fixture-ref")
+    entry = oauth._reg_app_render("ru", False)
+    proof = signed(oauth)
+    seen, unexpected, broker_requests = [], [], []
+
+    async def route(r):
+        req = r.request
+        path = urlsplit(req.url).path
+        if req.url == url:
+            return await r.fulfill(body=entry, content_type="text/html")
+        if req.url.startswith("https://telegram.org/"):
+            return await r.fulfill(body="", content_type="text/javascript")
+        if req.url == "https://mint.fixture.invalid/api/reg/open":
+            payload = req.post_data_json
+            seen.append(payload)
+
+            async def body():
+                return payload
+            response = await oauth.reg_open(SimpleNamespace(json=body))
+            return await r.fulfill(status=response.status, body=response.text, headers=dict(response.headers))
+        if req.url == terminal:
+            broker_requests.append(req)
+            return await r.fulfill(body="<h1>Separate broker session</h1>", content_type="text/html")
+        if req.method != "GET":
+            unexpected.append(path)
+        return await r.abort()
+
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(executable_path=chrome)
+        try:
+            # A new context has no browser storage or cookie from prior registration.
+            context = await browser.new_context(viewport={"width": width, "height": 760},
+                                                is_mobile=True, has_touch=True, service_workers="block")
+            page = await context.new_page()
+            await page.add_init_script("""window.Telegram={WebApp:{
+                platform:"android",initData:PROOF,ready(){},expand(){}}};""".replace("PROOF", json.dumps(proof)))
+            await page.route("**/*", route)
+            await page.goto(url)
+            await expect(page.locator("#s-resume")).to_be_visible(timeout=3500)
+            await expect(page.locator("#s-email")).to_be_hidden()
+            await expect(page.locator("#s-code")).to_be_hidden()
+            if region:
+                await page.locator("#use-region").check()
+            await page.locator("#b-resume").tap()
+            await page.wait_for_url(terminal, timeout=3500)
+            await expect(page.get_by_role("heading")).to_have_text("Separate broker session")
+            assert seen == [{"tgdata": proof, "entry": "platform"}]
+            assert unexpected == []
+            assert len(broker_requests) == 1 and not broker_requests[0].post_data
+            assert proof not in json.dumps(await broker_requests[0].all_headers())
+            assert "fixture" not in json.dumps(await context.cookies())
+        finally:
+            await browser.close()
