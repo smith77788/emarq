@@ -27,7 +27,7 @@ from datetime import datetime, timezone
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from bot.config import settings
 from bot.services.track_url import set_current_tg, tracked
@@ -65,7 +65,7 @@ def _btn_home(lang: str) -> InlineKeyboardButton:
 
 def _btn_platform(lang: str) -> InlineKeyboardButton:
     url = tracked("plat")
-    return InlineKeyboardButton(text=t("menu_platform", lang=lang), web_app=WebAppInfo(url=url),
+    return InlineKeyboardButton(text=t("menu_platform", lang=lang), url=url,
                                 style="success", icon_custom_emoji_id=GLOBE)
 
 
