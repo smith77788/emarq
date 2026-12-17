@@ -16,7 +16,7 @@ import time
 
 from aiogram import F, Router
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.filters import CommandObject, CommandStart
+from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import (
@@ -515,6 +515,14 @@ async def kb_account(message: Message, state: FSMContext) -> None:
     await _eat_kb_tap(message)
     await state.clear()
     await _render_account_core(message.bot, message.chat.id, message.from_user.id)
+
+
+@router.message(Command("help"))
+async def cmd_help(message: Message) -> None:
+    if message.chat.type != "private":
+        await message.answer("Откройте MINT AUTOBOT в личном чате, чтобы посмотреть справку.")
+        return
+    await message.answer(t("faq", manager=_manager()))
 
 
 @router.message(F.chat.type == "private", F.text.in_(_FAQ_TEXTS))

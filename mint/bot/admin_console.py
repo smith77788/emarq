@@ -12,7 +12,7 @@ from aiogram.filters import Command, CommandObject
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import (Message, CallbackQuery, InlineKeyboardButton as Button, InlineKeyboardMarkup as Markup,
-                           KeyboardButton, ReplyKeyboardMarkup, BotCommand, BotCommandScopeChat, WebAppInfo)
+                           KeyboardButton, ReplyKeyboardMarkup, WebAppInfo)
 
 from bot.config import settings
 from bot import admin_access as access
@@ -44,10 +44,9 @@ def kb(rows, back=True):
 
 
 async def commands(bot, uid):
-    await bot.set_my_commands([BotCommand(command='admin', description='Администрирование BLACKBOX'),
-                              BotCommand(command='channel', description='Канал и редактор'),
-                              BotCommand(command='profit', description='AI Profit Studio'),
-                              BotCommand(command='start', description='Приложение')], scope=BotCommandScopeChat(chat_id=uid))
+    from bot.command_menu import ensure_admin_commands
+
+    await ensure_admin_commands(bot, uid)
 
 
 async def home(message, uid):
@@ -104,6 +103,8 @@ async def entry(message: Message, state: FSMContext):
                              'Для первого подключения владельца: /admin_setup одноразовый_код. '
                              'Код выдаётся через управление проектом, не в публичном канале.')
         return
+    if message.chat.type == "private" and message.chat.id == message.from_user.id:
+        await commands(message.bot, message.from_user.id)
     await home(message, message.from_user.id)
 
 

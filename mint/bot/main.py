@@ -314,6 +314,8 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     except Exception as exc:  # noqa: BLE001
         logger.warning("default menu button set failed: %s", exc)
     background_before = set(asyncio.all_tasks())
+    from bot.command_menu import ensure_public_commands
+    asyncio.create_task(ensure_public_commands(bot), name="public-slash-commands")
     if extras:  # без надстроек: никаких своих постов в канал и «поводов» лидам — только пуши MINT
         from bot.editor.service import scheduler as editor_scheduler
         asyncio.create_task(editor_scheduler(bot))
