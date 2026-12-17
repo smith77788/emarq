@@ -176,6 +176,11 @@ async def _send_channel(bot: Bot, c: dict, idx: int) -> bool:
         url = ch.channel_url() if url_key == "channel" else _mgr_url()
         rows.append([InlineKeyboardButton(text=label, url=url, style=style, icon_custom_emoji_id=icon)])
     kb = InlineKeyboardMarkup(inline_keyboard=rows)
+    if idx not in _channel_fid and not Path(p["photo"]).is_file():
+        # картинки нет в сборке → тот же текст с кнопками, без фото (а не вечная ошибка отправки)
+        logger.warning("channel push %s: %s нет на диске — уходит текстом", idx, p["photo"])
+        await bot.send_message(c["tg_id"], p["text"], parse_mode="HTML", reply_markup=kb)
+        return True
     photo = _channel_fid.get(idx) or FSInputFile(str(p["photo"]))
     msg = await bot.send_photo(c["tg_id"], photo, caption=p["text"], parse_mode="HTML", reply_markup=kb)
     _channel_fid.setdefault(idx, msg.photo[-1].file_id)

@@ -59,6 +59,16 @@ def _save_fid(msg: Message | None) -> None:
         logger.warning("wheel announce file_id cache write failed: %s", exc)
 
 
+_warned = False
+
+
+def _warn_missing() -> None:
+    global _warned
+    if not _warned:
+        _warned = True
+        logger.warning("wheel announce: %s нет на диске — анонс уходит текстом без видео", VIDEO)
+
+
 def build(lang: str) -> tuple[str, InlineKeyboardMarkup]:
     set_current_lang(lang)
     kb = InlineKeyboardMarkup(inline_keyboard=[[wheel.wheel_button("btn_wheel_spin_now", "success")]])
@@ -68,6 +78,9 @@ def build(lang: str) -> tuple[str, InlineKeyboardMarkup]:
 async def send(bot: Bot, tg_id: int, lang: str) -> Message:
     """Анонс одному лиду (используется и для превью ШЕФу)."""
     text, kb = build(lang)
+    if not VIDEO.is_file():   # видео нет в сборке → тот же текст с кнопкой, без видео
+        _warn_missing()
+        return await bot.send_message(tg_id, text, reply_markup=kb)
     fid = _load_fid()
     if fid:
         try:
