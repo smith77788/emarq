@@ -30,14 +30,20 @@ Binodex GET /v1/broker/user/trades (is_demo=false, and true for demo posts; per 
 
 | kind | when | content |
 |---|---|---|
-| `daystats` | 09:30 | Statistics card for yesterday + «Статистика бота за …» |
-| `daytrades` | 09:40 | Table of yesterday's trades + exact total |
-| `morning` | 10:00 | text, no figures |
-| `weekstats` | Mon 09:50 | Statistics card for last Mon–Sun |
-| `promo` | Mon, Thu 12:00 | promo code post, only when configured (community form Mon, official form Thu) |
+| `morning` | 09:00 | text, no figures |
+| `daystats` | 10:00 | Statistics card for yesterday + «Статистика бота за …» |
+| `weekstats` | Mon 11:00 | Statistics card for last Mon–Sun |
+| `promo` | Mon, Thu 13:00 | promo code post, only when configured (community form Mon, official form Thu) |
 | `series` | 14:00, 20:00 | latest real series (losses shown), never the same series twice |
+| `daytrades` | 17:00 | Table of yesterday's trades + exact total |
 
-No source account or no trades → no post. `/postpreview [kind|all]` (owners only) sends the post to
+One rhythm per channel (`channel_gap`): at least 45 minutes between scheduled posts, counting the
+autopilot's digest, Live Hall evening and weekly tables. A post that comes too soon waits inside its
+two-hour window and goes out on the next tick after the gap.
+
+No source account or no trades → no post. While the autoposts are on, `channel_alerts` tells the
+owners (once, then at most daily while it lasts) when a source account never signed in to the bot,
+its sign-in expired, or it has no closed trade of the posted kind (demo or real) for 24 hours. `/postpreview [kind|all]` (owners only) sends the post to
 the owner's DM instead of the channel and takes no schedule slot.
 
 ## Caption rules (`channel_copy`)
