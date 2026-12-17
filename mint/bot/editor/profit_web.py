@@ -4,6 +4,7 @@ import base64
 import html
 import hashlib
 import json
+import logging
 import secrets
 import time
 from urllib.parse import urlsplit
@@ -24,6 +25,8 @@ from bot.editor import binodex_studio
 from bot.editor.content import ARTICLES
 from bot.services.broker_api import BrokerApi, BrokerError
 from bot.services import admin_ops, runtime_flags
+
+logger = logging.getLogger(__name__)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS profit_web_draft (
@@ -146,15 +149,26 @@ async def handle(action, uid, body):
             rows=await fetch_results(uid,mode,limit=100)
             return {"items":[{"id":str(r.trade_id),"symbol":r.symbol,"profit":r.signed,
                               "closed":r.closed.isoformat()} for r in rows]}
+        if action=="profit_bx_trades":
+            # Сделки счёта-источника для выбора в карточку Binodex: реальные или демо, по дням Киева.
+            try:
+                return await binodex_studio.trade_list(body.get("account","real")=="demo",str(body.get("range","today")),
+                                                       date_from=body.get("from"),date_to=body.get("to"))
+            except ValueError as exc:
+                return fail(str(exc))
         if action=="profit_generate" and body.get("mode")=="binodex":
             kind,language,sample=body.get("kind"),body.get("language","ru"),body.get("sample") is True
             demo=body.get("account","real")=="demo"
             style=binodex_studio.results.card_style(body.get("style"))
             try:
                 async with _render_slots:
-                    png,caption=await binodex_studio.build(kind,language,sample,demo=demo,style=style)
+                    png,caption=await binodex_studio.build(kind,language,sample,demo=demo,style=style,
+                                                           trade_ids=None if sample else body.get("trade_ids") or None)
             except ValueError as exc:
                 return fail(str(exc))
+            except Exception:
+                logger.exception("binodex card %s failed",kind)
+                return fail("Карточка не собралась из-за ошибки на сервере. Попробуй ещё раз; если повторится — пришли скрин.")
             mode=binodex_studio.mode_of(kind,language,sample,demo,style)
             did=secrets.token_hex(16)
             async with store.connection() as db:

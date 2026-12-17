@@ -256,6 +256,56 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
                                manual_layout='single',entries='EUR/USD 1; BTC/USD 2')
         self.assertIn('error',bad)
 
+    async def test_binodex_demo_cards_from_trades_table(self):
+        """Owner's report 17.12: with «Образец» off the demo card must come from the account's
+        demo trades in the trades table; picked trades build exactly that card; no trades → why."""
+        import time as _t
+        import aiosqlite
+        from unittest.mock import patch
+        from bot.db.database import _db_file
+        from bot.editor import binodex_studio
+        from bot.services import trade_sync
+        from bot.services.result_preview import SAMPLE_PAIRS
+        settings.channel_results_buids = '138307'
+        await trade_sync.ensure_table()
+        now = int(_t.time())
+        asset = next(iter(SAMPLE_PAIRS))
+        async with aiosqlite.connect(_db_file()) as db:
+            for i in range(6):
+                c = now - 1800 + i * 120
+                await db.execute("INSERT INTO trades (id,buid,is_demo,amount,profit,payout,asset_id,action,open_ts,close_ts) "
+                                 "VALUES (?,?,?,?,?,?,?,?,?,?)",
+                                 (7000 + i, 138307, 1, 100.0, -100.0 if i == 2 else 85.0, 85, asset, 'up', c - 60, c))
+            await db.commit()
+        with patch.object(binodex_studio.results,'asset_names',AsyncMock(return_value=SAMPLE_PAIRS)), \
+             patch.object(binodex_studio,'status',AsyncMock(return_value=['ok'])):
+            st,d=await self.call('owner','profit_generate',mode='binodex',kind='series',language='ru',account='demo')
+            self.assertEqual(st,200)
+            self.assertNotIn('error',d)
+            self.assertTrue(d['image'])
+            self.assertEqual(d['mode'],'binodex:series:ru:demo:app')
+            self.assertIn('демо',d['captions'][0])
+            # the real account has no trades: the owner is told the demo account has some
+            st,d=await self.call('owner','profit_generate',mode='binodex',kind='series',language='ru',account='real')
+            self.assertIn('демо счёте за это время сделок: 6',d['error'])
+            # the trade list and a card from exactly the ticked trades
+            st,lst=await self.call('owner','profit_bx_trades',account='demo',range='today')
+            self.assertEqual([x['id'] for x in lst['items']],[str(7005-i) for i in range(6)])
+            self.assertEqual(lst['items'][3]['profit'],'-$100.00')
+            st,lst=await self.call('owner','profit_bx_trades',account='real',range='today')
+            self.assertEqual(lst['items'],[])
+            self.assertIn('демо счёте за это время сделок: 6',lst['empty'])
+            st,d=await self.call('owner','profit_generate',mode='binodex',kind='daystats',language='ru',account='demo',
+                                 trade_ids=['7000','7001'])
+            self.assertIn('+$170',d['captions'][0])
+            self.assertIn('выбранные сделки: 2 из 6',d['captions'][0])
+            st,d=await self.call('owner','profit_generate',mode='binodex',kind='daystats',language='ru',account='real',
+                                 trade_ids=['7000'])
+            self.assertIn('не найдена',d['error'])
+        self.assertTrue(trade_sync._is_demo({}, True))
+        self.assertFalse(trade_sync._is_demo({'is_demo': False}, True))
+        self.assertTrue(trade_sync._is_demo({'is_demo': 'true'}, False))
+
     async def test_binodex_cards_composer(self):
         from types import SimpleNamespace
         from unittest.mock import patch
