@@ -18,6 +18,9 @@ POST /api/cabinet/{action}    — {tgdata, ...}: подпись initData на К
                                  (web.cabinet_copy): /broker/user/copy/*, только реальный счёт.
      pr_events / pr_event / pr_book / pr_order / pr_cancel — рынки предсказаний (web.cabinet_predict):
                                  каталог REST, цены — публичный сокет коэффициентов, сделки — сокет.
+     fu_pairs / fu_quote / fu_state / fu_open / fu_close / fu_tpsl / fu_cancel — фьючерсы
+                                 (web.cabinet_futures): пары REST, позиции и сделки — сокет, цены и
+                                 график — Bybit linear (Binodex свои фьючерсные котировки не отдаёт).
 
 Оформление MINT, с явной строкой, что счёт и деньги хранятся в Binodex. Только реальные данные
 API этого лида: ничего не досчитываем и не приукрашиваем. Токен — только на сервере.
@@ -42,7 +45,7 @@ from bot.db.database import get_lead, log_action
 from bot.services import bot_links, broker_sessions, predict_odds
 from bot.services.auth import with_token
 from bot.services.broker_api import BrokerApi, BrokerError
-from web import cabinet_copy, cabinet_modes, cabinet_predict
+from web import cabinet_copy, cabinet_futures, cabinet_modes, cabinet_predict
 from web.cabinet_modes import (  # noqa: F401 — _open_locks/_recent_open re-exported for tests
     TradeRejected, _as_bool, _open_locks, _recent_open, once,
 )
@@ -54,7 +57,8 @@ _NO_STORE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
              "Referrer-Policy": "no-referrer"}
 _ACTIONS = {"me", "pairs", "chart", "trades", "open", "fx_pairs", "fx_state", "fx_order", "fx_close",
             "copy_leaders", "copy_leader", "copy_mine", "copy_start", "copy_stop",
-            "pr_events", "pr_event", "pr_book", "pr_order", "pr_cancel"}
+            "pr_events", "pr_event", "pr_book", "pr_order", "pr_cancel",
+            "fu_pairs", "fu_quote", "fu_state", "fu_open", "fu_close", "fu_tpsl", "fu_cancel"}
 _UI = Path(__file__).with_name("cabinet_ui")
 _LOCALES_PATH = Path(__file__).resolve().parent.parent / "bot" / "i18n" / "cabinet_locales.json"
 _LOCALES: dict[str, dict[str, str]] = json.loads(_LOCALES_PATH.read_text(encoding="utf-8"))
@@ -316,6 +320,10 @@ async def handle(action: str, tg_id: int, lang: str, body: dict[str, Any]) -> di
         return await _COPY[action](tg_id, body)
     if action in _PREDICT:
         return await _PREDICT[action](tg_id, body, lang)
+    if action == "fu_pairs":
+        return {"pairs": await cabinet_futures.pairs()}
+    if action in _FUTURES:
+        return await _FUTURES[action](tg_id, body)
     raise KeyError(action)
 
 
@@ -324,6 +332,9 @@ _COPY = {"copy_leaders": cabinet_copy.leaders, "copy_leader": cabinet_copy.leade
 _PREDICT = {"pr_events": cabinet_predict.events, "pr_event": cabinet_predict.event,
             "pr_book": cabinet_predict.book, "pr_order": cabinet_predict.order,
             "pr_cancel": cabinet_predict.cancel}
+_FUTURES = {"fu_quote": cabinet_futures.quote, "fu_state": cabinet_futures.state,
+            "fu_open": cabinet_futures.open_position, "fu_close": cabinet_futures.close_position,
+            "fu_tpsl": cabinet_futures.set_tpsl, "fu_cancel": cabinet_futures.cancel_order}
 
 
 def register_cabinet_routes(
@@ -370,7 +381,8 @@ def register_cabinet_routes(
             logger.exception("cabinet %s failed tg=%s", action, tg_id)
             return web.json_response({"error": "server", "t": texts(lang), "links": links(lang)},
                                      status=500, headers=_NO_STORE)
-        if action in ("me", "open", "fx_order", "fx_close", "copy_start", "copy_stop", "pr_order", "pr_cancel"):
+        if action in ("me", "open", "fx_order", "fx_close", "copy_start", "copy_stop", "pr_order", "pr_cancel",
+                      "fu_open", "fu_close", "fu_tpsl", "fu_cancel"):
             try:
                 detail = None
                 if action == "open" and isinstance(data.get("trade"), dict):
@@ -393,6 +405,15 @@ def register_cabinet_routes(
                               f"shares={body.get('shares')} demo={body.get('is_demo')}")
                 elif action == "pr_cancel":
                     detail = f"predict cancel order={body.get('order_id')} demo={body.get('is_demo')}"
+                elif action == "fu_open" and isinstance(data.get("position"), dict):
+                    pos = data["position"]
+                    detail = (f"futures id={pos.get('id')} asset={pos.get('asset_id')} {pos.get('side')} "
+                              f"collateral={body.get('collateral')} x{body.get('leverage')} "
+                              f"demo={body.get('is_demo')}")
+                elif action in ("fu_close", "fu_tpsl"):
+                    detail = f"futures {action[3:]} id={body.get('position_id')} demo={body.get('is_demo')}"
+                elif action == "fu_cancel":
+                    detail = f"futures cancel order={body.get('order_id')} demo={body.get('is_demo')}"
                 await log_action(tg_id, "app", f"cab:{action}", detail)
             except Exception as exc:  # noqa: BLE001 — трекинг не ломает кабинет
                 logger.debug("cabinet track failed tg=%s: %s", tg_id, exc)

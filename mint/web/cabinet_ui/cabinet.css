@@ -30,6 +30,8 @@ button{font:inherit;cursor:pointer;border:0}
 .seg{display:flex;gap:6px;margin-bottom:10px}
 .seg button{flex:1;padding:9px;border-radius:10px;background:var(--card);color:var(--muted);border:1px solid var(--line);font-weight:700}
 .seg button[aria-pressed="true"]{color:var(--text);border-color:var(--accent)}
+.seg.modes{flex-wrap:wrap}
+.seg.modes button{flex:1 1 30%;padding:8px 6px;font-size:13px}
 label.f{display:block;font-size:13px;color:var(--muted);margin:8px 0 4px}
 select,input{width:100%;font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:11px}
 .two{display:flex;gap:10px}.two>div{flex:1}

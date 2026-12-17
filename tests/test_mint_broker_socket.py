@@ -14,11 +14,12 @@ from bot.config import settings
 settings.bot_public_url = 'https://t.me/mint_test_bot'
 settings.webapp_base = 'https://mint.example.org'
 from bot.db.database import init_db, ensure_lead, save_tokens, get_lead
-from bot.services import bot_links, broker_sessions, predict_odds
+import httpx
+from bot.services import bot_links, broker_sessions, futures_quotes, predict_odds
 from bot.services.broker_api import BrokerApi, BrokerError
 from bot.services.broker_socket import BrokerSocket, SocketError, ActionFailed, parse_packet, engine_url
 from bot.services.crypto import crypto
-from web import cabinet_app, cabinet_modes, cabinet_predict
+from web import cabinet_app, cabinet_futures, cabinet_modes, cabinet_predict
 
 USERS = {'lead': 555, 'nolead': 556}
 def verify(data, token, max_age):
@@ -33,6 +34,27 @@ FX_PAIRS = [{"id": 66, "symbol": "EUR/USD", "digits": 5, "pip_size": 0.0001, "co
              "trade_mode": "full", "is_open": True, "secret": 1},
             {"id": 70, "symbol": "XAU/USD", "digits": 2, "min_volume": 0.01, "max_volume": 10,
              "volume_step": 0.01, "trade_mode": "close_only", "is_open": True}]
+FUT_PAIRS = [{"id": 91, "symbol": "BTC", "type": "cryptocurrency", "digits": 2, "tick_size": "0.01",
+              "max_leverage": 125, "secret": 1},
+             {"id": 95, "symbol": "1000SHIB", "type": "cryptocurrency", "digits": 6, "max_leverage": 50}]
+BYBIT_SYMBOLS = ["BTCUSDT", "ETHUSDT", "SHIB1000USDT"]
+BYBIT_CALLS = []
+
+def bybit(request):
+    BYBIT_CALLS.append((request.url.path, dict(request.url.params)))
+    q = request.url.params
+    if request.url.path == '/v5/market/tickers' and 'symbol' not in q:
+        return httpx.Response(200, json={"retCode": 0, "result": {"list": [{"symbol": x, "lastPrice": "1"} for x in BYBIT_SYMBOLS]}})
+    if request.url.path == '/v5/market/tickers':
+        return httpx.Response(200, json={"retCode": 0, "result": {"list": [
+            {"symbol": q['symbol'], "lastPrice": "97001.5", "markPrice": "97000.1", "bid1Price": "97001.4",
+             "ask1Price": "97001.6", "price24hPcnt": "-0.0123", "fundingRate": "0.0001", "secret": 1}]}})
+    if request.url.path == '/v5/market/kline':
+        return httpx.Response(200, json={"retCode": 0, "result": {"list": [
+            ["1700000120000", "3", "4", "2", "3.5", "1", "1"], ["1700000060000", "2", "3", "1", "2.5", "1", "1"],
+            ["1700000000000", "1", "2", "0.5", "1.5", "1", "1"]]}})
+    return httpx.Response(404)
+
 ACCOUNT = {"is_demo": True, "currency": "USD", "leverage": 100, "balance": 1000, "margin": 0,
            "equity": 1000, "free_margin": 1000, "margin_level": None}
 
@@ -85,6 +107,10 @@ class FakeBroker:
                 await self.emit(ws, f'user.{mode}.forex.account', {"account": dict(ACCOUNT, is_demo=mode == 'demo')})
                 await self.emit(ws, f'user.{mode}.forex.positions', {"positions": [], "orders": []})
                 await self.emit(ws, f'user.{mode}.forex.deals.recent', {"deals": [{"id": 1, "profit": -2.5}]})
+                await self.emit(ws, f'user.{mode}.futures.positions', {"positions": [], "orders": []})
+                await self.emit(ws, f'user.{mode}.futures.closed.recent', {"orders": [
+                    {"id": 53970, "position_id": 1, "asset_id": 91, "side": "long", "is_closing": True,
+                     "status": "filled", "profit": -4.1, "trigger": "liquidation", "timestamp": 1}]})
         elif name == 'forex.subscribe':
             await self.emit(ws, 'forex.subscribed', {"assets": payload['assets']})
             await self.emit(ws, 'forex.quotes', {"quotes": [{"asset_id": a, "bid": 1.08465, "ask": 1.08477,
@@ -104,6 +130,24 @@ class FakeBroker:
             await self.emit(ws, name + '.success', {"order": order, "position": {"id": 1042, "market_id": payload['market_id']}})
         elif name.endswith('.predict.cancel_order'):
             await self.emit(ws, name + '.success', {"order": {"id": payload['order_id'], "status": "cancelled"}})
+        elif name.endswith('.futures.open'):
+            if payload['collateral'] > 100:
+                await self.emit(ws, name + '.fail', [{"message": "Insufficient balance", "field": "collateral"}]); return
+            pos = {"id": 56287, "asset_id": payload['asset_id'], "side": payload['side'], "status": "open",
+                   "amount": 0.005, "margin": payload['collateral'], "leverage": payload['leverage'],
+                   "entry_price": 97001.6, "liquidation_price": 88000.0, "tp": None, "sl": None}
+            await self.emit(ws, name + '.success', {"position": pos, "order": {"id": 53000, "position_id": 56287,
+                            "is_closing": False, "status": "filled"}, "request_id": payload.get('request_id')})
+        elif name.endswith('.futures.set_tpsl'):
+            await self.emit(ws, name + '.success', {"position": {"id": payload['position_id'], "asset_id": 91,
+                            "side": "long", "status": "open", "tp": payload.get('tp'), "sl": payload.get('sl')}})
+        elif name.endswith('.futures.close'):
+            await self.emit(ws, name + '.success', {"position": {"id": payload['position_id'], "status": "closed"},
+                            "order": {"id": 53980, "position_id": payload['position_id'], "asset_id": 91,
+                                      "is_closing": True, "status": "filled", "profit": -1.5, "trigger": None}})
+        elif name.endswith('.futures.cancel_order'):
+            await self.emit(ws, name + '.success', {"order": {"id": payload['order_id'], "status": "cancelled",
+                                                              "position_id": None}})
         elif name.endswith('.forex.close'):
             await self.emit(ws, name + '.success', {"deal": {"id": 900, "position_id": payload['position_id'],
                                                              "profit": -3.2, "reason": "client"}, "position": None})
@@ -151,12 +195,19 @@ class SocketTests(unittest.IsolatedAsyncioTestCase):
         settings.broker_ws_url = str(self.ws_server.make_url('/'))
         predict_odds._feed = predict_odds.OddsFeed(str(self.ws_server.make_url('/predict')))
         cabinet_predict._cache.clear()
+        cabinet_futures._cache = (0.0, [])
+        settings.bybit_api_url = 'https://bybit.test'
+        futures_quotes._transport = httpx.MockTransport(bybit)
+        futures_quotes._symbols = (0.0, frozenset()); futures_quotes._tickers.clear(); futures_quotes._klines.clear()
+        BYBIT_CALLS.clear()
         self.rest = []
         self.refreshes = 0
         test = self
         async def _req(api, method, path, *, token=None, **kw):
             if path == '/broker/pairs/forex':
                 return FX_PAIRS
+            if path == '/broker/pairs/futures':
+                return FUT_PAIRS
             test.rest.append((path, kw.get('params')))
             if path == '/broker/predict/events':
                 return {"total": 1, "events": [dict(EVENT, markets=EVENT['markets'][:1], markets_count=2)]}
@@ -354,6 +405,100 @@ class SocketTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse([1 for n, _ in self.broker.received if n.endswith('predict.place_order')])
         st, d = await self.call('pr_order', **dict(base, side='sell', shares='41', nonce='big'))
         self.assertEqual((st, d.get('reason')), (400, 'e_pr_shares'))     # the API's own refusal
+
+    async def test_futures_pairs_quote_and_chart(self):
+        st, d = await self.call('fu_pairs')
+        self.assertEqual([p['id'] for p in d['pairs']], [91, 95]); self.assertNotIn('secret', d['pairs'][0])
+        st, d = await self.call('fu_quote', asset_id=91, chart=True)
+        self.assertEqual(st, 200, d)
+        self.assertEqual(d['quote']['last'], '97001.5'); self.assertEqual(d['quote']['mark'], '97000.1')
+        self.assertEqual(d['quote']['symbol'], 'BTCUSDT'); self.assertNotIn('secret', d['quote'])
+        self.assertEqual([c[0] for c in d['candles']], [1700000000000, 1700000060000, 1700000120000])  # oldest first
+        self.assertEqual(d['candles'][-1][4], '3.5')
+        st, d = await self.call('fu_quote', asset_id=95)
+        self.assertEqual(d['quote']['symbol'], 'SHIB1000USDT')               # docs: multiplier prefix → suffix
+        self.assertNotIn('candles', d)
+        n = len(BYBIT_CALLS)
+        await self.call('fu_quote', asset_id=91)
+        self.assertEqual(len(BYBIT_CALLS), n)                                # cached: leads don't multiply calls
+        futures_quotes._transport = httpx.MockTransport(lambda r: httpx.Response(403))
+        futures_quotes._tickers.clear(); futures_quotes._symbols = (0.0, frozenset())
+        st, d = await self.call('fu_quote', asset_id=91)
+        self.assertEqual((st, d['quote']), (200, None))                      # no price shown, nothing guessed
+        st, d = await self.call('fu_quote', asset_id=999)
+        self.assertEqual((st, d.get('reason')), (400, 'e_asset'))
+
+    async def test_futures_trade_over_the_socket(self):
+        st, d = await self.call('fu_state', is_demo=True)
+        self.assertEqual(st, 200, d); self.assertTrue(d['ready'])
+        self.assertEqual(d['positions'], []); self.assertEqual(d['closed'][0]['profit'], -4.1)
+        st, d = await self.call('fu_open', is_demo=True, asset_id=91, side='long', collateral='50', leverage=10, nonce='f1')
+        self.assertEqual(st, 200, d); self.assertEqual(d['position']['id'], 56287)
+        sent = [p for n, p in self.broker.received if n == 'user.demo.futures.open']
+        self.assertEqual(sent, [{"asset_id": 91, "side": "long", "collateral": 50, "leverage": 10,
+                                 "order_type": "market", "request_id": "f1"}])
+        await self.call('fu_open', is_demo=True, asset_id=91, side='long', collateral='50', leverage=10, nonce='f1')
+        self.assertEqual(len([1 for n, _ in self.broker.received if n.endswith('futures.open')]), 1)  # one tap
+        st, d = await self.call('fu_state', is_demo=True)
+        self.assertEqual([p['id'] for p in d['positions']], [56287])
+
+        st, d = await self.call('fu_tpsl', is_demo=True, position_id=56287, tp='120000', sl='', nonce='t1')
+        self.assertEqual(st, 200, d)
+        sent = [p for n, p in self.broker.received if n == 'user.demo.futures.set_tpsl'][-1]
+        self.assertEqual(sent, {"position_id": 56287, "request_id": "t1", "tp": 120000, "sl": None})  # empty clears
+        st, d = await self.call('fu_state', is_demo=True)
+        self.assertEqual(d['positions'][0]['tp'], 120000)
+
+        st, d = await self.call('fu_close', is_demo=True, position_id=56287, nonce='c1')
+        self.assertEqual(st, 200, d)
+        sent = [p for n, p in self.broker.received if n == 'user.demo.futures.close'][-1]
+        self.assertEqual(sent, {"position_id": 56287, "request_id": "c1"})   # no amount: the whole position
+        st, d = await self.call('fu_state', is_demo=True)
+        self.assertEqual(d['positions'], [])
+        self.assertEqual(sorted(x['id'] for x in d['closed']), [53970, 53980])
+        st, d = await self.call('fu_cancel', is_demo=False, order_id=77, nonce='x1')
+        self.assertEqual(st, 200, d)
+        self.assertEqual([p for n, p in self.broker.received if n == 'user.real.futures.cancel_order'][-1],
+                         {"order_id": 77, "request_id": "x1"})
+
+    async def test_futures_validation_and_refusals(self):
+        base = {"is_demo": True, "asset_id": 91, "side": "long", "collateral": "10", "leverage": 5, "nonce": "v"}
+        for over, reason in [({"leverage": 0}, "e_fu_leverage"), ({"leverage": 126}, "e_fu_leverage"),
+                             ({"leverage": "10"}, "e_fu_leverage"), ({"leverage": True}, "e_fu_leverage"),
+                             ({"collateral": "1.234"}, "e_fu_collateral"), ({"collateral": "0"}, "e_fu_collateral"),
+                             ({"collateral": "abc"}, "e_fu_collateral"), ({"side": "buy"}, "e_trade"),
+                             ({"asset_id": 999}, "e_asset"), ({"is_demo": "no"}, "e_trade"), ({"nonce": ""}, "e_trade")]:
+            st, d = await self.call('fu_open', **dict(base, **over))
+            self.assertEqual((st, d.get('reason')), (400, reason), over)
+        st, d = await self.call('fu_open', **dict(base, leverage=51, asset_id=95))
+        self.assertEqual(d.get('extra'), {"max": 50})
+        self.assertFalse([1 for n, _ in self.broker.received if n.endswith('futures.open')])
+        st, d = await self.call('fu_open', **dict(base, collateral='500', nonce='big'))
+        self.assertEqual((st, d.get('reason')), (400, 'e_fu_collateral'))   # the API's own refusal
+        st, d = await self.call('fu_tpsl', is_demo=True, position_id=1, tp='x', nonce='t')
+        self.assertEqual((st, d.get('reason')), (400, 'e_sltp'))
+        st, d = await self.call('fu_tpsl', is_demo=True, position_id=1, nonce='t2')
+        self.assertEqual((st, d.get('reason')), (400, 'e_sltp'))              # nothing to change
+        st, d = await self.call('fu_close', is_demo=True, position_id=True, nonce='c')
+        self.assertEqual((st, d.get('reason')), (400, 'e_trade'))
+
+    def test_futures_book_follows_pushes(self):
+        b = broker_sessions.FutBook()
+        b.apply('positions', {"positions": [{"id": 1, "status": "open", "amount": 5}],
+                              "orders": [{"id": 7, "position_id": None, "status": "placed"}]})
+        b.apply('position_closed_part', {"position": {"id": 1, "status": "open", "amount": 2.5},
+                                         "order": {"id": 20, "position_id": 1, "is_closing": True, "status": "filled"}})
+        self.assertEqual(b.positions[1]['amount'], 2.5); self.assertIn(20, b.closed)
+        b.apply('position_opened', {"position": {"id": 2, "status": "open"},
+                                    "order": {"id": 7, "position_id": 2, "is_closing": False, "status": "filled"}})
+        self.assertEqual(b.orders, {}); self.assertEqual(sorted(b.positions), [1, 2])   # the limit filled
+        b.apply('position_closed', {"order": {"id": 21, "position_id": 1, "is_closing": True, "status": "filled"}})
+        self.assertEqual(sorted(b.positions), [2])
+        b.apply('closed.recent', {"orders": [{"id": 20}, {"id": 22}]})
+        self.assertEqual(sorted(b.closed), [20, 21, 22])                  # deduplicated by id
+        b.apply('order_update', {"order": {"id": 9, "position_id": None, "status": "placed"}})
+        b.apply('order_update', {"order": {"id": 9, "position_id": None, "status": "cancelled"}})
+        self.assertEqual(b.orders, {})
 
     def test_book_follows_pushes(self):
         b = broker_sessions.FxBook()

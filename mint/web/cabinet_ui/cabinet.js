@@ -146,7 +146,7 @@
   function pairName(p) { return p ? p.symbol + (p.is_otc ? " OTC" : "") : "—"; }
   function isOpen(p) { return p && Number(p.scheduled_until || 0) === 0; }
 
-  function drawChart(box, candles) {
+  function drawChart(box, candles, dig) {
     clear(box);
     if (!candles || candles.length < 2) { box.appendChild(el("div", "note", T.chart_na)); return; }
     var closes = candles.map(function(c){ return Number(c[4]); });
@@ -165,7 +165,8 @@
     line.setAttribute("vector-effect", "non-scaling-stroke");
     svg.appendChild(line); box.appendChild(svg);
     var p = pairById(TR.asset), last = candles[candles.length - 1][4];
-    box.appendChild(el("div", "price", T.price + ": " + (p && p.digits ? Number(last).toFixed(p.digits) : last)));
+    if (dig === undefined) dig = p && p.digits;
+    box.appendChild(el("div", "price", T.price + ": " + (dig ? Number(last).toFixed(dig) : last)));
   }
 
   function loadChart(box) {
@@ -263,14 +264,14 @@
     app.appendChild(seg);
     if (TR.mode === "copy") TR.acc = "real";
     var sd = side(), cur = (sd && sd.currency) || "USD";
-    var bal = el("section", "card"); bal.hidden = TR.mode === "forex";
+    var bal = el("section", "card"); bal.hidden = TR.mode === "forex";   // forex has its own margin account
     row(bal, T.balance + " · " + (TR.acc === "demo" ? T.acc_demo : T.acc_real), money(sd && sd.available, cur));
     var balV = bal.querySelector(".v");
     app.appendChild(bal);
 
     // Mode switcher: only modes the Broker API lets us trade natively are listed.
-    var modes = el("div", "seg"); modes.setAttribute("aria-label", T.mode);
-    [["options", T.mode_options], ["forex", T.mode_forex], ["predict", T.mode_predict], ["copy", T.mode_copy]].forEach(function(x){
+    var modes = el("div", "seg modes"); modes.setAttribute("aria-label", T.mode);
+    [["options", T.mode_options], ["forex", T.mode_forex], ["futures", T.mode_futures], ["predict", T.mode_predict], ["copy", T.mode_copy]].forEach(function(x){
       var b = el("button", null, x[1]); b.type = "button";
       b.setAttribute("aria-pressed", TR.mode === x[0] ? "true" : "false");
       b.onclick = function(){
@@ -284,6 +285,7 @@
     });
     app.appendChild(modes);
     if (TR.mode === "forex") { renderForex(); return; }
+    if (TR.mode === "futures") { renderFutures(balV); return; }
     if (TR.mode === "copy") { renderCopy(); return; }
     if (TR.mode === "predict") { renderPredict(); return; }
 
@@ -547,6 +549,210 @@
     sellB.onclick = function(){ place("sell"); };
     poll();
     every(1500, poll);
+  }
+
+  // ───────────── Trading mode: Futures (Broker API socket; price and chart from Bybit linear) ─────────────
+  var FU = { pairs: null, asset: null, lev: 1, lastCol: "", busy: false, edit: null };
+  var LEVS = [1, 2, 3, 5, 10, 20, 50, 100];
+  function fuPair(id) { return (FU.pairs || []).filter(function(p){ return p.id === id; })[0] || null; }
+  function fuTrigger(t) { return t ? (T["fu_trig_" + t] || t) : T.fu_trig_manual; }
+
+  function renderFutures(balV) {
+    var card = el("section", "card"); app.appendChild(card);
+    var posCard = el("section", "card"); posCard.appendChild(el("h2", null, T.positions));
+    var posBox = el("div"); posCard.appendChild(posBox); app.appendChild(posCard);
+    var histCard = el("section", "card"); histCard.appendChild(el("h2", null, T.deals));
+    var histBox = el("div"); histCard.appendChild(histBox); app.appendChild(histCard);
+    posBox.appendChild(el("div", "note", T.connecting));
+
+    if (!FU.pairs) {
+      card.appendChild(el("div", "center muted", T.loading));
+      api("fu_pairs").then(function(j){
+        if (!j || j.error || !j.pairs) { clear(card); card.appendChild(el("div", "note", T.err_api)); return; }
+        FU.pairs = j.pairs.slice().sort(function(a, b){ return String(a.symbol).localeCompare(String(b.symbol)); });
+        if (state.tab === "trade" && TR.mode === "futures") render();
+      }).catch(function(){ clear(card); card.appendChild(el("div", "note", T.err_net)); });
+      return;
+    }
+    if (!FU.asset || !fuPair(FU.asset)) { var f0 = FU.pairs.filter(function(x){ return x.symbol === "BTC"; })[0] || FU.pairs[0]; FU.asset = f0 ? f0.id : null; }
+    var p = fuPair(FU.asset);
+    if (!p) { card.appendChild(el("div", "note", T.err_api)); return; }
+    var sd = side(), cur = (sd && sd.currency) || "USD";
+
+    card.appendChild(el("label", "f", T.pair));
+    var sel = el("select");
+    FU.pairs.forEach(function(x){
+      var o = el("option", null, x.symbol + " · ≤ ×" + x.max_leverage);
+      o.value = String(x.id); if (x.id === FU.asset) o.selected = true; sel.appendChild(o);
+    });
+    sel.onchange = function(){ FU.asset = Number(sel.value); render(); };
+    card.appendChild(sel);
+
+    var quote = el("div", "two"), q1 = el("div"), q2 = el("div");
+    q1.appendChild(el("div", "note", T.fu_last)); var lastV = el("div", "price", "—"); q1.appendChild(lastV);
+    q2.appendChild(el("div", "note", T.fu_mark)); var markV = el("div", "price", "—"); q2.appendChild(markV);
+    quote.appendChild(q1); quote.appendChild(q2); card.appendChild(quote);
+    var chg = el("div", "note"); card.appendChild(chg);
+    var chartBox = el("div"); chartBox.style.color = "var(--accent)"; card.appendChild(chartBox);
+    var naNote = el("div", "note neg", T.fu_quote_na); naNote.hidden = true; card.appendChild(naNote);
+    card.appendChild(el("div", "note", T.fu_source));
+
+    var two = el("div", "two"), c1 = el("div"), c2 = el("div");
+    c1.appendChild(el("label", "f", T.fu_collateral + " (" + cur + ")"));
+    var col = el("input"); col.type = "text"; col.inputMode = "decimal"; col.autocomplete = "off"; col.placeholder = "0";
+    col.value = FU.lastCol; col.oninput = function(){ FU.lastCol = col.value; }; c1.appendChild(col);
+    c2.appendChild(el("label", "f", T.leverage));
+    var lsel = el("select");
+    var levs = LEVS.filter(function(v){ return v <= Number(p.max_leverage || 1); });
+    if (levs.indexOf(FU.lev) < 0) FU.lev = 1;
+    levs.forEach(function(v){ var o = el("option", null, "×" + v); o.value = String(v); if (v === FU.lev) o.selected = true; lsel.appendChild(o); });
+    lsel.onchange = function(){ FU.lev = Number(lsel.value); };
+    c2.appendChild(lsel);
+    two.appendChild(c1); two.appendChild(c2); card.appendChild(two);
+
+    var ud = el("div", "updown");
+    var lng = el("button", "up", "▲ " + T.fu_long), sht = el("button", "down", "▼ " + T.fu_short);
+    lng.type = sht.type = "button"; lng.disabled = sht.disabled = true;
+    ud.appendChild(lng); ud.appendChild(sht); card.appendChild(ud);
+    card.appendChild(el("div", "note", T.fu_risk));
+
+    var ready = false;
+    function digits(v) { return px(v, p); }
+    function paintQuote(j) {
+      var q = j && j.quote;
+      naNote.hidden = !!q;
+      lastV.textContent = q ? digits(q.last) : "—";
+      markV.textContent = q ? digits(q.mark) : "—";
+      var c = q ? num(q.change_24h) : null;
+      chg.textContent = c === null ? "" : T.fu_change + ": " + (c > 0 ? "+" : "") + (c * 100).toFixed(2) + "%";
+      chg.className = "note " + (c > 0 ? "pos" : c < 0 ? "neg" : "");
+      if (j && j.candles !== undefined) drawChart(chartBox, j.candles, p.digits);
+    }
+    function pollQuote(withChart) {
+      var asked = FU.asset;
+      api("fu_quote", { asset_id: asked, chart: !!withChart }).then(function(j){
+        if (state.tab !== "trade" || TR.mode !== "futures" || asked !== FU.asset) return;
+        if (j && !j.error) paintQuote(j);
+      }).catch(function(){});
+    }
+    function sideText(s) { return s === "long" ? "▲ " + T.fu_long : s === "short" ? "▼ " + T.fu_short : (s || ""); }
+    function posLine(x) {
+      var pp = fuPair(x.asset_id);
+      var r = el("div", "trow"), l1 = el("div", "l1"), l2 = el("div", "l2");
+      l1.appendChild(el("span", null, (pp ? pp.symbol : "#" + x.asset_id) + " · " + sideText(x.side) + " · ×" + x.leverage));
+      l1.appendChild(el("span", null, T.margin + " " + money(x.margin, "USD")));
+      r.appendChild(l1);
+      var bits = [T.fu_entry + " " + px(x.entry_price, pp)];
+      if (x.liquidation_price !== null && x.liquidation_price !== undefined) bits.push(T.fu_liq + " " + px(x.liquidation_price, pp));
+      if (x.tp) bits.push(T.tp + " " + px(x.tp, pp));
+      if (x.sl) bits.push(T.sl + " " + px(x.sl, pp));
+      if (num(x.realized_pnl)) bits.push(T.fu_realized + " " + money(x.realized_pnl, "USD"));
+      if (num(x.funding_paid)) bits.push(T.funding + " " + money(x.funding_paid, "USD"));
+      l2.textContent = bits.join(" · "); r.appendChild(l2);
+      return r;
+    }
+    function tpslForm(x, line) {
+      var box = el("div"), two2 = el("div", "two"), a1 = el("div"), a2 = el("div");
+      a1.appendChild(el("label", "f", T.tp)); var tpI = el("input"); tpI.type = "text"; tpI.inputMode = "decimal"; tpI.value = x.tp ? String(x.tp) : ""; a1.appendChild(tpI);
+      a2.appendChild(el("label", "f", T.sl)); var slI = el("input"); slI.type = "text"; slI.inputMode = "decimal"; slI.value = x.sl ? String(x.sl) : ""; a2.appendChild(slI);
+      two2.appendChild(a1); two2.appendChild(a2); box.appendChild(two2);
+      box.appendChild(el("div", "note", T.fu_tpsl_hint));
+      var save = el("button", "btn", T.cp_save); save.type = "button"; save.style.marginTop = "6px";
+      var back = el("button", "btn alt", T.cancel); back.type = "button"; back.style.marginTop = "6px";
+      save.onclick = function(){
+        send("fu_tpsl", { position_id: x.id, tp: String(tpI.value || "").trim().replace(",", "."),
+                          sl: String(slI.value || "").trim().replace(",", ".") }, T.fu_tpsl_saved, function(){ FU.edit = null; });
+      };
+      back.onclick = function(){ FU.edit = null; poll(); };
+      box.appendChild(save); box.appendChild(back); line.appendChild(box);
+    }
+    function paint(st) {
+      ready = !!st.ready;
+      lng.disabled = sht.disabled = !ready || FU.busy;
+      if (FU.edit !== null) return;   // don't wipe a TP/SL form being typed in
+      clear(posBox);
+      if (!st.positions || !st.positions.length) posBox.appendChild(el("div", "note", T.no_positions));
+      (st.positions || []).forEach(function(x){
+        var line = posLine(x), acts = el("div", "two");
+        var cb = el("button", "btn alt", T.close); cb.type = "button";
+        cb.onclick = function(){ closePos(x.id); };
+        var eb = el("button", "btn alt", T.fu_tpsl); eb.type = "button";
+        eb.onclick = function(){ FU.edit = x.id; clear(acts); tpslForm(x, line); };
+        acts.appendChild(eb); acts.appendChild(cb); acts.style.marginTop = "6px";
+        line.appendChild(acts); posBox.appendChild(line);
+      });
+      if (st.orders && st.orders.length) {
+        posBox.appendChild(el("h2", null, T.pending));
+        st.orders.forEach(function(o){
+          var pp = fuPair(o.asset_id), r = el("div", "trow"), l1 = el("div", "l1");
+          l1.appendChild(el("span", null, (pp ? pp.symbol : "#" + o.asset_id) + " · " + sideText(o.side) + " · ×" + o.leverage));
+          l1.appendChild(el("span", null, px(o.limit_price, pp)));
+          r.appendChild(l1);
+          var cb = el("button", "btn alt", T.pr_cancel_order); cb.type = "button"; cb.style.marginTop = "6px";
+          cb.onclick = function(){ send("fu_cancel", { order_id: o.id }, T.pr_cancelled); };
+          r.appendChild(cb); posBox.appendChild(r);
+        });
+      }
+      clear(histBox);
+      if (!st.closed || !st.closed.length) histBox.appendChild(el("div", "note", T.no_deals));
+      (st.closed || []).forEach(function(o){
+        var pp = fuPair(o.asset_id), r = el("div", "trow"), l1 = el("div", "l1"), l2 = el("div", "l2");
+        l1.appendChild(el("span", null, (pp ? pp.symbol : "#" + o.asset_id) + " · " + sideText(o.side) + " · " + fuTrigger(o.trigger)));
+        var n = Number(o.profit);
+        l1.appendChild(el("span", n > 0 ? "pos" : n < 0 ? "neg" : "", o.profit === undefined || o.profit === null ? "—" : money(o.profit, "USD")));
+        r.appendChild(l1);
+        l2.textContent = T.price + " " + px(o.price, pp) + (o.timestamp ? " · " + when(o.timestamp) : "");
+        r.appendChild(l2); histBox.appendChild(r);
+      });
+    }
+    function poll() {
+      var isDemo = TR.acc === "demo";
+      api("fu_state", { is_demo: isDemo }).then(function(j){
+        if (state.tab !== "trade" || TR.mode !== "futures" || (TR.acc === "demo") !== isDemo) return;
+        if (j.need === "login") { load(); return; }
+        if (j.error) { clear(posBox); posBox.appendChild(el("div", "note", T.err_api)); return; }
+        paint(j);
+      }).catch(function(){});
+    }
+    function refreshBalance() {
+      api("me").then(function(m){
+        if (m && m.account) { state.data.account = m.account; var s2 = side(); if (s2 && balV) balV.textContent = money(s2.available, s2.currency || "USD"); }
+      }).catch(function(){});
+    }
+    function send(action, extra, okText, after) {
+      if (FU.busy) return;
+      FU.busy = true; lng.disabled = sht.disabled = true;
+      var body = { is_demo: TR.acc === "demo", nonce: nonce() };
+      for (var k in extra) body[k] = extra[k];
+      api(action, body).then(function(j){
+        if (j.need === "login") { load(); return; }
+        if (j.error) { toast(trError(j)); return; }
+        toast(okText); if (after) after(); refreshBalance();
+      }).catch(function(){ toast(T.err_net); }).then(function(){ FU.busy = false; poll(); });
+    }
+    function open(side2) {
+      if (FU.busy || !ready) return;
+      var v = String(col.value || "").trim().replace(",", ".");
+      if (!/^\d{1,9}(\.\d{1,2})?$/.test(v) || Number(v) <= 0) { toast(T.e_fu_collateral); return; }
+      var go = function(){ send("fu_open", { asset_id: p.id, side: side2, collateral: v, leverage: FU.lev }, T.fu_opened); };
+      if (TR.acc === "real") {
+        var q = (T.fu_confirm_real || "").replace("{side}", side2 === "long" ? T.fu_long : T.fu_short)
+          .replace("{pair}", p.symbol).replace("{amount}", v).replace("{cur}", cur).replace("{lev}", String(FU.lev));
+        try { tg.showConfirm(q, function(ok){ if (ok) go(); }); } catch (e) { if (window.confirm(q)) go(); }
+      } else go();
+    }
+    function closePos(id) {
+      if (FU.busy) return;
+      var go = function(){ send("fu_close", { position_id: id }, T.fu_closed); };
+      try { tg.showConfirm(T.fu_close_confirm, function(ok){ if (ok) go(); }); } catch (e) { if (window.confirm(T.fu_close_confirm)) go(); }
+    }
+    lng.onclick = function(){ open("long"); };
+    sht.onclick = function(){ open("short"); };
+    FU.edit = null;
+    pollQuote(true); poll();
+    every(2000, function(){ pollQuote(false); });
+    every(15000, function(){ pollQuote(true); });
+    every(2500, poll);
   }
 
   // ───────────── Trading mode: prediction markets (catalog REST, live odds, orders over the socket) ─────────────

@@ -89,6 +89,8 @@ class Settings(BaseSettings):
     # --- Broker API — trading via OAuth (filled once client is created) ---
     broker_api_url: str = Field(default="https://api.binodex.app/v1")
     broker_ws_url: str = Field(default="https://broker-ws.binodex.app")
+    # Futures prices: Binodex prices futures on Bybit linear and does not stream them itself.
+    bybit_api_url: str = Field(default="https://api.bybit.com")
     broker_platform_url: str = Field(default="https://binodex.app")
     # Кнопка «Платформа» у зарегистрированного лида: сразу торговый терминал, а не лендинг.
     # Пусто → <broker_platform_url>/trade?r=<код> (код: PARTNER_CODE или из PARTNER_REF_URL).
