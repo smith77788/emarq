@@ -178,3 +178,16 @@ looks at phone width (393 CSS px), using its own tokens and components:
 The terminal has no source column data in our `trades` table, so the Source chip is not drawn.
 Demo: the header switch, the History segment and every row badge say DEMO, and the footer reads
 «DEMO ACCOUNT · virtual money».
+
+## Profit Studio: generation without «Образец» (17.12)
+
+- With «Образец макета» off, the card is built from the source account's trades in the `trades` table
+  (real or demo, as chosen). If the chosen account has no trades in the card's window, the error now
+  says so and names how many trades the OTHER account kind has there (usual cause: the «Счёт» switch).
+  The reason is shown in red under the settings and in the toast; while it runs the status line says so.
+- trade_sync: a Broker API row without `is_demo` is stored as the account kind that was asked for
+  (`?is_demo=true/false`), not as real; such rows stored earlier as real are relabelled on the next sync.
+- Any unexpected render error is logged and the owner gets a plain message instead of «Ошибка сервера».
+- Backend for picking trades (`profit_bx_trades`, `build(..., trade_ids=...)`): the card and caption use
+  exactly the ticked trades of the chosen account kind; a subset says «выбранные сделки: N из M за …»
+  in the caption. The picker UI follows in the next change.

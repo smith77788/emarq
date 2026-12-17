@@ -81,6 +81,57 @@ async def rows(buids: list[int], demo: bool, since: int, until: int) -> list[Tra
 _rows = rows   # old name, kept for callers/tests
 
 
+async def _query(where: str, args: tuple, order: str = "close_ts DESC, id DESC", limit: int = 500) -> list[Trade]:
+    """Closed trades of the source account(s), any account kind; each Trade keeps its own is_demo."""
+    from bot.db.database import _db_file
+    from bot.services import trade_sync
+    buids = source_buids()
+    if not buids:
+        return []
+    await trade_sync.ensure_table()
+    marks = ",".join("?" * len(buids))
+    sql = ("SELECT id, asset_id, action, amount, profit, open_ts, close_ts, open_price, close_price, is_demo "  # nosec B608 — marks are "?", where/order are fixed strings of this module
+           f"FROM trades WHERE buid IN ({marks}) AND {where} ORDER BY {order} LIMIT ?")
+    async with aiosqlite.connect(_db_file(), timeout=30) as db:
+        async with db.execute(sql, (*buids, *args, int(limit))) as cur:
+            got = await cur.fetchall()
+    return [Trade(int(r[0]), r[1], str(r[2] or "").lower(), _dec(r[3]), _dec(r[4]), int(r[5] or r[6]),
+                  int(r[6]), _price(r[7]), _price(r[8]), bool(r[9])) for r in got]
+
+
+async def recent(demo: bool, since: int, until: int, limit: int = 200) -> list[Trade]:
+    """Profit Studio's trade list: the latest closed trades of ONE account kind, newest first."""
+    return await _query("is_demo=? AND close_ts>=? AND close_ts<?", (1 if demo else 0, since, until), limit=limit)
+
+
+async def picked(ids: list[int], demo: bool) -> list[Trade]:
+    """Exactly the chosen trades (source account(s), the chosen kind only), in close order.
+
+    An id from another account or of the other account kind is simply not returned; the caller
+    compares the count so a card is never built from a different set than the owner ticked."""
+    if not ids:
+        return []
+    marks = ",".join("?" * len(ids))
+    return await _query(f"is_demo=? AND id IN ({marks})", (1 if demo else 0, *ids), order="close_ts, id",
+                        limit=len(ids))
+
+
+async def kind_count(demo: bool, since: int, until: int) -> int:
+    """How many closed trades of one account kind the source account(s) have in a window."""
+    from bot.db.database import _db_file
+    from bot.services import trade_sync
+    buids = source_buids()
+    if not buids:
+        return 0
+    await trade_sync.ensure_table()
+    marks = ",".join("?" * len(buids))
+    sql = (f"SELECT COUNT(*) FROM trades WHERE buid IN ({marks}) AND is_demo=? "  # nosec B608 — marks are "?"
+           "AND close_ts>=? AND close_ts<?")
+    async with aiosqlite.connect(_db_file(), timeout=30) as db:
+        async with db.execute(sql, (*buids, 1 if demo else 0, since, until)) as cur:
+            return int((await cur.fetchone())[0])
+
+
 async def source_status() -> list[tuple[int, int | None, int | None]]:
     """[(buid, sign-in valid until, last synced close)] for each source account.
 

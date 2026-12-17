@@ -108,10 +108,21 @@ def src_sql() -> str:
             f"WHEN t.open_ts >= {int(_mark_from or 0)} THEN 'man' ELSE 'old' END")
 
 
-def _row(buid: int, r: dict[str, Any]) -> tuple | None:
+def _is_demo(r: dict[str, Any], asked: bool | None) -> bool:
+    """Счёт сделки: поле is_demo строки; если API его не прислал — тот счёт, который мы запросили
+    (``?is_demo=true/false`` отдаёт только этот счёт), а не «реальный» по умолчанию."""
+    v = r.get("is_demo")
+    if v is None:
+        return bool(asked)
+    if isinstance(v, str):
+        return v.strip().lower() in ("1", "true", "yes")
+    return bool(v)
+
+
+def _row(buid: int, r: dict[str, Any], asked: bool | None = None) -> tuple | None:
     if r.get("close_price") is None or not r.get("close_timestamp"):
         return None
-    return (int(r["id"]), buid, 1 if r.get("is_demo") else 0, float(r.get("amount") or 0),
+    return (int(r["id"]), buid, 1 if _is_demo(r, asked) else 0, float(r.get("amount") or 0),
             float(r.get("profit") or 0), float(r.get("payout") or 0), r.get("asset_id"),
             str(r.get("action") or ""), int((r.get("open_timestamp") or 0) // 1000),
             int(r["close_timestamp"] // 1000))
@@ -172,7 +183,7 @@ async def _sync_account(api: Any, token: str, buid: int) -> int:
             for page in range(MAX_PAGES):
                 d = await api.trades(token, status="closed", is_demo=flag, limit=PAGE, offset=page * PAGE)
                 rows = d.get("trades", d if isinstance(d, list) else []) or []
-                batch = [x for x in (_row(buid, r) for r in rows) if x]
+                batch = [x for x in (_row(buid, r, flag == "true") for r in rows) if x]
                 if batch:
                     before = db.total_changes
                     await db.executemany(
@@ -180,6 +191,11 @@ async def _sync_account(api: Any, token: str, buid: int) -> int:
                         "action,open_ts,close_ts) VALUES (?,?,?,?,?,?,?,?,?,?)", batch)
                     new = db.total_changes - before
                     added += new
+                    # строки без is_demo, раньше записанные как реальные, — на запрошенный счёт
+                    unlabeled = [(1 if flag == "true" else 0, int(r["id"]), buid) for r in rows
+                                 if r.get("is_demo") is None and r.get("id") is not None]
+                    if unlabeled:
+                        await db.executemany("UPDATE trades SET is_demo=? WHERE id=? AND buid=?", unlabeled)
                     # цены — отдельным UPDATE (только где их ещё нет): не влияет на счёт «новых»
                     await db.executemany(
                         "UPDATE trades SET open_price=?, close_price=? WHERE id=? AND close_price IS NULL",
