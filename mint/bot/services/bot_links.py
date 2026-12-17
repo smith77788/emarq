@@ -28,6 +28,9 @@ LINKS: tuple[Link, ...] = (
          "кнопки «Пополнить/Вывести на платформе» и переходы на Binodex"),
     Link("platform_deposit_url", "Пополнение на платформе",
          "окно депозита картой на Binodex"),
+    Link("binodex_support_url", "Поддержка Binodex",
+         "пункт «Поддержка Binodex» в кабинете MINT; открывается во внешнем браузере. "
+         "Только официальный адрес поддержки Binodex (https://…)"),
     Link("community_url", "Канал / сообщество",
          "пуши «Подпишись на канал»"),
     Link("bot_public_url", "Ссылка на бота",
@@ -35,7 +38,7 @@ LINKS: tuple[Link, ...] = (
 )
 BY_KEY = {link.key: link for link in LINKS}
 _ATTRS = ("support_url", "manager_username", "partner_ref_url", "platform_deposit_url",
-          "community_url", "bot_public_url")
+          "community_url", "bot_public_url", "binodex_support_url")
 # Значения из окружения на момент старта — к ним возвращает «сброс».
 _ENV: dict[str, str] = {a: getattr(settings, a) for a in _ATTRS}
 _overrides: dict[str, str] = {}

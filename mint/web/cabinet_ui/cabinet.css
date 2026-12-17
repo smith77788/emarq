@@ -1,0 +1,29 @@
+:root{color-scheme:dark;--bg:#0f1420;--card:#171e2d;--line:#242d40;--text:#e8edf5;--muted:#9fb0c7;
+  --accent:#3DF5A6;--accent-ink:#07130d;--bad:#ff6b6b}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--text);
+  font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.4;
+  padding:12px 14px calc(18px + env(safe-area-inset-bottom))}
+.top{display:flex;align-items:center;justify-content:space-between;margin:2px 2px 12px}
+.brand{font-weight:900;letter-spacing:.12em;color:var(--accent);font-size:18px}
+button{font:inherit;cursor:pointer;border:0}
+.ghost{background:transparent;color:var(--muted);padding:6px 10px;border-radius:10px;border:1px solid var(--line)}
+.tabs{display:flex;gap:6px;margin-bottom:12px;background:var(--card);padding:4px;border-radius:14px}
+.tabs button{flex:1;padding:10px 6px;border-radius:10px;background:transparent;color:var(--muted);font-weight:600}
+.tabs button[aria-selected="true"]{background:var(--bg);color:var(--text)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
+.card h2{margin:0 0 10px;font-size:15px;color:var(--muted);font-weight:600}
+.row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:0}
+.row .k{color:var(--muted)} .row .v{text-align:end;word-break:break-all}
+.big{font-size:28px;font-weight:800;margin:2px 0 8px}
+.sub{color:var(--muted);font-size:13px}
+.actions{display:flex;gap:10px;margin-bottom:12px}
+.btn{flex:1;display:block;text-align:center;padding:14px;border-radius:14px;font-weight:800;text-decoration:none;
+  background:var(--accent);color:var(--accent-ink)}
+.btn.alt{background:transparent;color:var(--text);border:1px solid var(--line)}
+.center{text-align:center;padding:40px 12px}
+.muted{color:var(--muted)}
+.err{color:var(--bad)}
+.custody{color:var(--muted);font-size:12px;text-align:center;margin-top:16px;padding:0 6px}
+.support p{margin:0 0 12px;color:var(--muted)}

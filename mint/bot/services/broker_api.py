@@ -36,10 +36,35 @@ class BrokerError(RuntimeError):
     limit vs mail delivery) instead of parsing message text.
     """
 
-    def __init__(self, message: str, *, status: int | None = None, field: str | None = None) -> None:
+    def __init__(self, message: str, *, status: int | None = None, field: str | None = None,
+                 code: str | None = None, details: dict[str, Any] | None = None) -> None:
         super().__init__(message)
         self.status = status
         self.field = field
+        self.code = code          # stable ``error.details.code`` (e.g. DEMO_TOPUP_COOLDOWN)
+        self.details = details or {}
+
+
+def _error_parts(data: Any) -> tuple[str | None, str | None, str | None, dict[str, Any]]:
+    """(message, field, code, details) from a Broker API error body.
+
+    Documented envelope: ``{"error": {"message": "...", "details": {"field": "...", "code": "..."}}}``.
+    Older/edge answers put ``field`` / ``message`` at the top level — still read as a fallback.
+    """
+    if not isinstance(data, dict):
+        return None, None, None, {}
+    err = data.get("error")
+    msg = None
+    details: dict[str, Any] = {}
+    if isinstance(err, dict):
+        msg = err.get("message")
+        if isinstance(err.get("details"), dict):
+            details = err["details"]
+    elif isinstance(err, str):
+        msg = err
+    field = details.get("field") or data.get("field")
+    code = details.get("code") or data.get("code")
+    return msg or data.get("message"), field, code, details
 
 
 @dataclass(slots=True)
@@ -92,12 +117,10 @@ class BrokerApi:
         except ValueError:
             data = {"raw": resp.text}
         if not resp.is_success:
-            field = data.get("field") if isinstance(data, dict) else None
-            err = data.get("error") if isinstance(data, dict) else None
-            if isinstance(err, dict):
-                err = err.get("message")
-            msg = err or (data.get("message") if isinstance(data, dict) else None) or field or f"HTTP {resp.status_code}"
-            raise BrokerError(f"{path}: {msg}", status=resp.status_code, field=field)
+            err, field, code, details = _error_parts(data)
+            msg = err or field or code or f"HTTP {resp.status_code}"
+            raise BrokerError(f"{path}: {msg}", status=resp.status_code, field=field,
+                              code=code, details=details)
         return data
 
     # --- OAuth ---
@@ -186,6 +209,14 @@ class BrokerApi:
 
     async def profile(self, token: str) -> dict[str, Any]:
         return await self._request("GET", "/broker/user/profile", token=token)
+
+    async def payments_summary(self, token: str) -> dict[str, Any]:
+        """Lifetime deposits/withdrawals (USD, completed only) and the last deposit."""
+        return await self._request("GET", "/broker/user/payments/summary", token=token)
+
+    async def payments(self, token: str) -> dict[str, Any]:
+        """Newest 20 deposits and newest 20 withdrawals (completed, USD)."""
+        return await self._request("GET", "/broker/user/payments", token=token)
 
     async def pairs_binary(self) -> list[dict[str, Any]]:
         data = await self._request("GET", "/broker/pairs/binary")
