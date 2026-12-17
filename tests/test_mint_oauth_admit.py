@@ -187,9 +187,13 @@ async def test_platform_email_login_attribution(oauth, monkeypatch, code, link, 
         assert payload["partner_code"] == expected
 
 
-def test_platform_goes_straight_to_terminal_after_login(oauth):
+def test_platform_opens_terminal_after_login(oauth):
     page = oauth._reg_app_render("ru", True)
+    # Outside Telegram: straight to the terminal. Inside Telegram: one tap opens it in
+    # Telegram's browser, where binodex.app's Profile / Withdraw / product switch load.
     assert "location.replace(result.terminal)" in page
+    assert '_showResume({terminal: result.terminal, regional: ""})' in page
+    assert "tg.openLink(u,{try_instant_view:false})" in page
     assert 'id="sections"' not in page
     assert "result.sections" not in page
 

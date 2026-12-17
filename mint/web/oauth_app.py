@@ -1861,9 +1861,20 @@ function _showResume(links){
  $("s-email").hidden=true;$("s-code").hidden=true;
  const button=$("b-resume"), region=$("regional");
  if(!region.hidden && links.regional)$("s-resume").insertBefore(region,button);
- button.onclick=function(){location.replace(!region.hidden && regional.checked && links.regional
+ button.onclick=function(){_openTerminal(!region.hidden && regional.checked && links.regional
   ?links.regional:links.terminal);};
  $("s-resume").hidden=false;
+}
+// binodex.app's Profile, Withdraw, Support and product switch fail to load inside a
+// Telegram Mini App webview but work in a browser, so inside Telegram the terminal opens
+// in Telegram's built-in browser (as PR #133/#143 did). openLink works only on a user
+// tap, which is why this runs from the resume button. Outside Telegram: plain navigation.
+function _inTelegram(){
+ try{return !!(tg&&typeof tg.openLink==="function"&&tg.platform&&tg.platform!=="unknown");}catch(e){return false;}
+}
+function _openTerminal(u){
+ if(_inTelegram()){try{tg.openLink(u,{try_instant_view:false});return;}catch(e){}}
+ location.replace(u);
 }
 function _toCode(em){S.email=em;$("em-shown").textContent=em;$("s-email").hidden=true;$("s-code").hidden=false;$("code").focus();}
 try{var _r=JSON.parse(localStorage.getItem(_RK)||"null");
@@ -1901,7 +1912,10 @@ $("b2").onclick=async function(){
   _rclear();
   if (result.terminal) {
     $("code").value = $("email").value = "";
-    location.replace(result.terminal);
+    // Telegram opens a link only on a tap, and this runs after a network wait:
+    // show the one-tap button instead of opening here.
+    if (_inTelegram()) _showResume({terminal: result.terminal, regional: ""});
+    else location.replace(result.terminal);
     return;
   }
   if(MI){say(MI.done,"cheer");await new Promise(function(r){setTimeout(r,2200);});}
