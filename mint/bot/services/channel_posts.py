@@ -3,16 +3,20 @@
 Расписание по Киеву, каждый пост — не больше одного раза за свой ключ (``channel_autopost``
 занимает слот до отправки, рестарт не дублирует):
 
-* ``morning`` — 10:00: «Good morning, team / автотрейд работает» + кнопки «START COPYTRADING»
+* ``morning`` — 09:00: «Good morning, team / автотрейд работает» + кнопки «START COPYTRADING»
   (наш бот) и «JOIN US» (наша реф-ссылка PARTNER_REF_URL). Без цифр и обещаний.
-* ``daystats`` — 09:30: карточка «Profit dynamics» за вчера по РЕАЛЬНЫМ сделкам счёта из
+* ``daystats`` — 10:00: карточка «Profit dynamics» за вчера по РЕАЛЬНЫМ сделкам счёта из
   CHANNEL_RESULTS_BUIDS. Нет сделок — поста нет.
-* ``daytrades`` — 09:40: таблица всех сделок вчерашнего дня (пара, сторона, цены, результат) с итогом.
+* ``weekstats`` — понедельник 11:00: «Profit dynamics» за прошлую неделю (пн–вс) по тем же сделкам.
+* ``promo`` — понедельник и четверг 13:00: промокод из CHANNEL_PROMO_* (код, процент, условия
+  владельца, дата окончания). Нет кода/условий или срок вышел — поста нет.
 * ``series`` — 14:00 и 20:00: последняя реальная серия «Trade History» (минусы видны;
   «первая ❌ → восстановление ✅», если так и было). Одну и ту же серию дважды не постим.
-* ``weekstats`` — понедельник 09:50: «Profit dynamics» за прошлую неделю (пн–вс) по тем же сделкам.
-* ``promo`` — понедельник и четверг 12:00: промокод из CHANNEL_PROMO_* (код, процент, условия
-  владельца, дата окончания). Нет кода/условий или срок вышел — поста нет.
+* ``daytrades`` — 17:00: таблица всех сделок вчерашнего дня (пара, сторона, цены, результат) с итогом.
+
+Одно расписание на канал (ШЕФ 17.12): между постами не меньше ``channel_gap.MIN_GAP_S`` (45 мин),
+считая и посты автопилота (дайджест, вечер зала, итоги недели). Пост, которому рано, ждёт
+следующего тика внутри своего окна, а не пропадает.
 
 Подписи — ``channel_copy`` (форма референсов: жирная первая строка с итогом, короткие строки,
 👇 перед кнопками; без обещаний заработка, выдуманных счётчиков и таймеров).
@@ -42,6 +46,7 @@ from aiogram.filters import Command, CommandObject
 from aiogram.types import CallbackQuery, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from bot.config import settings
+from bot.services import channel_gap
 from bot.services import channel_results as results
 from bot.services import post_edit
 
@@ -51,13 +56,13 @@ TICK_S = 60
 WINDOW_S = 2 * 3600       # опоздали дольше (бот лежал) → слот пропускаем, днём не догоняем
 RETRY_S = 600
 # kind → [(час, минута)] по Киеву; у series два слота в день
-SCHEDULE: dict[str, tuple[tuple[int, int], ...]] = {
-    "daystats": ((9, 30),),
-    "daytrades": ((9, 40),),
-    "morning": ((10, 0),),
+SCHEDULE: dict[str, tuple[tuple[int, int], ...]] = {     # in time order: one post at a time
+    "morning": ((9, 0),),
+    "daystats": ((10, 0),),
+    "weekstats": ((11, 0),),
+    "promo": ((13, 0),),
     "series": ((14, 0), (20, 0)),
-    "weekstats": ((9, 50),),
-    "promo": ((12, 0),),
+    "daytrades": ((17, 0),),
 }
 WEEKDAYS: dict[str, frozenset[int]] = {"weekstats": frozenset({0}), "promo": frozenset({0, 3})}   # 0 = пн
 PHOTO = ("daystats", "daytrades", "series", "weekstats")
@@ -254,6 +259,13 @@ def links():
                  ios=settings.channel_ios_url, android=settings.channel_android_url)
 
 
+async def _taken(kind: str, slot: str) -> bool:
+    """The slot was already claimed (posted, skipped or sending): the tick reports it as before."""
+    async with _conn() as db:
+        row = await (await db.execute("SELECT 1 FROM channel_autopost WHERE kind=? AND key=?", (kind, slot))).fetchone()
+    return row is not None
+
+
 async def _claim(kind: str, key: str, now: float) -> bool:
     async with _conn() as db:
         cur = await db.execute("INSERT OR IGNORE INTO channel_autopost(kind,key,at) VALUES(?,?,?)",
@@ -420,6 +432,8 @@ async def tick(bot, now: float | None = None) -> list[tuple[str, str]]:
             key = due(kind, now)
             if key is None or now - _failed.get((kind, tag), 0) < RETRY_S:
                 continue
+            if await channel_gap.too_soon(now, chat, tag) and not await _taken(kind, key + tag):
+                continue            # another post went out less than MIN_GAP_S ago: wait, the window is open
             out.append((kind, await publish(bot, kind, now, key, chat, lg, tag)))
     return out
 

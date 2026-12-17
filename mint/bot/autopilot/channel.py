@@ -10,6 +10,8 @@ before sending, so a restart never posts twice):
 * ``weekly``  — Monday 10:30: last week's World Round top 3 with prizes and the
   Live Hall world top 3. Skipped (not faked) when nobody played.
 
+Posts keep ``channel_gap.MIN_GAP_S`` from the autoposts (``channel_posts``) in the same channel:
+one that comes too soon waits inside its window instead of landing on top of another.
 A post is only sent inside its window (WINDOW_S after the scheduled time), so a
 restart late in the evening does not publish the midday digest. A failed send
 releases the claim, retries after RETRY_S and raises an owner alert.
@@ -27,6 +29,7 @@ from datetime import datetime, timedelta
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions
 
 from bot.autopilot import core
+from bot.services import channel_gap
 
 logger = logging.getLogger(__name__)
 
@@ -128,6 +131,12 @@ def due(kind: str, now: float) -> str | None:
     if not (at <= dt < at + timedelta(seconds=WINDOW_S)):
         return None
     return at.strftime("%Y-%m-%d")
+
+
+async def _taken(kind: str, key: str) -> bool:
+    async with core.connection() as db:
+        row = await (await db.execute("SELECT 1 FROM channel_post WHERE kind=? AND key=?", (kind, key))).fetchone()
+    return row is not None
 
 
 async def _claim(kind: str, key: str, now: float) -> bool:
@@ -285,6 +294,9 @@ async def tick(bot, now: float | None = None) -> list[tuple[str, str]]:
         key = due(kind, now)
         if key is None or now - _failed.get(kind, 0) < RETRY_S:
             continue
+        chat = channel_id()
+        if chat is not None and await channel_gap.too_soon(now, chat) and not await _taken(kind, key):
+            continue                    # the autoposts went out less than MIN_GAP_S ago: wait, the window is open
         out.append((kind, await publish(kind, bot, now, key)))
     return out
 
