@@ -206,9 +206,27 @@ def money(x: Decimal, sign: bool = False) -> str:
     return _money(x, "ru", sign)
 
 
-def series_caption(s: Summary, lang: str = "en") -> str:
-    from bot.services import channel_cards, channel_copy
-    return channel_copy.series_caption(s, lang, channel_cards.MAX_SERIES_CARDS)
+STYLES = ("desk", "app")
+
+
+def card_style(style: str | None = None) -> str:
+    """desk = the Broker Desk terminal (default), app = the binodex.app mobile screens."""
+    v = str(style or settings.channel_cards_style or "desk").strip().lower()
+    return v if v in STYLES else "desk"
+
+
+def cards(style: str | None = None):
+    """Renderer module of the chosen card style (same API: render_series / render_day / render_table)."""
+    if card_style(style) == "app":
+        from bot.services import channel_cards
+        return channel_cards
+    from bot.services import channel_cards_desk
+    return channel_cards_desk
+
+
+def series_caption(s: Summary, lang: str = "en", style: str | None = None) -> str:
+    from bot.services import channel_copy
+    return channel_copy.series_caption(s, lang, cards(style).MAX_SERIES_CARDS)
 
 
 def day_caption(s: Summary, lang: str = "en", help_line: bool = False) -> str:
@@ -221,6 +239,6 @@ def week_caption(s: Summary, lang: str = "en", help_line: bool = False) -> str:
     return channel_copy.stats_caption(s, lang, week=True, help_line=help_line)
 
 
-def table_caption(s: Summary, lang: str = "en") -> str:
-    from bot.services import channel_copy, channel_cards
-    return channel_copy.table_caption(s, lang, channel_cards.MAX_TABLE_ROWS)
+def table_caption(s: Summary, lang: str = "en", style: str | None = None) -> str:
+    from bot.services import channel_copy
+    return channel_copy.table_caption(s, lang, cards(style).MAX_TABLE_ROWS)

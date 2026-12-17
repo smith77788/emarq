@@ -307,7 +307,7 @@ async def build(kind: str, now: float, lg: str | None = None, tag: str = "", dem
             style = kind.split("_", 1)[1]
         return Post("promo", lg, channel_copy.promo_caption(p, lg, links(), style))
     var = Path(tempfile.gettempdir()) / "mint-channel"
-    from bot.services import channel_cards
+    channel_cards = results.cards()
     help_line = bool(_help_url())
     if kind in ("daystats", "daytrades", "weekstats"):
         s = await (results.week_stats(now, demo=demo) if kind == "weekstats" else results.day_stats(now, demo=demo))

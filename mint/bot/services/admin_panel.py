@@ -117,6 +117,7 @@ HINTS = {
     "channel_posts_lang": "Язык подписей к постам: ru или en",
     "channel_posts_targets": "Несколько чатов: «-100…:ru,@канал:en»; пусто — один канал CHANNEL_ID",
     "channel_cards_lang": "Язык надписей на картинках: en (как на платформе) или ru",
+    "channel_cards_style": "Вид картинок: desk — торговый терминал Broker Desk (по умолчанию), app — приложение binodex.app",
     "channel_premium_emoji": "Премиум-эмодзи Binodex в постах; если Telegram не принял — обычные",
     "channel_results_buids": "ID счёта Binodex, чьи реальные сделки идут в посты (через запятую)",
     "channel_results_demo": "true — автопосты по демо-сделкам (с пометкой «Demo Account» на карточке и «демо-счёт» в тексте); false — по реальным",

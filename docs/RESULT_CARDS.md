@@ -60,6 +60,7 @@ whole series.
 |---|---|
 | `CHANNEL_POSTS_ENABLED`, `CHANNEL_POSTS_LANG` (`en`/`ru`) | autoposts on, caption language |
 | `CHANNEL_CARDS_LANG` (`en` default / `ru`) | language of the cards; `en` = the platform's own UI, as on the reference screenshots |
+| `CHANNEL_CARDS_STYLE` (`desk` default / `app`) | `desk`: the Broker Desk trading terminal of binodex/broker-web (`channel_cards_desk.py`); `app`: the binodex.app mobile screens (`channel_cards.py`). Profit Studio has the same «Вид» switch per card. |
 | `CHANNEL_RESULTS_BUIDS` | Binodex user id(s) whose real trades are shown |
 | `CHANNEL_RESULTS_DEMO` | `true`: autoposts use the DEMO trades of the same account. The card is the same layout with the platform's own demo mark (the «Demo Account» tab/pill, a «DEMO account: virtual money» line) and the caption says «demo account, virtual money». `/postpreview … demo`, `/postnow … demo` and the Profit Studio «Счёт: Демо» switch do the same for one post. |
 | `BOT_PUBLIC_URL`, `PLATFORM_DEPOSIT_URL` / `PARTNER_REF_URL`, `MANAGER_USERNAME` | button targets; a missing one hides its button |
@@ -120,8 +121,22 @@ account, real or demo. A demo card keeps the platform's demo mark; the owner's o
 the fixed caption and can't remove it. «Образец макета» draws the stamped sample fixture and goes to
 the owner's own chat only.
 
-The public `binodex/broker-web` repo is the Broker Desk partner terminal (Next.js, IBM Plex Sans,
-`#0b0e11` background, primary `#80f6bc`). It has no Trade History / Statistics cards; those screens
-are binodex.app's, and the cards follow the reference screenshots of binodex.app. The shared brand
-colour `#80f6bc` is the cards' green. Like Broker Desk's history (Account: Real / Demo on every row),
-the cards always say which account a trade is from.
+### Broker Desk style (`CHANNEL_CARDS_STYLE=desk`, default)
+
+`channel_cards_desk.py` draws the cards as the public `binodex/broker-web` terminal («Broker Desk»)
+looks at phone width (393 CSS px), using its own tokens and components:
+
+- tokens of `src/app/globals.css`: background `#0b0e11`, sidebar `#0e1116`, secondary `#1e2329`,
+  border `#2b3139`, text `#eaecef`, muted `#848e9c`, primary `#80f6bc`, up `#0ecb81`, down `#f6465d`,
+  radius 2–6 px; font IBM Plex Sans (OFL, `assets/fonts/IBMPlexSans-*.ttf`);
+- header of `app-shell.tsx` (the BrandMark path drawn exactly, «Broker Desk», DEMO | REAL switch);
+- «History» panel of `history-table.tsx`: Clock3 icon, TerminalJump chips, Closed/Open and
+  All/Real/Demo segments, `MobileRow` rows (PairMark, OTC, side, REAL/DEMO badge, amount,
+  open → close price, time · `#id`), the Prev / Next bar;
+- statistics as `overview-board.tsx`: `Stat` cells, the board's ID / Side / Amount / Result / Time
+  table, and the net result as a `price-chart.tsx`-style area series (step line: the value changes
+  only at a trade's close).
+
+The terminal has no source column data in our `trades` table, so the Source chip is not drawn.
+Demo: the header switch, the History segment and every row badge say DEMO, and the footer reads
+«DEMO ACCOUNT · virtual money». `app` keeps the binodex.app look (reference screenshots).

@@ -117,7 +117,8 @@ async def handle(action, uid, body):
             except ValueError:
                 platform=""
             return {"binodex":{"kinds":[{"id":k,"title":v} for k,v in binodex_studio.KINDS.items()],
-                               "status":await binodex_studio.status()},
+                               "status":await binodex_studio.status(),
+                               "style":binodex_studio.results.card_style()},
                     "platform_url":platform,"manual_formats":[{"id":k,"title":v[0]} for k,v in manual_visual.FORMATS.items()], "pairs":list(manual_visual.PAIRS), "formats":[{"id":k,"title":v} for k,v in FORMATS.items()], "themes":[{"id":k,"title":v[0]} for k,v in THEMES.items()],
                     "channel":cfg["title"] if cfg and cfg["owner_id"]==uid else None,
                     "templates":[{"title":a.title,"text":a.title+"\n\n"+a.body} for a in ARTICLES]}
@@ -147,12 +148,13 @@ async def handle(action, uid, body):
         if action=="profit_generate" and body.get("mode")=="binodex":
             kind,language,sample=body.get("kind"),body.get("language","ru"),body.get("sample") is True
             demo=body.get("account","real")=="demo"
+            style=binodex_studio.results.card_style(body.get("style"))
             try:
                 async with _render_slots:
-                    png,caption=await binodex_studio.build(kind,language,sample,demo=demo)
+                    png,caption=await binodex_studio.build(kind,language,sample,demo=demo,style=style)
             except ValueError as exc:
                 return fail(str(exc))
-            mode=binodex_studio.mode_of(kind,language,sample,demo)
+            mode=binodex_studio.mode_of(kind,language,sample,demo,style)
             did=secrets.token_hex(16)
             async with store.connection() as db:
                 await init(db)
