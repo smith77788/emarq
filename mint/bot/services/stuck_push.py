@@ -27,7 +27,7 @@ from datetime import datetime, timezone
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 
 from bot.config import settings
 from bot.services.track_url import set_current_tg, tracked
@@ -65,7 +65,7 @@ def _btn_home(lang: str) -> InlineKeyboardButton:
 
 def _btn_platform(lang: str) -> InlineKeyboardButton:
     url = tracked("plat")
-    return InlineKeyboardButton(text=t("menu_platform", lang=lang), url=url,
+    return InlineKeyboardButton(text=t("menu_platform", lang=lang), web_app=WebAppInfo(url=url),
                                 style="success", icon_custom_emoji_id=GLOBE)
 
 
@@ -80,8 +80,8 @@ async def _demo_state(tg_id: int) -> tuple[str, float | None]:
         return "unknown", None
     try:
         async with BrokerApi() as api:
-            bal = await api.demo_balance(token)
-            if bal <= te.DEMO_REFILL_MAX:
+            bal, total = await api.demo_funds(token)
+            if total <= te.DEMO_REFILL_MAX:   # долив Binodex разрешён только при total ≤ $10
                 try:
                     bal = await api.demo_topup(token)
                 except BrokerError as exc:

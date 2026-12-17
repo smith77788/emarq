@@ -104,8 +104,13 @@ async def notes(tg_id: int) -> list[dict]:
 
 # ─────────────────────────── отправка ───────────────────────────
 
-def _bot():
+def _bot(parse_html: bool = False):
+    """Отдельный Bot на токене MINT. parse_html=True — как у основного бота (bot/main.py):
+    HTML по умолчанию, иначе подписи пушей с <b>/<tg-emoji> уходят сырыми тегами."""
     from aiogram import Bot
+    if parse_html:
+        from aiogram.client.default import DefaultBotProperties
+        return Bot(settings.telegram_bot_token, default=DefaultBotProperties(parse_mode="HTML"))
     return Bot(settings.telegram_bot_token)
 
 

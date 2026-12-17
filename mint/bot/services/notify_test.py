@@ -18,6 +18,7 @@ from __future__ import annotations
 import logging
 import re
 import time
+from pathlib import Path
 
 from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError
 
@@ -84,6 +85,13 @@ async def target_lang(tg_id: int) -> str:
 
 # ─────────────────────────── отправка ───────────────────────────
 
+def _no_media(path, what: str) -> str:
+    """Пометка в результат: файла нет в сборке → ушёл только текст (лидам сейчас тоже так)."""
+    if path is None or Path(path).is_file():
+        return ""
+    return f", без {what}: файла {Path(path).name} нет на сервере"
+
+
 def _int(opts: dict, key: str, lo: int, hi: int, default: int) -> int:
     try:
         v = int(opts.get(key, default))
@@ -96,13 +104,13 @@ async def _wheel(bot, tg_id, lang, opts) -> str:
     from bot.services import wheel_push
     variant = _int(opts, "variant", 1, 3, 1)
     await wheel_push.send(bot, tg_id, lang, variant - 1)
-    return f"вариант {variant}"
+    return f"вариант {variant}" + _no_media(wheel_push.VIDEO, "анимации")
 
 
 async def _wheel_announce(bot, tg_id, lang, opts) -> str:
     from bot.services import wheel_announce
     await wheel_announce.send(bot, tg_id, lang)
-    return ""
+    return _no_media(wheel_announce.VIDEO, "видео").lstrip(" ,")
 
 
 async def _silent(bot, tg_id, lang, opts) -> str:
@@ -118,11 +126,13 @@ async def _relaunch(bot, tg_id, lang, opts) -> str:
 
 
 async def _channel_invite(bot, tg_id, lang, opts) -> str:
+    from bot.services import channel_push_texts as ch
     from bot.services import push_dispatch
     idx = _int(opts, "variant", 1, 2, 1)
     if not await push_dispatch._send_channel(bot, {"tg_id": tg_id, "lang": lang}, idx):
         raise LookupError("для этого варианта нет текста")
-    return f"вариант {idx}"
+    photo = ch.PHOTOS.get(idx)
+    return f"вариант {idx}" + (_no_media(photo, "картинки") if idx not in push_dispatch._channel_fid else "")
 
 
 async def _channel_post(bot, tg_id, lang, opts) -> str:
@@ -173,7 +183,7 @@ async def send(kind: str, tg_id: int, opts: dict | None = None, *, bot=None) -> 
     own = bot is None
     if own:
         from bot.services.admin_ops import _bot
-        bot = _bot()
+        bot = _bot(parse_html=True)   # как основной бот: подписи с HTML-разметкой
     lang = str(opts.get("lang") or "")
     if not _LANG.fullmatch(lang):
         lang = await target_lang(tg_id)

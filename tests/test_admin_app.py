@@ -601,6 +601,28 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('notify_test:silent:error', acts)
         self.assertIn('notify_test_target', acts)
 
+    async def test_notify_test_missing_media_still_delivers_text(self):
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from bot.services import push_dispatch, wheel_announce, wheel_push
+        await self.call('owner', 'notify_test_target', tg_id='777')
+        bot = SimpleNamespace(session=SimpleNamespace(close=AsyncMock()), send_message=AsyncMock(),
+                              send_animation=AsyncMock(), send_photo=AsyncMock())
+        gone = Path('/nonexistent/media.mp4')
+        push_dispatch._channel_fid.clear()
+        with patch.object(admin_ops, '_bot', return_value=bot), patch.object(wheel_push, 'VIDEO', gone), \
+                patch.object(wheel_announce, 'VIDEO', gone):
+            for kind, extra in (('wheel', {'variant': 2}), ('wheel_announce', {}), ('channel_invite', {'variant': 1})):
+                st, d = await self.call('owner', 'notify_test_send', kind=kind, **extra)
+                self.assertEqual(d['result']['status'], 'delivered', (kind, d['result']))
+                self.assertIn('нет на сервере', d['result']['detail'], kind)
+        bot.send_animation.assert_not_awaited(); bot.send_photo.assert_not_awaited()
+        self.assertEqual(bot.send_message.await_count, 3)
+        self.assertEqual({c.args[0] for c in bot.send_message.await_args_list}, {777})
+        for c in bot.send_message.await_args_list:
+            self.assertIsNotNone(c.kwargs.get('reply_markup'))
+
     async def test_page_shell(self):
         text = await (await self.client.get('/admin-app')).text()
         self.assertIn('const SECTIONS=', text); self.assertIn('id="psgenerate"',text); self.assertIn('profit_history',text); self.assertNotIn('/*__JS__*/', text); self.assertNotIn('/*__CSS__*/', text)
