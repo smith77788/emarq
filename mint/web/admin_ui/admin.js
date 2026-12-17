@@ -170,6 +170,19 @@ function drawFlags(v,d){const keep=v.querySelector("#nt");v.innerHTML=`<div clas
 // Ручная проверка: одно уведомление выбранного типа — только на сохранённый тестовый ID (сервер берёт ID из базы).
 const NT_OPTS={wheel:[["1","Вариант 1"],["2","Вариант 2"],["3","Вариант 3"]],channel_invite:[["1","Вариант 1"],["2","Вариант 2"]]};
 const NT_POST={morning:"утренний",series:"серия",daystats:"статистика за вчера",daytrades:"сделки за вчера",weekstats:"неделя",promo:"промокод"};
+let RESULT_PREVIEW_FONT = null;
+function setResultPreviewFont(node, fonts){
+ const weights=["400","500","600","700"];
+ node.style.fontFamily="";
+ if(!window.FontFace || !document.fonts || !weights.every(w=>typeof fonts?.[w]==="string"))return;
+ if(!RESULT_PREVIEW_FONT){
+  RESULT_PREVIEW_FONT=Promise.all(weights.map(w=>new FontFace("MintOwnerPreviewGilroy",
+   Uint8Array.from(atob(fonts[w]),c=>c.charCodeAt(0)).buffer,{weight:w}).load()))
+   .then(faces=>{faces.forEach(face=>document.fonts.add(face));return true;})
+   .catch(()=>false);
+ }
+ RESULT_PREVIEW_FONT.then(ok=>{if(ok&&node.isConnected)node.style.fontFamily="MintOwnerPreviewGilroy, system-ui"});
+}
 async function notifyTest(box){box.id="nt";drawNotify(box,await api("notify_test"))}
 function drawNotify(box,d){const opt=x=>x.key==="channel_post"?d.channel_kinds.map(k=>[k,NT_POST[k]||k]):NT_OPTS[x.key];
  box.innerHTML=`<h2>Проверка доставки</h2><div class="card"><div class="mut" style="margin-bottom:6px">Каждая кнопка шлёт ОДНО уведомление этого типа только на твой тестовый аккаунт — мимо тумблеров и стоп-крана. Лидам и в канал ничего не уходит. Аккаунт должен один раз нажать /start в боте.</div>
@@ -190,12 +203,13 @@ function drawNotify(box,d){const opt=x=>x.key==="channel_post"?d.channel_kinds.m
    const route={halted:"На паузе стоп-краном",dispatcher:"Активен диспетчер основы",legacy:"Активен планировщик итогов дня",off:"Оба маршрута выключены"};
    const messages=[x.label,route[x.route]||"Маршрут не определён"];
    if(x.assets_unavailable)messages.push("Не удалось прочитать ресурсы генератора");
-   else if(x.missing_fonts.length)messages.push("Нет файлов шрифтов: "+x.missing_fonts.join(", "));
-   else messages.push("Файлы шрифтов найдены");
+   else if(x.missing_fonts.length)messages.push("Шрифты старого модуля рассылки отсутствуют: "+x.missing_fonts.join(", "));
+   else messages.push("Шрифты старого модуля рассылки найдены");
    if(!x.playwright_installed)messages.push("Компонент рендера не установлен");
    if(x.example)messages.push(x.example.pair+" · "+x.example.cycles+" циклов · "+new Intl.NumberFormat("ru-RU",{style:"currency",currency:"USD"}).format(x.example.simulated_total_cents/100)+" (симуляция)");
    messages.push("Рендер и доставка в Telegram не проверялись.");
    resultStatus.textContent=messages.join("\n");
+   setResultPreviewFont(resultStatus,x.preview_fonts);
   }catch(e){resultStatus.textContent="⚠️ "+e.message}finally{resultBtn.disabled=false;resultSlot.disabled=false}
  };
  box.querySelector("#ntsave").onclick=async()=>{const r=await api("notify_test_target",{tg_id:box.querySelector("#ntid").value});if(r.saved){haptic();toast("Тестовый ID сохранён");drawNotify(box,r)}};

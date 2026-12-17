@@ -571,6 +571,11 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(sample['example']['pair'])
             self.assertNotIn('tg_id', sample)
             self.assertNotIn('caption', sample)
+            import base64
+            self.assertEqual(set(sample['preview_fonts']), {'400', '500', '600', '700'})
+            self.assertTrue(all(base64.b64decode(v, validate=True).startswith(b'wOF2')
+                                for v in sample['preview_fonts'].values()))
+            self.assertIn('Gilroy-Regular.woff2', sample['missing_fonts'])
             st, bad = await self.call('owner', 'notify_result_preview', slot='promo')
             self.assertEqual(st, 200)
             self.assertIn('error', bad)
