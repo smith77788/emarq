@@ -275,21 +275,27 @@ def cards(style: str | None = None):
     return channel_cards_desk
 
 
+def demo_note(style: str | None = None) -> bool:
+    """True when the card style has no big «Демо-счёт» badge (desk): then the caption keeps one
+    short demo line. The app style shows the badge, so its captions say nothing about the demo."""
+    return card_style(style) != "app"
+
+
 def series_caption(s: Summary, lang: str = "en", style: str | None = None) -> str:
     from bot.services import channel_copy
-    return channel_copy.series_caption(s, lang, cards(style).MAX_SERIES_CARDS)
+    return channel_copy.series_caption(s, lang, cards(style).MAX_SERIES_CARDS, demo_note=demo_note(style))
 
 
-def day_caption(s: Summary, lang: str = "en", help_line: bool = False) -> str:
+def day_caption(s: Summary, lang: str = "en", help_line: bool = False, style: str | None = None) -> str:
     from bot.services import channel_copy
-    return channel_copy.stats_caption(s, lang, help_line=help_line)
+    return channel_copy.stats_caption(s, lang, help_line=help_line, demo_note=demo_note(style))
 
 
-def week_caption(s: Summary, lang: str = "en", help_line: bool = False) -> str:
+def week_caption(s: Summary, lang: str = "en", help_line: bool = False, style: str | None = None) -> str:
     from bot.services import channel_copy
-    return channel_copy.stats_caption(s, lang, week=True, help_line=help_line)
+    return channel_copy.stats_caption(s, lang, week=True, help_line=help_line, demo_note=demo_note(style))
 
 
 def table_caption(s: Summary, lang: str = "en", style: str | None = None) -> str:
     from bot.services import channel_copy
-    return channel_copy.table_caption(s, lang, cards(style).MAX_TABLE_ROWS)
+    return channel_copy.table_caption(s, lang, cards(style).MAX_TABLE_ROWS, demo_note=demo_note(style))

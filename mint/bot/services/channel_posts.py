@@ -290,6 +290,11 @@ class Post:
     demo: bool = False          # demo-account trades: an edited text keeps its «демо» mark
 
 
+def _badge(post: Post) -> bool:
+    """The post's card shows the big «Демо-счёт» badge (app style), so its text needs no demo words."""
+    return bool(post.photo) and not results.demo_note()
+
+
 async def build(kind: str, now: float, lg: str | None = None, tag: str = "", demo: bool | None = None) -> Post | None:
     """The post for ``kind`` in caption language ``lg``, or None (честно постить нечего).
     ``tag`` — the target's slot tag: a series already posted to THAT target is not built again.
@@ -757,7 +762,7 @@ async def on_edit_text(message: Message) -> None:
         items, preview = [], None
         for chat, tag, post in item["items"]:
             if post.lang == ed["lang"]:
-                post = replace(post, text=post_edit.ensure_marks(new, post.lang, demo=post.demo))
+                post = replace(post, text=post_edit.ensure_marks(new, post.lang, demo=post.demo, badge=_badge(post)))
                 err = post_edit.check(post.text, photo=bool(post.photo))
                 if err:
                     _editing[message.from_user.id] = {**ed, "at": time.time()}
@@ -780,7 +785,8 @@ async def on_edit_text(message: Message) -> None:
     if pub is None:
         await message.answer("Этот пост уже нельзя править отсюда.")
         return
-    post = replace(pub["post"], text=post_edit.ensure_marks(new, pub["post"].lang, demo=pub["post"].demo))
+    post = replace(pub["post"], text=post_edit.ensure_marks(new, pub["post"].lang, demo=pub["post"].demo,
+                                                             badge=_badge(pub["post"])))
     err = post_edit.check(post.text, photo=bool(post.photo))
     if err:
         _editing[message.from_user.id] = {**ed, "at": time.time()}

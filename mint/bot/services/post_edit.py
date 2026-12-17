@@ -1,8 +1,10 @@
 """Owner edits of a post's text (Profit Studio, /postnow, a published channel post).
 
 The owner may rewrite a caption freely, with one rule kept by code: a post about a demo
-account keeps a visible demo mark and a sample preview keeps its «sample» mark, because
-readers judge deposits by these posts. If the edited text lost the mark, it is appended.
+account stays visibly marked as demo and a sample preview keeps its «sample» mark, because
+readers judge deposits by these posts. A demo post whose card carries the big «Демо-счёт»
+badge (``badge=True``) is marked by the card, so its text needs no demo words; any other demo
+post gets a short «Демо-счёт.» line when the edited text lost it.
 """
 from __future__ import annotations
 
@@ -14,8 +16,7 @@ TEXT_LIMIT = 4096             # Telegram: text message
 
 _DEMO_WORDS = ("демо", "demo")
 _SAMPLE_WORDS = ("образец", "sample")
-DEMO_MARK = {"ru": "<i>Демо-счёт: виртуальные деньги, не реальная торговля.</i>",
-             "en": "<i>Demo account: virtual money, not real trading.</i>"}
+DEMO_MARK = {"ru": "<i>Демо-счёт.</i>", "en": "<i>Demo account.</i>"}
 SAMPLE_MARK = {"ru": "<i>ОБРАЗЕЦ: не сделки какого-либо счёта.</i>",
                "en": "<i>SAMPLE: not trades of any account.</i>"}
 
@@ -35,12 +36,14 @@ def tg_len(text_html: str) -> int:
     return len(plain(text_html).encode("utf-16-le")) // 2
 
 
-def ensure_marks(text_html: str, lang: str, *, demo: bool = False, sample: bool = False) -> str:
-    """Append the demo / sample mark when the edited text no longer carries it."""
+def ensure_marks(text_html: str, lang: str, *, demo: bool = False, sample: bool = False,
+                 badge: bool = False) -> str:
+    """Append the demo / sample mark when the edited text no longer carries it.
+    ``badge``: the post's card shows the big «Демо-счёт» badge, so no demo mark in the text."""
     lang = "ru" if lang == "ru" else "en"
     low = plain(text_html).lower()
     out = text_html.rstrip()
-    if demo and not any(w in low for w in _DEMO_WORDS):
+    if demo and not badge and not any(w in low for w in _DEMO_WORDS):
         out += "\n\n" + DEMO_MARK[lang]
     if sample and not any(w in low for w in _SAMPLE_WORDS):
         out += "\n\n" + SAMPLE_MARK[lang]

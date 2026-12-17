@@ -407,10 +407,10 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
             st,d=await self.call('owner','profit_generate',mode='binodex',kind='daystats',language='ru',account='demo')
         self.assertTrue(got.await_args.args[2])
         self.assertEqual(d['mode'],'binodex:daystats:ru:demo:app')
-        self.assertIn('демо-счёт, виртуальные деньги',d['captions'][0])
+        self.assertNotIn('демо',d['captions'][0].lower())   # the card's big «Демо-счёт» badge marks it
         st,d=await self.call('owner','profit_generate',mode='binodex',kind='series',language='en',account='demo',sample=True)
         self.assertEqual(d['mode'],'binodex:series:en:demo:sample:app')
-        self.assertIn('demo account',d['captions'][0])
+        self.assertNotIn('demo account',d['captions'][0].lower())
         self.assertEqual(binodex_studio.parse_mode('binodex:series:en:demo:sample'),('series','en',True,True))
         self.assertIsNone(binodex_studio.parse_mode('binodex:series:en:other'))
         # card style: binodex.app screens by default, Broker Desk terminal on request
