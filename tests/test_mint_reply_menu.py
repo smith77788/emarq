@@ -151,6 +151,14 @@ class MenuTests(unittest.TestCase):
             platform.assert_not_awaited()
         asyncio.run(scenario())
 
+    def test_account_menu_keeps_platform_like_original_and_offers_sections(self):
+        with patch.object(r.settings, "webapp_base", "https://mint.example/"):
+            self.assertTrue(r.login_app_url("ru").endswith("/reg-app?lang=ru&m=1&entry=platform"))
+            self.assertEqual(r.sections_app_url("ru"), "https://mint.example/reg-app?lang=ru&m=1&entry=sections")
+            rows = r._account_kb().inline_keyboard
+            self.assertEqual(rows[1][0].text, "🧭 Разделы Binodex")
+            self.assertEqual(rows[1][0].web_app.url, "https://mint.example/reg-app?lang=ru&m=1&entry=sections")
+
 
 unittest.main()
 '''

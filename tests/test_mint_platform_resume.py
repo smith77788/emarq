@@ -112,7 +112,7 @@ async def test_android_fresh_webview_resumes_without_sending_code(oauth, platfor
     chrome = os.environ.get("CHROME_BIN") or shutil.which("chromium") or shutil.which("google-chrome")
     if not chrome:
         pytest.skip("Set CHROME_BIN for the mobile Platform checks")
-    url = "https://mint.fixture.invalid/reg-app?entry=platform&m=0&lang=ru"
+    url = "https://mint.fixture.invalid/reg-app?entry=sections&m=0&lang=ru"
     terminal = ("https://binrus.org/trade?r=fixture-ref&noredirect=1" if region
                 else "https://binodex.app/trade?r=fixture-ref")
     entry = oauth._reg_app_render("ru", False)

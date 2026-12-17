@@ -304,5 +304,6 @@
   "demo_stop_wait": "⏳ Wait for the cycle to close — the session will stop right after it.\n\nThe bot never quits a recovery halfway, so no loss is left open.",
   "reg_app_err_rate": "The code is already sent. Check your inbox (and Spam) — you can request a new one in {s} sec.",
   "reg_app_spam_note": "📩 The email may land in Spam or Promotions — that's normal. Mail services flag any automatic email with a code this way. It's from Binodex and it's safe: open it, tap “Not spam” and enter the code.",
-  "btn_cabinet": "🗂 MINT account"
+  "btn_cabinet": "🗂 MINT account",
+  "btn_plat_sections": "🧭 Binodex sections"
 }

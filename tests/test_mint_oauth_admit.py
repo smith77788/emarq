@@ -189,12 +189,14 @@ async def test_platform_email_login_attribution(oauth, monkeypatch, code, link, 
 
 def test_platform_opens_terminal_after_login(oauth):
     page = oauth._reg_app_render("ru", True)
-    # Outside Telegram: straight to the terminal. Inside Telegram: one tap opens it in
-    # Telegram's browser, where binodex.app's Profile / Withdraw / product switch load.
+    # «Платформа» (entry=platform) loads the terminal straight in the mini-app window,
+    # like the original MINT bot. The fallback entry (entry=sections) shows one tap that
+    # opens it in Telegram's browser plus the direct section links.
     assert "location.replace(result.terminal)" in page
+    assert "if (sectionsEntry && _inTelegram())" in page
     assert '_showResume({terminal: result.terminal, regional: ""})' in page
+    assert "if(sectionsEntry)_showResume(j.resume);else location.replace(j.resume.terminal);" in page
     assert "tg.openLink(u,{try_instant_view:false})" in page
-    assert 'id="sections"' not in page
     assert "result.sections" not in page
 
 

@@ -112,7 +112,7 @@ async def test_platform_opens_terminal_in_telegram_browser(oauth, monkeypatch):
 
         try:
             await page.route("**/*", route)
-            await page.goto(origin + "/reg-app?entry=platform&m=0&lang=ru")
+            await page.goto(origin + "/reg-app?entry=sections&m=0&lang=ru")
             await expect(page.locator("#email")).to_be_visible()
             assert await page.evaluate('sessionStorage.getItem("mint-expanded")') == "yes"
             assert await page.evaluate('sessionStorage.getItem("mint-fullscreen")') is None
