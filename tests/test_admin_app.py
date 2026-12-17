@@ -269,6 +269,7 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
             settings.token_encryption_secret = Fernet.generate_key().decode()
         from bot.services import trade_sync
         from bot.services.result_preview import SAMPLE_PAIRS
+        self.addCleanup(setattr, settings, 'channel_results_buids', settings.channel_results_buids)
         settings.channel_results_buids = '138307'
         await trade_sync.ensure_table()
         now = int(_t.time())
