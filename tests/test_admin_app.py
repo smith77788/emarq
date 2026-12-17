@@ -281,6 +281,24 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
             with patch.object(profit_web,'target_for',AsyncMock(return_value=(-100,'Channel'))):
                 st,p=await self.call('owner','profit_prepare',id=d['id'],target='channel')
                 self.assertIn('error',p)
+        # Explicit manual scenario reuses the native renderers without reading any account.
+        manual = "EUR/USD | 100 | 90 | up | 2026-12-16 10:00:00 | 15\nEUR/USD | 50 | -50 | down | 2026-12-16 10:01:00 | 15"
+        with patch.object(binodex_studio,'_summary',AsyncMock(side_effect=AssertionError('account lookup'))):
+            st,md=await self.call('owner','profit_generate',mode='binodex',kind='daystats',language='en',
+                                  sample=True,manual=manual,style='app')
+            self.assertTrue(md['image'])
+            self.assertEqual(md['mode'],'binodex:daystats:en:sample:app')
+            self.assertIn('+40.00 USD',md['captions'][0])
+            st,bad=await self.call('owner','profit_generate',mode='binodex',kind='daystats',language='en',
+                                   manual=manual)
+            self.assertIn('error',bad)
+            st,bad=await self.call('owner','profit_generate',mode='binodex',kind='daystats',language='en',
+                                   sample=True,manual=manual.replace('-50','-51'))
+            self.assertIn('error',bad)
+        with patch.object(admin_ops,'_bot',return_value=bot):
+            with patch.object(profit_web,'target_for',AsyncMock(return_value=(-100,'Channel'))):
+                st,bad=await self.call('owner','profit_prepare',id=md['id'],target='channel')
+                self.assertIn('error',bad)
         # real account: the channel's trades, channel caption + buttons, Binodex premium emoji
         settings.channel_results_buids = '777'
         settings.channel_premium_emoji = True
