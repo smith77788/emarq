@@ -52,7 +52,8 @@ async def panel(now: float | None = None) -> tuple[str, InlineKeyboardMarkup]:
     lines += ["", f"🏟 Живых залов: {live} · лимит {core.live_cap()} из {core.configured_cap()} · правки ×{core.pace()}",
               f"📡 Котировки: {quotes}",
               f"📣 Канал: <code>{html.escape(str(channel.channel_id() or '—'))}</code> ({channel.channel_source()})"
-              " · /apchannel ID — сменить",
+              " · /apchannel ID — сменить"
+              + (" · включены автопосты, дайджест и посты зала в канал не идут" if channel.autoposts_cover() else ""),
               "", "<b>Последние события</b>"]
     for ev in await core.events(6):
         t = datetime.fromtimestamp(ev["at"], core.KYIV).strftime("%d.%m %H:%M")
@@ -119,7 +120,8 @@ async def cb_autopilot(cb: CallbackQuery) -> None:
         from bot.autopilot import channel
         res = await channel.publish("digest", cb.bot, time.time(), key=f"test-{int(time.time())}")
         note = {"posted": "Дайджест опубликован в канале", "skipped": "Нет котировок, пост пропущен",
-                "off": "Канал выключен или ID не задан"}.get(res, "Не вышло: смотри «Последние события»")
+                "off": "Канал выключен или ID не задан",
+                "replaced": "Включены автопосты в канал: дайджест туда не идёт"}.get(res, "Не вышло: смотри «Последние события»")
     elif parts[1] == "report":
         await cb.answer()
         await cb.message.answer(await core.report())

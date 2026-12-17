@@ -16,6 +16,9 @@ A post is only sent inside its window (WINDOW_S after the scheduled time), so a
 restart late in the evening does not publish the midday digest. A failed send
 releases the claim, retries after RETRY_S and raises an owner alert.
 Engagement only: no deposit pressure, every post carries the risk line.
+
+When the autoposts (``channel_posts``) are on for the same channel, none of these go out
+(``autoposts_cover``): the channel carries the trade posts, not game text next to them.
 """
 from __future__ import annotations
 
@@ -245,11 +248,26 @@ async def build(kind: str, bot, now: float) -> tuple[str, InlineKeyboardMarkup, 
     raise KeyError(kind)
 
 
+def autoposts_cover(chat=None) -> bool:
+    """The autoposts (``channel_posts``: real trade cards, morning, promo) are on for this chat.
+
+    Then the autopilot's own posts (digest, Live Hall evening, weekly game tables) stay out of it
+    (ШЕФ 17.12): the channel carries the trade posts, not game text next to them."""
+    chat = channel_id() if chat is None else chat
+    if chat is None:
+        return False
+    from bot.services import channel_posts
+    return channel_posts.enabled() and any(c == chat for c, _, _ in channel_posts.targets())
+
+
 async def publish(kind: str, bot, now: float, key: str | None = None) -> str:
-    """Post ``kind`` once for ``key``. Returns posted / skipped / duplicate / failed / off."""
+    """Post ``kind`` once for ``key``. Returns posted / skipped / duplicate / failed / off / replaced
+    (the autoposts run in this channel, so the autopilot's posts don't go there)."""
     chat = channel_id()
     if chat is None or not core.enabled("channel"):
         return "off"
+    if autoposts_cover(chat):
+        return "replaced"
     key = key or datetime.fromtimestamp(now, core.KYIV).strftime("%Y-%m-%d")
     if not await _claim(kind, key, now):
         return "duplicate"
