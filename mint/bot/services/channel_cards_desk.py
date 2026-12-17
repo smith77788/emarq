@@ -18,7 +18,7 @@ Every figure is a closed trade of the Broker API (``result_model``): nothing is 
 loss is red with its minus, each row carries its Binodex trade id. Which account the trades
 belong to is drawn three times (the header switch, the History segment, the badge on each
 row) and named in the footer, so a demo card can never pass for a real account.
-``sample=True`` adds the red «SAMPLE» bar and watermark used by layout previews.
+``sample=True`` adds a compact test-data header to layout previews.
 """
 from __future__ import annotations
 
@@ -489,17 +489,13 @@ def _disclosure(c: Canvas, y: float, demo: bool, lang: str, ts: int | None, samp
 
 
 def _sample_marks(c: Canvas, lang: str) -> None:
+    """Compact, readable test-data label without covering the interface."""
     tx = _t(lang)
-    c.rect(0, 0, c.w_pt, 20, fill=SAMPLE_RED)
-    c.text(c.w_pt / 2, 10.5, tx["sample_bar"], 700, 11, (255, 255, 255), "mm")
-    layer = Image.new("L", (base._p(c.w_pt * 1.3), base._p(90)), 0)
-    ImageDraw.Draw(layer).text((layer.size[0] // 2, layer.size[1] // 2), tx["sample"],
-                               font=_font(700, 74), fill=52, anchor="mm")
-    layer = layer.rotate(28, expand=True, resample=Image.BICUBIC)
-    for cy in (0.33, 0.72):
-        x = (c.im.size[0] - layer.size[0]) // 2
-        y = round(c.im.size[1] * cy - layer.size[1] / 2)
-        c.im.paste(Image.new("RGB", layer.size, (255, 255, 255)), (x, y), layer)
+    c.rect(0, 0, c.w_pt, 20, fill=(35, 42, 59))
+    c.line([(0, 19), (c.w_pt, 19)], (148, 171, 206), 0.5)
+    size = c.fit(tx["sample_bar"], 600, 10.5, c.w_pt - 24)
+    c.text(c.w_pt / 2, 10, tx["sample_bar"], 600, size, (255, 255, 255), "mm")
+
 
 
 def _summary_cells(s: Summary, lang: str) -> list[tuple[str, str, Any]]:

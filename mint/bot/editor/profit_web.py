@@ -151,7 +151,10 @@ async def handle(action, uid, body):
             style=binodex_studio.results.card_style(body.get("style"))
             try:
                 async with _render_slots:
-                    png,caption=await binodex_studio.build(kind,language,sample,demo=demo,style=style)
+                    manual=body.get("manual","")
+                    if not isinstance(manual,str):
+                        raise ValueError("Некорректные ручные данные.")
+                    png,caption=await binodex_studio.build(kind,language,sample,demo=demo,style=style,manual=manual)
             except ValueError as exc:
                 return fail(str(exc))
             mode=binodex_studio.mode_of(kind,language,sample,demo,style)
