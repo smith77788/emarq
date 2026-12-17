@@ -25,7 +25,7 @@ async def test_restore_public_commands_without_replacing_custom_list_or_menu(oau
     await commands.ensure_public_commands(bot)
     scope = bot.get_my_commands.await_args.kwargs["scope"]
     update = bot.set_my_commands.await_args.kwargs
-    assert scope.type == "default"
+    assert scope.type == "all_private_chats"
     assert update["scope"] == scope
     assert [entry.command for entry in update["commands"]] == ["start", "feedback", "help"]
     assert update["commands"][0] == custom
@@ -78,9 +78,12 @@ async def test_admin_can_restore_own_scope_but_ordinary_user_cannot(oauth, monke
     msg = SimpleNamespace(from_user=user, chat=SimpleNamespace(type="private", id=42),
                           answer=AsyncMock(), bot=bot)
     state = SimpleNamespace(clear=AsyncMock())
+    monkeypatch.setattr(admin.settings, "mint_extras_enabled", False)
     allowed = AsyncMock(return_value=False)
     monkeypatch.setattr(admin.access, "allowed", allowed)
     home = AsyncMock()
+    role = AsyncMock(return_value="editor")
+    monkeypatch.setattr(admin.access, "role", role)
     monkeypatch.setattr(admin, "home", home)
 
     await admin.entry(msg, state)
@@ -90,6 +93,43 @@ async def test_admin_can_restore_own_scope_but_ordinary_user_cannot(oauth, monke
     await admin.entry(msg, state)
     update = bot.set_my_commands.await_args.kwargs
     assert update["scope"].type == "chat" and update["scope"].chat_id == 42
-    assert [entry.command for entry in update["commands"]] == ["admin", "channel", "profit", "start", "help"]
+    assert [entry.command for entry in update["commands"]] == ["admin", "start", "help"]
     home.assert_awaited_once_with(msg, 42)
+    monkeypatch.setattr(admin.settings, "mint_extras_enabled", True)
+    await admin.commands(bot, 42)
+    assert [entry.command for entry in bot.set_my_commands.await_args.kwargs["commands"]] == [
+        "admin", "channel", "start", "help",
+    ]
+    role.return_value = "owner"
+    await admin.commands(bot, 42)
+    assert [entry.command for entry in bot.set_my_commands.await_args.kwargs["commands"]] == [
+        "admin", "channel", "profit", "start", "help",
+    ]
     bot.set_chat_menu_button.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_default_both_preserved_and_never_updated_and_group_start_is_private(oauth, monkeypatch):
+    commands = importlib.import_module("bot.command_menu")
+    registration = importlib.import_module("bot.registration")
+    bot = fake_bot([])
+    bot.get_my_commands.side_effect = [[], [BotCommand(command="feedback", description="Мой текст")]]
+    await commands.ensure_public_commands(bot)
+    assert [c.kwargs["scope"].type for c in bot.get_my_commands.await_args_list] == [
+        "all_private_chats", "default",
+    ]
+    update = bot.set_my_commands.await_args.kwargs
+    assert update["scope"].type == "all_private_chats"
+    assert [entry.command for entry in update["commands"]] == ["feedback", "start", "help"]
+
+    user_loader = AsyncMock()
+    private_render = AsyncMock()
+    monkeypatch.setattr(registration, "ensure_lead", user_loader)
+    monkeypatch.setattr(registration, "deliver_entry", private_render)
+    group = SimpleNamespace(chat=SimpleNamespace(type="supergroup"), answer=AsyncMock())
+    state = SimpleNamespace(clear=AsyncMock())
+    await registration.cmd_start(group, state, SimpleNamespace(args="deposit"))
+    group.answer.assert_awaited_once()
+    state.clear.assert_not_awaited()
+    user_loader.assert_not_awaited()
+    private_render.assert_not_awaited()

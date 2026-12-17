@@ -359,6 +359,10 @@ _AUTO_RE = re.compile(r"(?:^|_)auto(?=_c[a-z0-9]{8}$|$)", re.IGNORECASE)
 
 @router.message(CommandStart())
 async def cmd_start(message: Message, state: FSMContext, command: CommandObject) -> None:
+    # A group /start must never render the user's personal balances or controls.
+    if message.chat.type != "private":
+        await message.answer("Откройте MINT AUTOBOT в личном чате, чтобы запустить приложение.")
+        return
     await state.clear()
     # Первый контакт: язык лида из его Telegram-локали (СНГ→ru, остальной мир→свой/en)
     # пишем ПРЯМО при создании записи — иначе колонка lang дефолтится в 'ru' и мир
@@ -522,7 +526,11 @@ async def cmd_help(message: Message) -> None:
     if message.chat.type != "private":
         await message.answer("Откройте MINT AUTOBOT в личном чате, чтобы посмотреть справку.")
         return
-    await message.answer(t("faq", manager=_manager()))
+    await message.answer(
+        "/start — главное меню.\n"
+        "Кнопка Mini App внизу чата — вход в приложение.\n"
+        "Кнопка FAQ под полем сообщения — ответы на частые вопросы."
+    )
 
 
 @router.message(F.chat.type == "private", F.text.in_(_FAQ_TEXTS))

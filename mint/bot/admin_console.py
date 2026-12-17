@@ -46,7 +46,7 @@ def kb(rows, back=True):
 async def commands(bot, uid):
     from bot.command_menu import ensure_admin_commands
 
-    await ensure_admin_commands(bot, uid)
+    await ensure_admin_commands(bot, uid, extras=settings.mint_extras_enabled)
 
 
 async def home(message, uid):
