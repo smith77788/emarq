@@ -502,7 +502,6 @@ _REG_WRAP = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <script>
 try {{
   var w = Telegram.WebApp; w.ready(); w.expand();
-  if (w.requestFullscreen) {{ try {{ w.requestFullscreen(); }} catch (e) {{}} }}
 }} catch (e) {{}}
 setTimeout(function(){{ location.replace("{url}"); }}, 60);
 </script></body></html>"""
@@ -519,7 +518,6 @@ _OAUTH_APP = """<!doctype html><html><head><meta charset="utf-8">
 (function(){
   var w=null,d="";
   try{ w=Telegram.WebApp; w.ready(); w.expand();
-       if(w.requestFullscreen){ try{ w.requestFullscreen(); }catch(e){} }
        d=w.initData||""; }catch(e){}
   function back(){ try{ w.close(); }catch(e){} document.getElementById("m").textContent="⚠️"; }
   if(!d){ back(); return; }
@@ -559,8 +557,8 @@ async def oauth_start(request: web.Request) -> web.Response:
 
 async def reg_page(request: web.Request) -> web.Response:
     """Full-screen wrapper opened as the Telegram WebApp: it loads
-    telegram-web-app.js, calls expand()/requestFullscreen() so the mini-app is
-    NOT half-height, then forwards to the real Binodex OAuth page (same state).
+    telegram-web-app.js, expands without hiding Telegram's header, then
+    forwards to the real Binodex OAuth page (same state).
     The lead registers on Binodex from their own device → Binodex sees their real
     IP → correct geo at the source."""
     state = request.query.get("state", "")
@@ -1777,8 +1775,9 @@ _REG_APP_PAGE = r"""<!doctype html><html lang="@@LANG@@" dir="@@DIR@@"><head><me
 var T=@@TJS@@, tg;
 const platformEntry = new URLSearchParams(location.search).get("entry") === "platform";
 const entryQuery = platformEntry ? "&entry=platform" : "";
-try{tg=Telegram.WebApp;tg.ready();tg.expand();
- if(tg.requestFullscreen){try{tg.requestFullscreen();}catch(e){}}}catch(e){}
+// Expand inside Telegram's own header. Immersive fullscreen survives the
+// same-WebView redirect and can put native Binodex controls under Telegram overlays.
+try{tg=Telegram.WebApp;tg.ready();tg.expand();}catch(e){}
 // Language safety-net: the button already carries ?lang=<lead lang>, but if that
 // ever differs from the lead's actual Telegram client language, switch to it.
 try{

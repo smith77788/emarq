@@ -298,3 +298,9 @@ def test_login_without_flag_falls_back_to_partner_api(oauth, monkeypatch):
     monkeypatch.setattr(oauth, "_is_our_trader", ours)
     assert asyncio.run(oauth._account_admitted(123456, 999, {"id": 999})) is True
     assert seen == [999]
+
+
+def test_legacy_binodex_launch_does_not_force_immersive_fullscreen(oauth):
+    for page in (oauth._REG_WRAP, oauth._OAUTH_APP):
+        assert "w.expand()" in page
+        assert "requestFullscreen" not in page
