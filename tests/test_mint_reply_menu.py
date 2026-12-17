@@ -1,0 +1,108 @@
+"""The shipped MINT runtime uses its own bot namespace; test its serialized keyboard offline."""
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+
+def test_native_mint_reply_menu(tmp_path):
+    script = r'''
+import asyncio
+import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+from aiogram.exceptions import TelegramBadRequest
+from aiogram.methods import SendMessage
+from bot import admin_console, registration as r
+from bot.i18n import all_variants, available_langs, set_current_lang
+from bot.premium_emoji import ALLOWED, CARD, HOUSE, PERSON, QUESTION, ROCKET
+
+
+class MenuTests(unittest.TestCase):
+    def setUp(self):
+        set_current_lang("ru")
+        r._kb_hints.clear()
+
+    def test_three_rows_and_native_styles(self):
+        dump = r.main_reply_kb().model_dump(exclude_none=True)
+        self.assertEqual([len(row) for row in dump["keyboard"]], [1, 2, 2])
+        self.assertTrue(dump["resize_keyboard"])
+        self.assertTrue(dump["is_persistent"])
+        self.assertEqual(dump["keyboard"][0][0],
+                         {"text": "Автотрейд · демо", "icon_custom_emoji_id": ROCKET, "style": "success"})
+        self.assertEqual([[button["icon_custom_emoji_id"] for button in row] for row in dump["keyboard"]],
+                         [[ROCKET], [CARD, PERSON], [HOUSE, QUESTION]])
+        live = r.main_reply_kb(False).keyboard[0][0]
+        self.assertEqual((live.text, live.style), ("Автотрейд · реал", "primary"))
+        owner = r.main_reply_kb(administrator=True)
+        self.assertEqual(owner.keyboard[-1][0].text, admin_console.TITLE)
+
+    def test_every_locale_routes_enhanced_and_plain_text_without_collisions(self):
+        groups = (("launch_demo", r._LAUNCH_TEXTS), ("topup", r._TOPUP_TEXTS),
+                  ("account", r._ACCOUNT_TEXTS), ("home", r._HOME_TEXTS), ("faq", r._FAQ_TEXTS))
+        for locale in available_langs():
+            set_current_lang(locale)
+            with self.subTest(locale=locale):
+                for demo in (False, True):
+                    for decorated in (False, True):
+                        btns = [b for row in r.main_reply_kb(demo, decorated=decorated).keyboard for b in row]
+                        for b, (_, candidates) in zip(btns, groups, strict=True):
+                            self.assertIn(b.text, candidates)
+                            self.assertEqual(sum(b.text in labels for _, labels in groups), 1)
+                            if decorated:
+                                self.assertIn(b.icon_custom_emoji_id, ALLOWED)
+                            else:
+                                self.assertIsNone(b.icon_custom_emoji_id)
+                                self.assertIsNone(b.style)
+        for name, matches in (*groups, ("launch_real", r._LAUNCH_TEXTS)):
+            self.assertTrue(all_variants("rbtn_" + name) <= matches)
+
+    def test_retry_only_a_confirmed_keyboard_rejection(self):
+        async def scenario(reason, retry):
+            bot = SimpleNamespace(send_message=AsyncMock())
+            bot.send_message.side_effect = [reason, SimpleNamespace(message_id=81)]
+            with patch.object(r, "get_lead", AsyncMock(return_value={"access_token_enc": "synthetic", "mode": "demo"})),                  patch.object(r, "set_platform_menu", AsyncMock()),                  patch.object(admin_console.access, "allowed", AsyncMock(return_value=False)):
+                await r._attach_reply_kb(bot, 41, 42)
+            self.assertEqual(bot.send_message.await_count, 2 if retry else 1)
+            if retry:
+                plain = bot.send_message.await_args.kwargs["reply_markup"]
+                self.assertEqual(plain.keyboard[0][0].text, "🚀 Автотрейд · демо")
+                self.assertNotIn("icon_custom_emoji_id", plain.model_dump(exclude_none=True)["keyboard"][0][0])
+                self.assertEqual(r._kb_hints[(41, 42)], 81)
+        def bad(text):
+            return TelegramBadRequest(method=SendMessage(chat_id=41, text="test"), message=text)
+        for error, retry in ((TimeoutError(), False),
+                             (bad("chat not found"), False),
+                             (bad("Bad Request: BUTTON_STYLE_INVALID"), True),
+                             (bad("Bad Request: custom emoji is not allowed"), True)):
+            asyncio.run(scenario(error, retry))
+
+    def test_native_menu_messages_do_not_dispatch_in_groups(self):
+        async def route_filters():
+            hooks = {h.callback.__name__: h for h in r.router.message.handlers}
+            for handler, text in (("kb_launch", "Автотрейд · демо"), ("kb_home", "Меню"),
+                                  ("kb_topup", "Пополнить"), ("kb_account", "Аккаунт"), ("kb_faq", "FAQ")):
+                for kind in ("private", "supergroup"):
+                    ok, _ = await hooks[handler].check(SimpleNamespace(text=text, chat=SimpleNamespace(type=kind)))
+                    self.assertEqual(ok, kind == "private", (handler, kind))
+        asyncio.run(route_filters())
+
+    def test_unregistered_non_admin_gets_no_persistent_menu(self):
+        async def scenario():
+            bot = SimpleNamespace(send_message=AsyncMock())
+            with patch.object(r, "get_lead", AsyncMock(return_value={})),                  patch.object(r, "set_platform_menu", AsyncMock()) as platform,                  patch.object(admin_console.access, "allowed", AsyncMock(return_value=False)):
+                await r._attach_reply_kb(bot, 71, 72)
+            bot.send_message.assert_not_awaited()
+            platform.assert_not_awaited()
+        asyncio.run(scenario())
+
+
+unittest.main()
+'''
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "mint"),
+           "DB_PATH": str(tmp_path / "mint.db"), "TELEGRAM_BOT_TOKEN": "123:test",
+           "TOKEN_ENCRYPTION_SECRET": os.environ["ENCRYPTION_KEY"]}
+    result = subprocess.run([sys.executable, "-c", script], cwd=tmp_path, env=env,
+                            text=True, capture_output=True, timeout=45)
+    assert result.returncode == 0, result.stdout + result.stderr
