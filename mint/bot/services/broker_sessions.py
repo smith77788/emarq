@@ -1,4 +1,4 @@
-"""One broker socket per lead who has the MINT trading screen open (Forex and friends).
+"""One broker socket per lead who has the MINT trading screen open (Forex, Futures, Predictions).
 
 A session opens on the first request from the mini app, keeps the book the socket pushes
 (account, positions, pending orders, deals, quotes) and closes after ``IDLE_S`` without a
@@ -92,6 +92,67 @@ class FxBook:
         return sorted(self.deals.values(), key=_deal_time, reverse=True)[:n]
 
 
+class FutBook:
+    """The futures book of one account (demo or real), exactly as the socket reported it.
+
+    ``positions`` are OPEN positions, ``orders`` the pending limit OPENS (no position yet),
+    ``closed`` the settled closing legs, deduplicated by id (docs: a reconnect replays them).
+    """
+
+    def __init__(self) -> None:
+        self.positions: dict[Any, dict[str, Any]] = {}
+        self.orders: dict[Any, dict[str, Any]] = {}
+        self.closed: dict[Any, dict[str, Any]] = {}
+        self.ready = False
+
+    def apply(self, event: str, data: Any) -> None:
+        d = data if isinstance(data, dict) else {}
+        if event == "positions":
+            self.positions = {r["id"]: r for r in _rows(d, "positions")}
+            self.orders = {r["id"]: r for r in _rows(d, "orders")}
+            self.ready = True
+        elif event == "closed.recent":
+            self._add_closed(_rows(d, "orders"))
+        elif event in ("position_opened", "position_update", "position_closed_part"):
+            pos = d.get("position")
+            if isinstance(pos, dict) and pos.get("id") is not None:
+                if str(pos.get("status") or "open").lower() == "open":
+                    self.positions[pos["id"]] = pos
+                else:
+                    self.positions.pop(pos["id"], None)
+            self._order(d.get("order"))
+        elif event == "position_closed":
+            order = d.get("order")
+            if isinstance(order, dict) and order.get("position_id") is not None:
+                self.positions.pop(order["position_id"], None)
+            self._order(order)
+        elif event == "order_update":
+            self._order(d.get("order"))
+
+    def _order(self, order: Any) -> None:
+        if not isinstance(order, dict) or order.get("id") is None:
+            return
+        if order.get("is_closing") is True:
+            if str(order.get("status") or "").lower() == "filled":
+                self._add_closed([order])
+            return
+        if order.get("position_id") is None and str(order.get("status") or "").lower() not in _DONE_ORDER:
+            self.orders[order["id"]] = order      # a resting limit OPEN
+        else:
+            self.orders.pop(order["id"], None)    # filled into a position, or cancelled
+
+    def _add_closed(self, rows: list[dict[str, Any]]) -> None:
+        for r in rows:
+            if r.get("id") is not None:
+                self.closed[r["id"]] = r
+        if len(self.closed) > _MAX_DEALS:
+            keep = sorted(self.closed.values(), key=_deal_time, reverse=True)[:_MAX_DEALS]
+            self.closed = {r["id"]: r for r in keep}
+
+    def recent_closed(self, n: int = 30) -> list[dict[str, Any]]:
+        return sorted(self.closed.values(), key=_deal_time, reverse=True)[:n]
+
+
 def _deal_time(r: dict[str, Any]) -> int:
     for k in ("closed_at", "close_time", "time", "created_at", "timestamp"):
         v = r.get(k)
@@ -105,6 +166,7 @@ class LeadSession:
         self.tg_id = tg_id
         self.sock = _socket_factory(settings.broker_ws_url, listener=self._on_event)
         self.fx = {m: FxBook() for m in MODES}
+        self.fut = {m: FutBook() for m in MODES}
         self.quotes: dict[int, dict[str, Any]] = {}
         self.fx_subs: set[int] = set()
         self.last_used = time.monotonic()
@@ -119,15 +181,19 @@ class LeadSession:
                     self.quotes[q["asset_id"]] = q
             return
         parts = name.split(".", 3)
-        if len(parts) == 4 and parts[0] == "user" and parts[1] in MODES and parts[2] == "forex":
-            self.fx[parts[1]].apply(parts[3], data)
+        if len(parts) == 4 and parts[0] == "user" and parts[1] in MODES:
+            if parts[2] == "forex":
+                self.fx[parts[1]].apply(parts[3], data)
+            elif parts[2] == "futures":
+                self.fut[parts[1]].apply(parts[3], data)
 
-    async def wait_ready(self, mode: str, timeout: float = 4.0) -> bool:
+    async def wait_ready(self, mode: str, timeout: float = 4.0, product: str = "forex") -> bool:
         """The post-auth snapshot arrives right after ``user.auth``; give it a moment."""
+        book = self.fut[mode] if product == "futures" else self.fx[mode]
         end = time.monotonic() + timeout
-        while not self.fx[mode].ready and time.monotonic() < end and not self.sock.closed:
+        while not book.ready and time.monotonic() < end and not self.sock.closed:
             await asyncio.sleep(0.1)
-        return self.fx[mode].ready
+        return book.ready
 
     async def fx_subscribe(self, assets: list[int]) -> None:
         new = [a for a in assets if a not in self.fx_subs]

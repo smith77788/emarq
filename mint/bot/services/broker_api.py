@@ -227,6 +227,11 @@ class BrokerApi:
         data = await self._request("GET", "/broker/pairs/forex")
         return data if isinstance(data, list) else data.get("pairs", data.get("data", []))
 
+    async def pairs_futures(self) -> list[dict[str, Any]]:
+        """Futures-tradable pairs (public). Quotes are not served here: see futures_quotes."""
+        data = await self._request("GET", "/broker/pairs/futures")
+        return data if isinstance(data, list) else data.get("pairs", data.get("data", []))
+
     async def chart(
         self, asset_id: int | str, interval: str = "1m", limit: int = 200,
         start_time: int | None = None,
