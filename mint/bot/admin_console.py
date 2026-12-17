@@ -43,10 +43,10 @@ def kb(rows, back=True):
     return Markup(inline_keyboard=buttons)
 
 
-async def commands(bot, uid):
+async def commands(bot, uid, language_code=None):
     from bot.command_menu import ensure_admin_commands
 
-    await ensure_admin_commands(bot, uid, extras=settings.mint_extras_enabled)
+    await ensure_admin_commands(bot, uid, extras=settings.mint_extras_enabled, language_code=language_code)
 
 
 async def home(message, uid):
@@ -103,9 +103,11 @@ async def entry(message: Message, state: FSMContext):
                              'Для первого подключения владельца: /admin_setup одноразовый_код. '
                              'Код выдаётся через управление проектом, не в публичном канале.')
         return
-    if message.chat.type == "private" and message.chat.id == message.from_user.id:
-        await commands(message.bot, message.from_user.id)
     await home(message, message.from_user.id)
+    # Optional network I/O must not create a new gap between the access check
+    # and rendering internal data. The command refresh checks the current role.
+    if message.chat.type == "private" and message.chat.id == message.from_user.id:
+        await commands(message.bot, message.from_user.id, message.from_user.language_code)
 
 
 @router.message(F.text == 'Открыть обучение', access.Staff())

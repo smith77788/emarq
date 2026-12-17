@@ -25,7 +25,7 @@ async def test_restore_public_commands_without_replacing_custom_list_or_menu(oau
     await commands.ensure_public_commands(bot)
     scope = bot.get_my_commands.await_args.kwargs["scope"]
     update = bot.set_my_commands.await_args.kwargs
-    assert scope.type == "all_private_chats"
+    assert scope.type == "default"
     assert update["scope"] == scope
     assert [entry.command for entry in update["commands"]] == ["start", "feedback", "help"]
     assert update["commands"][0] == custom
@@ -74,7 +74,7 @@ async def test_full_existing_command_list_is_not_truncated(oauth):
 async def test_admin_can_restore_own_scope_but_ordinary_user_cannot(oauth, monkeypatch):
     admin = importlib.import_module("bot.admin_console")
     bot = fake_bot([])
-    user = SimpleNamespace(id=42)
+    user = SimpleNamespace(id=42, language_code="ru-UA")
     msg = SimpleNamespace(from_user=user, chat=SimpleNamespace(type="private", id=42),
                           answer=AsyncMock(), bot=bot)
     state = SimpleNamespace(clear=AsyncMock())
@@ -93,6 +93,7 @@ async def test_admin_can_restore_own_scope_but_ordinary_user_cannot(oauth, monke
     await admin.entry(msg, state)
     update = bot.set_my_commands.await_args.kwargs
     assert update["scope"].type == "chat" and update["scope"].chat_id == 42
+    assert update["language_code"] == "ru"
     assert [entry.command for entry in update["commands"]] == ["admin", "start", "help"]
     home.assert_awaited_once_with(msg, 42)
     monkeypatch.setattr(admin.settings, "mint_extras_enabled", True)
@@ -109,19 +110,8 @@ async def test_admin_can_restore_own_scope_but_ordinary_user_cannot(oauth, monke
 
 
 @pytest.mark.asyncio
-async def test_default_both_preserved_and_never_updated_and_group_start_is_private(oauth, monkeypatch):
-    commands = importlib.import_module("bot.command_menu")
+async def test_group_start_does_not_load_a_personal_profile(oauth, monkeypatch):
     registration = importlib.import_module("bot.registration")
-    bot = fake_bot([])
-    bot.get_my_commands.side_effect = [[], [BotCommand(command="feedback", description="Мой текст")]]
-    await commands.ensure_public_commands(bot)
-    assert [c.kwargs["scope"].type for c in bot.get_my_commands.await_args_list] == [
-        "all_private_chats", "default",
-    ]
-    update = bot.set_my_commands.await_args.kwargs
-    assert update["scope"].type == "all_private_chats"
-    assert [entry.command for entry in update["commands"]] == ["feedback", "start", "help"]
-
     user_loader = AsyncMock()
     private_render = AsyncMock()
     monkeypatch.setattr(registration, "ensure_lead", user_loader)
@@ -133,3 +123,46 @@ async def test_default_both_preserved_and_never_updated_and_group_start_is_priva
     state.clear.assert_not_awaited()
     user_loader.assert_not_awaited()
     private_render.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_new_scoped_list_preserves_effective_localized_commands(oauth, monkeypatch):
+    menu = importlib.import_module("bot.command_menu")
+    access = importlib.import_module("bot.admin_access")
+    monkeypatch.setattr(access, "role", AsyncMock(return_value="editor"))
+    bot = fake_bot([])
+    existing = BotCommand(command="feedback", description="Мой текст")
+    bot.get_my_commands.side_effect = [[], [], [], [], [existing]]
+    await menu.ensure_admin_commands(bot, 42, extras=False, language_code="ru-UA")
+    scopes = [
+        (entry.kwargs["scope"].type, entry.kwargs.get("language_code"))
+        for entry in bot.get_my_commands.await_args_list
+    ]
+    assert scopes == [("chat", "ru"), ("chat", None), ("all_private_chats", "ru"),
+                      ("all_private_chats", None), ("default", "ru")]
+    update = bot.set_my_commands.await_args.kwargs
+    assert update["commands"][0] == existing
+    assert update["language_code"] == "ru"
+    assert not {"profit", "channel"} & {command.command for command in update["commands"]}
+
+
+@pytest.mark.asyncio
+async def test_admin_home_does_not_wait_for_command_refresh_or_write_after_revocation(oauth, monkeypatch):
+    admin = importlib.import_module("bot.admin_console")
+    user = SimpleNamespace(id=42, language_code="ru")
+    bot = fake_bot([])
+    msg = SimpleNamespace(from_user=user, chat=SimpleNamespace(type="private", id=42), bot=bot)
+    state = SimpleNamespace(clear=AsyncMock())
+    role = AsyncMock(return_value="editor")
+    monkeypatch.setattr(admin.access, "allowed", AsyncMock(return_value=True))
+    monkeypatch.setattr(admin.access, "role", role)
+
+    async def home(_msg, _uid):
+        # Simulate a revocation after the already-authorized view was rendered.
+        bot.get_my_commands.assert_not_awaited()
+        role.return_value = None
+
+    monkeypatch.setattr(admin, "home", home)
+    await admin.entry(msg, state)
+    bot.get_my_commands.assert_not_awaited()
+    bot.set_my_commands.assert_not_awaited()

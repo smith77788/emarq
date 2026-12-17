@@ -1,25 +1,30 @@
-"""Restore public slash suggestions without touching the Mini App menu button."""
+"""Restore slash suggestions without touching the Mini App menu button."""
 
 import asyncio
 import logging
+import re
 
 from aiogram.types import BotCommand, BotCommandScopeAllPrivateChats, BotCommandScopeChat, BotCommandScopeDefault
 
 logger = logging.getLogger(__name__)
-
 
 _PUBLIC_COMMANDS = (("start", "Открыть приложение"), ("help", "Помощь"))
 _ADMIN_COMMANDS = (("admin", "Администрирование BLACKBOX"), ("channel", "Канал и редактор"),
                    ("profit", "AI Profit Studio"), ("start", "Приложение"), ("help", "Помощь"))
 
 
-async def _ensure_commands(bot, scope, required, *, fallback_scope=None):
-    """Append missing commands without overwriting existing order or labels."""
+def _command_scope(scope, lang=None):
+    return {"scope": scope, **({"language_code": lang} if lang else {})}
+
+
+async def _ensure_commands(bot, scopes, required):
+    """Append missing entries to the effective list without changing wider scopes."""
     try:
         async with asyncio.timeout(5):
-            current = await bot.get_my_commands(scope=scope)
-            if not current and fallback_scope is not None:
-                current = await bot.get_my_commands(scope=fallback_scope)
+            for scope in scopes:
+                current = await bot.get_my_commands(**scope)
+                if current:
+                    break
             present = {entry.command for entry in current}
             missing = [
                 BotCommand(command=command, description=description)
@@ -31,22 +36,21 @@ async def _ensure_commands(bot, scope, required, *, fallback_scope=None):
             if len(current) + len(missing) > 100:
                 logger.warning("Telegram command limit reached; existing commands kept")
                 return
-            if await bot.set_my_commands(commands=[*current, *missing], scope=scope):
-                logger.info("Slash commands synchronized (scope=%s, added=%d)", scope.type, len(missing))
+            if await bot.set_my_commands(commands=[*current, *missing], **scopes[0]):
+                logger.info("Slash commands synchronized (scope=%s, added=%d)", scopes[0]["scope"].type, len(missing))
             else:
-                logger.warning("Telegram did not confirm public slash commands")
+                logger.warning("Telegram did not confirm slash commands")
     except Exception as exc:
-        logger.warning("Slash command synchronization failed (scope=%s): %s", scope.type, type(exc).__name__)
+        logger.warning("Slash command synchronization failed: %s", type(exc).__name__)
 
 
 async def ensure_public_commands(bot):
-    await _ensure_commands(
-        bot, BotCommandScopeAllPrivateChats(), _PUBLIC_COMMANDS,
-        fallback_scope=BotCommandScopeDefault(),
-    )
+    # Do not create a private-chat scope that would shadow existing localized
+    # BotFather lists. Both public handlers explicitly stay safe in groups.
+    await _ensure_commands(bot, [_command_scope(BotCommandScopeDefault())], _PUBLIC_COMMANDS)
 
 
-async def ensure_admin_commands(bot, uid, *, extras):
+async def ensure_admin_commands(bot, uid, *, extras, language_code=None):
     from bot.admin_access import role
 
     try:
@@ -56,7 +60,13 @@ async def ensure_admin_commands(bot, uid, *, extras):
         return
     if current_role not in {"owner", "editor"}:
         return
-    # /channel requires MINT extras; the profit studio is owner-only.
     omitted = (set() if extras else {"channel"}) | (set() if current_role == "owner" else {"profit"})
     required = tuple(item for item in _ADMIN_COMMANDS if item[0] not in omitted)
-    await _ensure_commands(bot, BotCommandScopeChat(chat_id=uid), required)
+    lang = (language_code or "").lower().split("-", 1)[0]
+    languages = [lang, None] if re.fullmatch("[a-z]{2}", lang) else [None]
+    scopes = [
+        _command_scope(scope, variant)
+        for scope in (BotCommandScopeChat(chat_id=uid), BotCommandScopeAllPrivateChats(), BotCommandScopeDefault())
+        for variant in languages
+    ]
+    await _ensure_commands(bot, scopes, required)
