@@ -53,10 +53,12 @@ BIND_PORT = 8090
 PAY_SDK_URL = "https://unpkg.com/@binopartner/pay-sdk@0.3.1/dist/index.js"
 # Deposit = Elements DepositForm (pay-sdk 0.3.4, card onramp framed in-app, ШЕФ 26.11), bundled
 # locally by web/paybuild/build.sh → web/pay_assets/. Withdraw stays on the iframe mount() above.
+# If the Elements form fails to load or mount, the page falls back to that iframe mount()
+# (Broker API → «Переход с iframe-виджета»: start with the iframe as the fallback).
 _PAY_ASSETS = Path(__file__).resolve().parent / "pay_assets"
 _INLINE_CARDS = Path(__file__).resolve().parents[2] / "assets" / "cards"
 # Rollout gate: non-empty → Elements only for these tg_ids (test first), empty → everyone.
-_ELEM_ONLY_FOR: frozenset[int] = frozenset({7109383291})
+_ELEM_ONLY_FOR: frozenset[int] = frozenset()
 
 
 def _pay_asset_url(name: str) -> str:
@@ -131,7 +133,7 @@ async def go_redirect(request: web.Request) -> web.Response:
 from bot.services.bot_links import is_telegram_link as _is_tg_link, manager_url as _manager_url  # noqa: E402
 
 
-_PAY_EVT = {"sdk_ok", "sdk_fail", "mount_ok", "frame_ok", "frame_timeout", "credited", "jserr", "fail", "pm", "close_app"}
+_PAY_EVT = {"sdk_ok", "sdk_fail", "mount_ok", "frame_ok", "frame_timeout", "el_fallback", "credited", "jserr", "fail", "pm", "close_app"}
 
 
 async def pay_evt(request: web.Request) -> web.Response:
@@ -410,7 +412,9 @@ _PAY_PAGE = """<!doctype html><html lang="{lang}"><head><meta charset="utf-8">
   (async () => {{
     try {{
       const endpoint = await endpointFor();
+      let elemOk = false;
       if (mode === "deposit" && ELEM_JS) {{
+       try {{
         // ШЕФ 26.11: депозит = своя форма Binodex Elements, карта (Coindisco) открывается ВНУТРИ апки
         let mountDeposit;
         try {{ ({{ mountDeposit }} = await import(ELEM_JS)); evt("sdk_ok", "elements"); }}
@@ -436,6 +440,14 @@ _PAY_PAGE = """<!doctype html><html lang="{lang}"><head><meta charset="utf-8">
           }},
         }});
         evt("mount_ok", "elements");
+        elemOk = true;
+       }} catch (e) {{
+        // Elements не загрузились / не смонтировались → прежнее окно Pay SDK (iframe) как запасное
+        evt("el_fallback", e && e.message);
+        const box = document.getElementById("pay"); while (box.firstChild) box.removeChild(box.firstChild);
+       }}
+      }}
+      if (elemOk) {{
         setTimeout(() => {{
           const ok = !!document.querySelector("#pay .bp-root, #pay iframe");
           evt(ok ? "frame_ok" : "frame_timeout", "elements");

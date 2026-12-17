@@ -61,6 +61,7 @@ _EXACT: dict[str, str] = {
     "app:pay:mount_ok": "✅ Віджет оплати: запущено",
     "app:pay:frame_ok": "✅ Віджет оплати: вікно Binodex з'явилось",
     "app:pay:frame_timeout": "❌ Віджет оплати: вікно Binodex НЕ з'явилось (12 с)",
+    "app:pay:el_fallback": "⚠️ Віджет оплати: нова форма не запустилась → запасне вікно",
     "app:pay:credited": "💎 Віджет оплати: ЗАРАХОВАНО",
     "app:pay:jserr": "❌ Віджет оплати: помилка JS",
     "app:pay:fail": "❌ Віджет оплати: збій запуску",
