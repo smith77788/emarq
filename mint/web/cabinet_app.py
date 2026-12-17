@@ -16,6 +16,8 @@ POST /api/cabinet/{action}    — {tgdata, ...}: подпись initData на К
                                  bot.services.broker_sessions): REST там только читает.
      copy_leaders / copy_leader / copy_mine / copy_start / copy_stop — копи-трейдинг
                                  (web.cabinet_copy): /broker/user/copy/*, только реальный счёт.
+     pr_events / pr_event / pr_book / pr_order / pr_cancel — рынки предсказаний (web.cabinet_predict):
+                                 каталог REST, цены — публичный сокет коэффициентов, сделки — сокет.
 
 Оформление MINT, с явной строкой, что счёт и деньги хранятся в Binodex. Только реальные данные
 API этого лида: ничего не досчитываем и не приукрашиваем. Токен — только на сервере.
@@ -37,10 +39,10 @@ from aiohttp import web
 
 from bot.config import settings
 from bot.db.database import get_lead, log_action
-from bot.services import bot_links, broker_sessions
+from bot.services import bot_links, broker_sessions, predict_odds
 from bot.services.auth import with_token
 from bot.services.broker_api import BrokerApi, BrokerError
-from web import cabinet_copy, cabinet_modes
+from web import cabinet_copy, cabinet_modes, cabinet_predict
 from web.cabinet_modes import (  # noqa: F401 — _open_locks/_recent_open re-exported for tests
     TradeRejected, _as_bool, _open_locks, _recent_open, once,
 )
@@ -51,7 +53,8 @@ _INITDATA_MAX_AGE_S = 6 * 3600   # кабинет держат открытым;
 _NO_STORE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
              "Referrer-Policy": "no-referrer"}
 _ACTIONS = {"me", "pairs", "chart", "trades", "open", "fx_pairs", "fx_state", "fx_order", "fx_close",
-            "copy_leaders", "copy_leader", "copy_mine", "copy_start", "copy_stop"}
+            "copy_leaders", "copy_leader", "copy_mine", "copy_start", "copy_stop",
+            "pr_events", "pr_event", "pr_book", "pr_order", "pr_cancel"}
 _UI = Path(__file__).with_name("cabinet_ui")
 _LOCALES_PATH = Path(__file__).resolve().parent.parent / "bot" / "i18n" / "cabinet_locales.json"
 _LOCALES: dict[str, dict[str, str]] = json.loads(_LOCALES_PATH.read_text(encoding="utf-8"))
@@ -311,11 +314,16 @@ async def handle(action: str, tg_id: int, lang: str, body: dict[str, Any]) -> di
         return await cabinet_modes.fx_close(tg_id, body)
     if action in _COPY:
         return await _COPY[action](tg_id, body)
+    if action in _PREDICT:
+        return await _PREDICT[action](tg_id, body, lang)
     raise KeyError(action)
 
 
 _COPY = {"copy_leaders": cabinet_copy.leaders, "copy_leader": cabinet_copy.leader,
          "copy_mine": cabinet_copy.mine, "copy_start": cabinet_copy.start, "copy_stop": cabinet_copy.stop}
+_PREDICT = {"pr_events": cabinet_predict.events, "pr_event": cabinet_predict.event,
+            "pr_book": cabinet_predict.book, "pr_order": cabinet_predict.order,
+            "pr_cancel": cabinet_predict.cancel}
 
 
 def register_cabinet_routes(
@@ -362,7 +370,7 @@ def register_cabinet_routes(
             logger.exception("cabinet %s failed tg=%s", action, tg_id)
             return web.json_response({"error": "server", "t": texts(lang), "links": links(lang)},
                                      status=500, headers=_NO_STORE)
-        if action in ("me", "open", "fx_order", "fx_close", "copy_start", "copy_stop"):
+        if action in ("me", "open", "fx_order", "fx_close", "copy_start", "copy_stop", "pr_order", "pr_cancel"):
             try:
                 detail = None
                 if action == "open" and isinstance(data.get("trade"), dict):
@@ -379,6 +387,12 @@ def register_cabinet_routes(
                     detail = f"copy leader={body.get('leader_id')} mode={body.get('sizing_mode')}"
                 elif action == "copy_stop":
                     detail = f"copy stop leader={body.get('leader_id')}"
+                elif action == "pr_order":
+                    detail = (f"predict {body.get('side')} market={body.get('market_id')} "
+                              f"outcome={body.get('outcome')} amount={body.get('amount')} "
+                              f"shares={body.get('shares')} demo={body.get('is_demo')}")
+                elif action == "pr_cancel":
+                    detail = f"predict cancel order={body.get('order_id')} demo={body.get('is_demo')}"
                 await log_action(tg_id, "app", f"cab:{action}", detail)
             except Exception as exc:  # noqa: BLE001 — трекинг не ломает кабинет
                 logger.debug("cabinet track failed tg=%s: %s", tg_id, exc)
@@ -386,6 +400,7 @@ def register_cabinet_routes(
 
     async def _close_sockets(_app: web.Application) -> None:
         await broker_sessions.close_all()
+        await predict_odds.close()
 
     app.on_cleanup.append(_close_sockets)
     app.router.add_get("/cabinet", page)

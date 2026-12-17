@@ -280,6 +280,22 @@ class BrokerApi:
     async def open_trade(self, token: str, payload: dict[str, Any]) -> dict[str, Any]:
         return await self._request("POST", "/broker/user/trades", token=token, json=payload)
 
+    # --- Prediction markets (catalog is public; the book is per user; trading is socket-only) ---
+    async def predict_events(self, **params: Any) -> dict[str, Any]:
+        return await self._request("GET", "/broker/predict/events", params=params)
+
+    async def predict_event(self, event_id: int, lang: str | None = None) -> dict[str, Any]:
+        return await self._request("GET", f"/broker/predict/events/{int(event_id)}",
+                                   params={"lang": lang} if lang else None)
+
+    async def predict_positions(self, token: str, *, is_demo: bool) -> dict[str, Any]:
+        return await self._request("GET", "/broker/user/predict/positions", token=token,
+                                   params={"is_demo": "true" if is_demo else "false"})
+
+    async def predict_orders(self, token: str, *, is_demo: bool, limit: int = 30) -> dict[str, Any]:
+        return await self._request("GET", "/broker/user/predict/orders", token=token,
+                                   params={"is_demo": "true" if is_demo else "false", "limit": limit})
+
     # --- Copy trading (REST, real account only) ---
     async def copy_leaders(self, token: str, *, period: str = "30d", limit: int = 30,
                            offset: int = 0) -> dict[str, Any]:
