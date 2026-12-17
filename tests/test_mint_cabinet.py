@@ -120,8 +120,8 @@ class CabinetTests(unittest.IsolatedAsyncioTestCase):
         BrokerApi._request = self._orig
         await self.client.close()
 
-    async def call(self, who, action='me', **extra):
-        r = await self.client.post('/api/cabinet/' + action, json={'tgdata': who, **extra})
+    async def call(self, who, endpoint='me', **extra):
+        r = await self.client.post('/api/cabinet/' + endpoint, json={'tgdata': who, **extra})
         return r.status, await r.json()
 
     def trade(self, **over):
