@@ -308,3 +308,31 @@ def test_legacy_binodex_launch_does_not_force_immersive_fullscreen(oauth):
     for page in (oauth._REG_WRAP, oauth._OAUTH_APP):
         assert "w.expand()" in page
         assert "requestFullscreen" not in page
+
+
+def test_platform_screen_lists_direct_section_links(oauth, monkeypatch):
+    # The section pages that opened when loaded directly in the Telegram window (PR #159).
+    monkeypatch.setattr(oauth.settings, "broker_platform_url", "https://binodex.app")
+    monkeypatch.setattr(oauth.settings, "partner_code", "fixture-ref")
+    monkeypatch.setattr(oauth.settings, "partner_ref_url", "")
+    monkeypatch.setattr(oauth.settings, "platform_app_url", "")
+    sections = oauth._platform_sections("ru")
+    base, alt = "https://binodex.app/trade", "https://binrus.org/trade"
+    q, qa = "?r=fixture-ref", "?r=fixture-ref&noredirect=1"
+    assert [href for _label, href, _alt in sections] == [
+        base + q, base + "/forex" + q, base + "/features" + q, base + "/predictions" + q,
+        base + "/profile" + q, "/pay-app?mode=withdraw&lang=ru", base + "/payments/support" + q,
+    ]
+    assert [a for _label, _href, a in sections] == [
+        alt + qa, alt + "/forex" + qa, alt + "/features" + qa, alt + "/predictions" + qa,
+        alt + "/profile" + qa, "", alt + "/payments/support" + qa,
+    ]
+    labels = [label for label, _href, _alt in sections]
+    assert labels[:4] == ["Options", "Forex", "Futures", "Predictions"]
+    page = oauth._reg_app_render("ru", False)
+    assert '<nav id="sections"><a href="https://binodex.app/trade?r=fixture-ref"' in page
+    assert 'href="/pay-app?mode=withdraw&amp;lang=ru"' in page
+    assert "@@SECTIONS@@" not in page
+    # No terminal configured: no section links at all.
+    monkeypatch.setattr(oauth.settings, "broker_platform_url", "http://insecure.invalid")
+    assert oauth._platform_sections("ru") == []
