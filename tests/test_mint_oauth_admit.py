@@ -148,21 +148,18 @@ def test_regular_lead_still_checked(oauth, monkeypatch):
     assert asyncio.run(oauth._account_admitted(123456, 999)) is False
 
 
-def test_platform_page_replaces_only_the_loaded_document(oauth):
+def test_platform_page_opens_terminal_in_telegram_browser_on_tap(oauth):
+    """Binodex's Profile / Withdraw / Support / Options fail inside any Telegram Mini App
+    webview, so inside the Mini App the terminal opens in Telegram's built-in browser,
+    only on a tap (openLink needs a user gesture); outside it the page just navigates."""
     page = oauth._PLAT_PAGE
-    assert 'location.replace(document.getElementById("terminal").href)' in page
     assert 'name="referrer" content="no-referrer"' in page
-    assert "openLink" not in page and "close()" not in page and "initData" not in page
-
-
-def test_platform_page_forwards_only_non_secret_telegram_launch_params(oauth):
-    """Без tgWebAppPlatform/Version терминал не понимает, что он в Mini App, и его
-    Профиль / Вывод / смена режима падают в WebView Telegram. Подписанный
-    tgWebAppData брокеру не уходит никогда."""
-    page = oauth._PLAT_PAGE
-    keep = '["tgWebAppPlatform", "tgWebAppVersion", "tgWebAppThemeParams", "tgWebAppFullscreen"]'
-    assert f"var keep = {keep}" in page
-    assert "tgWebAppData" not in page
+    assert 'if (!miniApp) { location.replace(a.href); return; }' in page
+    assert 'a.addEventListener("click"' in page
+    assert 'w.openLink(a.href, { try_instant_view: false })' in page
+    # never auto-closes the Mini App and never hands the signed launch data to the broker
+    assert page.count("w.close()") == 1 and 'back.addEventListener("click"' in page
+    assert "initData" not in page and "tgWebAppData" not in page and "location.hash" not in page
 
 
 def _reg_open(oauth, monkeypatch, lead):

@@ -214,36 +214,43 @@ async def out_generic(request: web.Request) -> web.Response:
 
 
 # This is the existing Telegram menu URL, including already-issued menu buttons.
-# Navigate this document, not Telegram.openLink (which opens a separate browser).
-# The signed launch data (tgWebAppData) belongs to our origin and never reaches the
-# broker. Only the non-secret launch parameters below are forwarded: without them
-# the terminal sees Telegram's webview bridge but cannot tell it runs as a Mini App,
-# so it skips its Telegram adaptations (swipe lock, viewport, theme). Reported
-# symptom: Profile / Withdraw / product switch fail in the Telegram webview
-# («Не удалось загрузить …») while the same screens work in a browser.
+# Inside the Mini App the terminal is NOT loaded in this webview: on binodex.app the
+# Profile / Withdraw / Support / product-switch screens fail in every Telegram Mini App
+# webview («Не удалось загрузить …», also in Binodex's own bot) while they work in a
+# browser. So the page offers one tap that opens the terminal in Telegram's built-in
+# browser (WebApp.openLink works only in response to a user tap, so no auto-open and
+# no self-close). Outside a Mini App (url buttons, plain browser) it just navigates.
+# The signed launch data stays on our origin; only the bare terminal URL is opened.
 _PLAT_PAGE = """<!doctype html><html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="referrer" content="no-referrer"><title>Торговая платформа</title></head>
-<body style="margin:24px;background:#0B0F0E;color:#e8edf5;font:16px system-ui">
-<p role="status">Открываем торговый терминал…</p>
-<a id="terminal" style="color:#3DF5A6" href="@@HREF@@">Перейти к терминалу</a>
+<meta name="referrer" content="no-referrer"><title>Торговая платформа</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>html,body{margin:0;height:100%;background:#0B0F0E;color:#e8edf5;font:16px system-ui,sans-serif}
+.w{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center}
+#terminal{display:block;width:100%;max-width:340px;padding:16px;border-radius:14px;background:#3DF5A6;color:#06120c;
+font-weight:700;font-size:18px;text-decoration:none}
+#hint{color:#9fb0c7;font-size:14px;line-height:1.45;max-width:340px}
+#back{color:#3DF5A6;font-size:15px;text-decoration:none;padding:8px}</style></head>
+<body><div class="w"><p role="status" id="status">Торговая платформа Binodex</p>
+<a id="terminal" href="@@HREF@@">Открыть платформу ↗</a>
+<div id="hint"></div><a id="back" href="#" hidden>Вернуться в бот</a></div>
 <script>
 (function () {
-  var keep = ["tgWebAppPlatform", "tgWebAppVersion", "tgWebAppThemeParams", "tgWebAppFullscreen"], out = [];
-  try {
-    location.hash.replace(/^#/, "").split("&").forEach(function (kv) {
-      var i = kv.indexOf("=");
-      if (i < 1) return;
-      var k = decodeURIComponent(kv.slice(0, i)), v = kv.slice(i + 1);
-      if (keep.indexOf(k) >= 0 && /^[A-Za-z0-9%._~-]{1,2048}$/.test(v)) out.push(k + "=" + v);
-    });
-  } catch (e) { out = []; }
-  if (out.length) {
-    var a = document.getElementById("terminal");
-    a.href = a.href.split("#")[0] + "#" + out.join("&");
-  }
+  var a = document.getElementById("terminal"), w = null;
+  try { w = window.Telegram && window.Telegram.WebApp; } catch (e) {}
+  var miniApp = !!(w && w.platform && w.platform !== "unknown");
+  if (!miniApp) { location.replace(a.href); return; }
+  try { w.ready(); } catch (e) {}
+  var hint = document.getElementById("hint"), back = document.getElementById("back");
+  a.addEventListener("click", function (ev) {
+    ev.preventDefault();
+    try { w.openLink(a.href, { try_instant_view: false }); }
+    catch (e) { location.href = a.href; return; }
+    hint.textContent = "Платформа открывается во встроенном браузере Telegram. Если ничего не произошло, нажми кнопку ещё раз.";
+    back.hidden = false;
+  });
+  back.addEventListener("click", function (ev) { ev.preventDefault(); try { w.close(); } catch (e) {} });
 })();
-location.replace(document.getElementById("terminal").href);
 </script></body></html>"""
 
 

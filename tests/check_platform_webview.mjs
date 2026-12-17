@@ -14,41 +14,58 @@ dst="https://broker.fixture.invalid/trade?mode=terminal"
 print(template.replace("@@DST@@",json.dumps(dst)).replace("@@HREF@@",html.escape(dst,quote=True)),end="")
 `;
 const body=execFileSync(process.env.PYTHON||'python3',['-c',extract],{encoding:'utf8'});
-for(const width of [320,390])test(width+'px opens the terminal in the original Telegram WebView without forwarding initData',async()=>{
+async function run(width, miniApp){
   const b=await chromium.launch(process.env.CHROME_BIN?{executablePath:process.env.CHROME_BIN}:{});
   try{
     const p=await b.newPage({viewport:{width,height:760},isMobile:true,hasTouch:true,serviceWorkers:'block'});
-    let brokerRequests=0, popup=0, referrer=null;
+    let brokerRequests=0, popup=0;
     p.on('popup',()=>popup++);
-    await p.addInitScript(sdk=>{
+    await p.addInitScript(mini=>{
+      window.__opened=[]; window.__closed=0;
       window.Telegram={WebApp:{
-        initData:'synthetic-private-proof',
+        initData:mini?'synthetic-private-proof':'', platform:mini?'android':'unknown',
         ready(){},expand(){},
-        openLink(){sessionStorage.setItem('external',sdk);},
-        close(){sessionStorage.setItem('closed',sdk);}
+        openLink(u,o){window.__opened.push([u,o]);},
+        close(){window.__closed++;}
       }};
-    },'called');
+    },miniApp);
     await p.route('**/*',async r=>{
       const u=new URL(r.request().url());
       if(u.origin===origin&&u.pathname==='/out/plat')return r.fulfill({contentType:'text/html',headers:{'Referrer-Policy':'no-referrer'},body});
       if(u.origin===broker&&u.pathname==='/trade'){
-        brokerRequests++; referrer=r.request().headers().referer||null;
+        brokerRequests++;
         return r.fulfill({contentType:'text/html',body:'<!doctype html><h1>Trading terminal fixture</h1>'});
       }
       if(u.hostname==='telegram.org')return r.fulfill({contentType:'text/javascript',body:''});
       return r.abort();
     });
-    const theme=encodeURIComponent('{"bg_color":"#000000"}');
-    await p.goto(origin+'/out/plat?u=42&h=fixture#tgWebAppData=synthetic-private-proof&tgWebAppVersion=8.0&tgWebAppPlatform=ios&tgWebAppThemeParams='+theme+'&tgWebAppBotInline=1');
-    await p.waitForURL(u=>u.href.startsWith(target),{timeout:3000});
-    // Non-secret launch params reach the terminal so it runs in Telegram mode;
-    // the signed launch data and unknown keys never do.
-    assert.equal(new URL(p.url()).hash,'#tgWebAppVersion=8.0&tgWebAppPlatform=ios&tgWebAppThemeParams='+theme);
-    assert.ok(!p.url().includes('synthetic-private-proof'));
-    assert.equal(referrer,null);
-    assert.equal(await p.getByText('Trading terminal fixture',{exact:true}).isVisible(),true);
-    assert.equal(brokerRequests,1);
-    assert.equal(popup,0);
-    assert.equal(p.context().pages().length,1);
-  }finally{await b.close();}
-});
+    await p.goto(origin+'/out/plat?u=42&h=fixture#tgWebAppData=synthetic-private-proof&tgWebAppPlatform=android');
+    return {p,b,state:()=>({brokerRequests,popup})};
+  }catch(e){await b.close();throw e;}
+}
+for(const width of [320,390]){
+  test(width+'px Mini App: terminal opens in the Telegram browser on tap, never in this webview',async()=>{
+    const {p,b,state}=await run(width,true);
+    try{
+      await p.waitForTimeout(500);
+      assert.equal(new URL(p.url()).origin,origin);
+      assert.deepEqual(await p.evaluate(()=>window.__opened),[]);   // no auto-open
+      await p.getByText('Открыть платформу ↗').tap();
+      assert.deepEqual(await p.evaluate(()=>window.__opened),[[target,{try_instant_view:false}]]);
+      assert.equal(await p.evaluate(()=>window.__closed),0);
+      assert.equal(state().brokerRequests,0);
+      assert.equal(state().popup,0);
+      await p.getByText('Вернуться в бот').tap();
+      assert.equal(await p.evaluate(()=>window.__closed),1);
+    }finally{await b.close();}
+  });
+  test(width+'px outside a Mini App the page navigates straight to the terminal without launch data',async()=>{
+    const {p,b,state}=await run(width,false);
+    try{
+      await p.waitForURL(target,{timeout:3000});
+      assert.equal(new URL(p.url()).hash,'');
+      assert.equal(state().brokerRequests,1);
+      assert.equal(await p.getByText('Trading terminal fixture',{exact:true}).isVisible(),true);
+    }finally{await b.close();}
+  });
+}
