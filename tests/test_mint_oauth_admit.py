@@ -154,25 +154,12 @@ def test_platform_page_opens_terminal_in_telegram_browser_on_tap(oauth):
     only on a tap (openLink needs a user gesture); outside it the page just navigates."""
     page = oauth._PLAT_PAGE
     assert 'name="referrer" content="no-referrer"' in page
-    assert 'location.replace(a.href); return;' in page
+    assert 'if (!miniApp) { location.replace(a.href); return; }' in page
     assert 'a.addEventListener("click"' in page
-    assert 'w.openLink(open, { try_instant_view: false })' in page
-    # outside the Mini App on Android: hand the terminal to the phone's browser, fall back after 1.5 s
-    assert '/Android/i.test(' in page and 'location.href = intent;' in page
-    assert 'if (!document.hidden) location.replace(a.href); }, 1500)' in page
+    assert 'w.openLink(a.href, { try_instant_view: false })' in page
     # never auto-closes the Mini App and never hands the signed launch data to the broker
     assert page.count("w.close()") == 1 and 'back.addEventListener("click"' in page
     assert "initData" not in page and "tgWebAppData" not in page and "location.hash" not in page
-
-
-def test_platform_android_intent_keeps_the_exact_terminal_url(oauth):
-    url = "https://binodex.app/trade?r=XUQ4th"
-    intent = oauth._android_intent(url)
-    assert intent == ("intent://binodex.app/trade?r=XUQ4th#Intent;scheme=https;"
-                      "action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;"
-                      "S.browser_fallback_url=https%3A%2F%2Fbinodex.app%2Ftrade%3Fr%3DXUQ4th;end")
-    assert oauth._android_intent("http://binodex.app/trade") == "http://binodex.app/trade"
-    assert oauth._android_intent("javascript:alert(1)") == "javascript:alert(1)"
 
 
 def _reg_open(oauth, monkeypatch, lead):
