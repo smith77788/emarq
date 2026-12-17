@@ -23,7 +23,7 @@ logger = logging.getLogger("binodex.admin_app")
 _INITDATA_MAX_AGE_S = 6 * 3600   # панель держат открытой долго; роль всё равно проверяется каждый раз
 _STAFF = {"me", "overview", "attention", "channel", "channel_toggle"}
 _OWNER = {"leads", "lead", "stats", "system", "audit", "roles", "role_set", "links", "link_set", "link_reset",
-          "flags", "flag_set", "flag_reset", "halt",
+          "flags", "flag_set", "flag_reset", "halt", "notify_test", "notify_test_target", "notify_test_send",
           "mints_adjust", "note_add", "ban", "lead_message", "bc_audience", "bc_test", "bc_start", "bc_cancel",
           "bc_list", "export_csv", "backup", "env", "profit_config", "profit_capture", "profit_trades", "profit_bx_trades", "profit_generate", "profit_prepare", "profit_send", "profit_history", "profit_open", "profit_cancel", "profit_save", "channel_connect", "channel_schedule", "channel_queue_action", "channel_metrics", "content_config", "content_policy", "content_create", "content_schedule", "content_unschedule"}
 _NO_STORE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"}
@@ -196,12 +196,40 @@ async def handle(action: str, uid: int, role: str, body: dict) -> dict:
             await runtime_flags.set_flag(key, on, uid)
             await access.audit(uid, f"flag_{'on' if on else 'off'}:{key}")
         return _flags_payload()
+    if action in {"notify_test", "notify_test_target", "notify_test_send"}:
+        return await _notify_test(action, uid, body)
     if action == "halt":
         on = bool(body.get("on"))
         await runtime_flags.set_flag(runtime_flags.HALT, on, uid)
         await access.audit(uid, "pushes_halt" if on else "pushes_resume")
         return _flags_payload()
     return {"error": "Неизвестное действие"}
+
+
+async def _notify_test(action: str, uid: int, body: dict) -> dict:
+    """Ручная проверка уведомлений: одно сообщение выбранного типа — только на сохранённый
+    тестовый ID владельца (ID берётся из базы, не из запроса), мимо тумблеров и стоп-крана."""
+    from bot.services import notify_test as nt
+    extra: dict = {}
+    if action == "notify_test_target":
+        try:
+            target = await nt.set_target(uid, body.get("tg_id"))
+        except ValueError as exc:
+            return {"error": str(exc)}
+        await access.audit(uid, "notify_test_target", target)
+        extra = {"saved": True}
+    target = await nt.get_target(uid)
+    if action == "notify_test_send":
+        kind = str(body.get("kind", ""))
+        if kind not in nt.KINDS:
+            return {"error": "Неизвестный тип уведомления"}
+        if target is None:
+            return {"error": "Сначала сохрани тестовый Telegram ID"}
+        opts = {k: body.get(k) for k in ("variant", "post_kind", "lang") if body.get(k) not in (None, "")}
+        extra = {"kind": kind, "result": await nt.send(kind, target, opts)}
+        await access.audit(uid, f"notify_test:{kind}:{extra['result']['status']}", target)
+    return {"target": target, "kinds": [{"key": k, "title": t, "hint": h} for k, (t, h) in nt.KINDS.items()],
+            "channel_kinds": list(nt.CHANNEL_KINDS)} | extra
 
 
 def register_admin_routes(app: web.Application, *, verify: Callable, user_id: Callable) -> None:

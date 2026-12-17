@@ -528,6 +528,55 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
         st,latest=await self.call('owner','content_config')
         self.assertEqual(latest['deliveries'][0]['status'],'sent')
 
+    async def test_notify_test_only_to_saved_owner_target(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from aiogram.exceptions import TelegramForbiddenError
+        from bot.services import silent_push
+        # owner-only; editors and forged callers cannot send or set the target
+        self.assertEqual((await self.call('editor', 'notify_test'))[0], 403)
+        self.assertEqual((await self.call('editor', 'notify_test_send', kind='silent'))[0], 403)
+        st, d = await self.call('owner', 'notify_test')
+        self.assertIsNone(d['target'])
+        keys = [k['key'] for k in d['kinds']]
+        self.assertIn('wheel', keys); self.assertIn('silent', keys); self.assertIn('channel_post', keys)
+        for banned in ('result', 'warm', 'promo'):          # fabricated-results / unverified-claim pushes stay out
+            self.assertNotIn(banned, keys)
+            st, d = await self.call('owner', 'notify_test_send', kind=banned)
+            self.assertIn('error', d)
+        # nothing is sent before a target is saved
+        st, d = await self.call('owner', 'notify_test_send', kind='silent')
+        self.assertIn('ID', d['error'])
+        st, d = await self.call('owner', 'notify_test_target', tg_id='-1001')
+        self.assertIn('error', d)
+        st, d = await self.call('owner', 'notify_test_target', tg_id='abc')
+        self.assertIn('error', d)
+        st, d = await self.call('owner', 'notify_test_target', tg_id=' 777 ')
+        self.assertEqual(d['target'], 777); self.assertTrue(d['saved'])
+        flags_before = (await self.call('owner', 'flags'))[1]
+        bot = SimpleNamespace(session=SimpleNamespace(close=AsyncMock()), send_message=AsyncMock())
+        with patch.object(admin_ops, '_bot', return_value=bot), patch.object(silent_push, 'GAP_S', 0):
+            # a tg_id in the request body is ignored: the saved target is the only recipient
+            st, d = await self.call('owner', 'notify_test_send', kind='silent', tg_id=555)
+        self.assertEqual(d['result']['status'], 'delivered')
+        self.assertEqual(d['target'], 777)
+        self.assertEqual(bot.send_message.await_count, 3)
+        self.assertEqual({c.args[0] for c in bot.send_message.await_args_list}, {777})
+        bot.session.close.assert_awaited()
+        # Telegram refusal is shown, not raised
+        bot.send_message = AsyncMock(side_effect=TelegramForbiddenError(method=None, message='Forbidden: bot was blocked by the user'))
+        with patch.object(admin_ops, '_bot', return_value=bot):
+            st, d = await self.call('owner', 'notify_test_send', kind='silent')
+        self.assertEqual(d['result']['status'], 'error')
+        self.assertIn('blocked', d['result']['detail'])
+        # toggles untouched, every attempt in the audit log
+        self.assertEqual((await self.call('owner', 'flags'))[1], flags_before)
+        st, a = await self.call('owner', 'audit')
+        acts = [x['action'] for x in a['items']]
+        self.assertIn('notify_test:silent:delivered', acts)
+        self.assertIn('notify_test:silent:error', acts)
+        self.assertIn('notify_test_target', acts)
+
     async def test_page_shell(self):
         text = await (await self.client.get('/admin-app')).text()
         self.assertIn('const SECTIONS=', text); self.assertIn('id="psgenerate"',text); self.assertIn('profit_history',text); self.assertNotIn('/*__JS__*/', text); self.assertNotIn('/*__CSS__*/', text)

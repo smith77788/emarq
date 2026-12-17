@@ -157,14 +157,35 @@ function drawBc(v,b){let box=v.querySelector("#bc");if(!box){box=document.create
  clearTimeout(window._bcT);if(b.items.some(x=>x.status==="sending"))window._bcT=setTimeout(async()=>{if(TAB==="push"&&document.contains(box))drawBc(v,await api("bc_list"))},4000)}
 
 // ─────────── Тумблеры ───────────
-async function flags(v){drawFlags(v,await api("flags"))}
-function drawFlags(v,d){v.innerHTML=`<div class="card"><div class="row"><div class="t"><div><b>${d.halted?"🛑 Стоп-кран включён":"Стоп-кран"}</b></div><div class="mut">Мгновенно останавливает все автоматические пуши, не меняя тумблеры.</div></div>
+async function flags(v){drawFlags(v,await api("flags"));const t=document.createElement("div");v.appendChild(t);await notifyTest(t)}
+function drawFlags(v,d){const keep=v.querySelector("#nt");v.innerHTML=`<div class="card"><div class="row"><div class="t"><div><b>${d.halted?"🛑 Стоп-кран включён":"Стоп-кран"}</b></div><div class="mut">Мгновенно останавливает все автоматические пуши, не меняя тумблеры.</div></div>
  <button id="halt" class="sm ${d.halted?"ghost":"red"}">${d.halted?"Снять":"Остановить"}</button></div></div>
  <h2>Автоматические рассылки</h2><div class="card">${d.items.map(x=>`<div class="row"><div class="t"><div>${esc(x.title)}</div><div class="mut">${x.on?"включено":"выключено"}${d.halted&&x.on?" · на паузе стоп-краном":""}</div></div>
  <label class="sw"><input type="checkbox" data-k="${x.key}" ${x.on?"checked":""}><span></span></label></div>`).join("")}</div>`;
  v.querySelector("#halt").onclick=async()=>{const on=!d.halted;if(on&&!await ask("Остановить ВСЕ рассылки?"))return;haptic();drawFlags(v,await api("halt",{on}));toast(on?"Рассылки остановлены":"Рассылки возобновлены");refreshAttention()};
  v.querySelectorAll(".sw input").forEach(i=>i.onchange=async()=>{const x=d.items.find(z=>z.key===i.dataset.k);
-  if(i.checked&&!await ask(`Включить «${x.title}»? Бот начнёт слать эти пуши лидам.`)){i.checked=false;return}haptic();drawFlags(v,await api("flag_set",{key:x.key,on:i.checked}));toast("Сохранено")})}
+  if(i.checked&&!await ask(`Включить «${x.title}»? Бот начнёт слать эти пуши лидам.`)){i.checked=false;return}haptic();drawFlags(v,await api("flag_set",{key:x.key,on:i.checked}));toast("Сохранено")});
+ if(keep)v.appendChild(keep)}
+
+// Ручная проверка: одно уведомление выбранного типа — только на сохранённый тестовый ID (сервер берёт ID из базы).
+const NT_OPTS={wheel:[["1","Вариант 1"],["2","Вариант 2"],["3","Вариант 3"]],channel_invite:[["1","Вариант 1"],["2","Вариант 2"]]};
+const NT_POST={morning:"утренний",series:"серия",daystats:"статистика за вчера",daytrades:"сделки за вчера",weekstats:"неделя",promo:"промокод"};
+async function notifyTest(box){box.id="nt";drawNotify(box,await api("notify_test"))}
+function drawNotify(box,d){const opt=x=>x.key==="channel_post"?d.channel_kinds.map(k=>[k,NT_POST[k]||k]):NT_OPTS[x.key];
+ box.innerHTML=`<h2>Проверка доставки</h2><div class="card"><div class="mut" style="margin-bottom:6px">Каждая кнопка шлёт ОДНО уведомление этого типа только на твой тестовый аккаунт — мимо тумблеров и стоп-крана. Лидам и в канал ничего не уходит. Аккаунт должен один раз нажать /start в боте.</div>
+ <div class="line" style="margin-top:0"><input id="ntid" inputmode="numeric" placeholder="Telegram ID тестового аккаунта" value="${esc(d.target||"")}" autocomplete="off"><button class="sm" id="ntsave">Сохранить</button></div>
+ <div class="mut" style="margin-top:4px">${d.target?"Получатель проверок: "+esc(d.target):"Тестовый ID не сохранён — кнопки неактивны."}</div></div>
+ <div class="card">${d.kinds.map(x=>{const o=opt(x);return `<div class="row"><div class="t"><div>${esc(x.title)}</div><div class="mut">${esc(x.hint)}</div><div class="mut" data-res="${x.key}"></div></div>
+ ${o?`<select data-o="${x.key}" style="width:auto;margin-right:6px">${o.map(([k,l])=>`<option value="${esc(k)}">${esc(l)}</option>`).join("")}</select>`:""}
+ <button class="sm" data-send="${x.key}" ${d.target?"":"disabled"}>Отправить</button></div>`}).join("")}</div>`;
+ box.querySelector("#ntsave").onclick=async()=>{const r=await api("notify_test_target",{tg_id:box.querySelector("#ntid").value});if(r.saved){haptic();toast("Тестовый ID сохранён");drawNotify(box,r)}};
+ box.querySelectorAll("[data-send]").forEach(b=>b.onclick=async()=>{const k=b.dataset.send,sel=box.querySelector(`[data-o="${k}"]`),res=box.querySelector(`[data-res="${k}"]`);
+  const extra={kind:k};if(sel)extra[k==="channel_post"?"post_kind":"variant"]=sel.value;
+  b.disabled=true;res.textContent="Отправляю…";
+  try{const r=await api("notify_test_send",extra,true);if(r.error){res.textContent="⚠️ "+r.error;return}
+   const x=r.result,when=new Date().toLocaleTimeString("ru-RU",{timeZone:"Europe/Kyiv",hour:"2-digit",minute:"2-digit"});
+   res.innerHTML=x.status==="delivered"?`<span style="color:var(--ok)">✅ Доставлено в ${esc(when)}</span>${x.detail?" · "+esc(x.detail):""}`:`<span style="color:var(--bad)">❌ ${esc(x.detail)}</span>`;haptic()}
+  catch(e){res.textContent="⚠️ "+e.message}finally{b.disabled=false}})}
 
 // ─────────── Ссылки ───────────
 async function links(v){drawLinks(v,await api("links"))}
