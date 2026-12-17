@@ -44,14 +44,19 @@ async function run(width, miniApp){
   }catch(e){await b.close();throw e;}
 }
 for(const width of [320,390]){
-  test(width+'px Mini App: «Платформа» goes straight to the terminal, no intermediate tap',async()=>{
+  test(width+'px Mini App: terminal opens in the Telegram browser on tap, never in this webview',async()=>{
     const {p,b,state}=await run(width,true);
     try{
-      await p.waitForURL(target,{timeout:3000});
-      assert.equal(new URL(p.url()).hash,'');                        // launch data stays on our origin
-      assert.equal(state().brokerRequests,1);
+      await p.waitForTimeout(500);
+      assert.equal(new URL(p.url()).origin,origin);
+      assert.deepEqual(await p.evaluate(()=>window.__opened),[]);   // no auto-open
+      await p.getByText('Открыть платформу ↗').tap();
+      assert.deepEqual(await p.evaluate(()=>window.__opened),[[target,{try_instant_view:false}]]);
+      assert.equal(await p.evaluate(()=>window.__closed),0);
+      assert.equal(state().brokerRequests,0);
       assert.equal(state().popup,0);
-      assert.equal(await p.getByText('Trading terminal fixture',{exact:true}).isVisible(),true);
+      await p.getByText('Вернуться в бот').tap();
+      assert.equal(await p.evaluate(()=>window.__closed),1);
     }finally{await b.close();}
   });
   test(width+'px outside a Mini App the page navigates straight to the terminal without launch data',async()=>{
