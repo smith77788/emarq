@@ -104,3 +104,9 @@ svg text{fill:var(--mut);font-size:9px}
 .ps-full-dialog button{position:sticky;top:0;min-height:42px}
 @media(max-width:759px){.ps-compact .ps-form,.ps-compact .ps-preview{display:contents}.ps-compact #psresult{grid-row:2}.ps-compact #pspost{grid-row:3}.ps-compact #pshistoryBox{grid-row:4}}
 @media(prefers-reduced-motion:reduce){.ps-compact *{scroll-behavior:auto!important}}
+.ps-trades{display:grid;gap:4px;max-height:340px;overflow-y:auto;overscroll-behavior:contain;border:1px solid var(--line);border-radius:10px;padding:6px}
+.ps-trade{display:grid!important;grid-template-columns:22px 1fr auto;grid-template-areas:"c tm pf" "c pr am";column-gap:8px;row-gap:1px;align-items:center;padding:6px 4px;border-bottom:1px solid var(--line);font-size:13px!important;color:var(--tx)!important}
+.ps-trade:last-child{border-bottom:0}.ps-trade input{grid-area:c;min-height:0!important;width:18px;height:18px}
+.ps-trade .tm{grid-area:tm;color:var(--mut);font-size:12px}.ps-trade .pr{grid-area:pr;font-weight:600}
+.ps-trade .am{grid-area:am;color:var(--mut);text-align:right;font-size:12px}.ps-trade .pf{grid-area:pf;text-align:right;font-weight:700}
+.ps-trade .pf.win{color:var(--ok)}.ps-trade .pf.loss{color:var(--bad)}.ps-trade .pf.refund{color:var(--mut)}
