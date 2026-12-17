@@ -553,6 +553,25 @@ def render_table(s: Summary, out: str | Path, lang: str = "en", *,
     return _history_screen(s, out, lang, pairs, sample, MAX_TABLE_ROWS)
 
 
+
+def _nice_step(span: Decimal, target: int = 4) -> Decimal:
+    raw = span / target if span > 0 else Decimal(1)
+    mag = Decimal(10) ** (len(str(int(raw))) - 1) if raw >= 1 else Decimal("0.01")
+    for m in (1, 2, Decimal("2.5"), 5, 10):
+        if raw <= mag * m:
+            return mag * m
+    return mag * 10
+
+
+def _axis(lo: Decimal, hi: Decimal) -> tuple[Decimal, Decimal, Decimal]:
+    """Round axis bounds and step for the desk chart (exact Decimal)."""
+    step = _nice_step(hi - lo)
+    a = (lo / step).to_integral_value(rounding="ROUND_FLOOR") * step
+    b = (hi / step).to_integral_value(rounding="ROUND_CEILING") * step
+    if a == b:
+        b = a + step
+    return a, b, step
+
 def _area_chart(c: Canvas, s: Summary, x0, y0, x1, y1, lang: str) -> None:
     """``price-chart.tsx`` look: chart-stage backdrop, primary area series (0.28 → 0.02 fill),
     right price scale with #2b3139 border and #848e9c text, last-value label."""
@@ -570,7 +589,7 @@ def _area_chart(c: Canvas, s: Summary, x0, y0, x1, y1, lang: str) -> None:
         pts_v += [(ts, pts_v[-1][1]), (ts, v)]
     lo = min(v for _, v in pts_v)
     hi = max(v for _, v in pts_v)
-    a, b, step = base._axis(lo, hi)
+    a, b, step = _axis(lo, hi)
     span = float(b - a) or 1.0
 
     def X(ts: float) -> float:

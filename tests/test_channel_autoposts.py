@@ -308,6 +308,51 @@ class Autoposts(unittest.IsolatedAsyncioTestCase):
         await cp.cb_postnow(cq)                                          # a second press does nothing
         self.assertEqual(self.bot.send_message.await_count, 2)
 
+    async def test_postnow_text_edit_before_and_after_publishing(self):
+        settings.admin_tg_ids = "4242"
+        settings.channel_results_buids = "555"
+        settings.channel_posts_targets = "@test_chan:ru"
+        await add(21, 555, 300, 270, int(time.time() - 600), demo=1)
+        self.bot.edit_message_caption = AsyncMock()
+        self.bot.edit_message_text = AsyncMock()
+        msg = SimpleNamespace(from_user=SimpleNamespace(id=4242), chat=SimpleNamespace(type="private"),
+                              answer=AsyncMock(), answer_photo=AsyncMock(), bot=self.bot)
+        await cp.cmd_postnow(msg, SimpleNamespace(args="series demo"))
+        kb = msg.answer.await_args.kwargs["reply_markup"]
+        edit = kb.inline_keyboard[1][0].callback_data
+        self.assertTrue(edit.startswith("cpe:p:"))
+        cq = SimpleNamespace(from_user=SimpleNamespace(id=4242), data=edit, answer=AsyncMock(),
+                             message=SimpleNamespace(answer=AsyncMock(), edit_text=AsyncMock()), bot=self.bot)
+        await cp.cb_edit(cq)
+        new = SimpleNamespace(from_user=SimpleNamespace(id=4242), chat=SimpleNamespace(type="private"),
+                              text="Мой текст", html_text="<b>Мой текст</b>", answer=AsyncMock(),
+                              answer_photo=AsyncMock(), bot=self.bot)
+        self.assertTrue(cp._awaiting_edit(new))
+        await cp.on_edit_text(new)
+        cap = new.answer_photo.await_args.kwargs["caption"]
+        self.assertIn("<b>Мой текст</b>", cap)
+        self.assertIn("Демо-счёт", cap)                 # a demo post keeps its demo mark after an edit
+        go = new.answer.await_args.kwargs["reply_markup"].inline_keyboard[0][0].callback_data
+        cq.data = go
+        await cp.cb_postnow(cq)
+        sent_cap = self.bot.send_photo.await_args.kwargs["caption"]
+        self.assertIn("Мой текст", sent_cap)
+        after = cq.message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard[0][0].callback_data
+        self.assertTrue(after.startswith("cpe:c:"))
+        cq.data = after
+        await cp.cb_edit(cq)
+        fix = SimpleNamespace(from_user=SimpleNamespace(id=4242), chat=SimpleNamespace(type="private"),
+                              text="Исправил", html_text="Исправил, демо", answer=AsyncMock(), bot=self.bot)
+        await cp.on_edit_text(fix)
+        kw = self.bot.edit_message_caption.await_args.kwargs
+        self.assertEqual((kw["chat_id"], kw["message_id"]), ("@test_chan", 6))
+        self.assertIn("Исправил, демо", kw["caption"])
+        self.assertIsNotNone(kw["reply_markup"])        # the post keeps its buttons
+        stranger = SimpleNamespace(from_user=SimpleNamespace(id=1), chat=SimpleNamespace(type="private"),
+                                   text="x", html_text="x")
+        self.assertFalse(cp._awaiting_edit(stranger))
+        cp._pending.clear(); cp._published.clear(); cp._editing.clear()
+
     async def test_postnow_one_chat_and_language_and_cancel(self):
         settings.admin_tg_ids = "4242"
         settings.channel_results_buids = "555"

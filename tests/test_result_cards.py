@@ -204,6 +204,46 @@ class Desk(unittest.TestCase):
         for poly in polys:
             self.assertTrue(all(8 <= x <= 24 and 7.9 <= y <= 25.1 for x, y in poly))
 
+class AppLook(unittest.TestCase):
+    def test_chart_points_are_exact_and_end_at_net(self):
+        ts = [T(i, "270" if i % 4 else "-300", 1765900000 + 1800 * i, "300") for i in range(1, 9)]
+        s = summarize(ts, day="2025-12-16")
+        pts, labels, tip = cards._buckets(s, "en")
+        self.assertEqual(pts[0][1], Decimal(0))
+        self.assertEqual(pts[-1][1], s.net)
+        self.assertTrue(all(isinstance(v, Decimal) for _, v in pts))
+        self.assertTrue(labels and tip.endswith(":00"))
+
+    def test_app_demo_keeps_its_mark(self):
+        from dataclasses import replace
+        ts = [T(i, "90", 1765900000 + 40 * i) for i in range(1, 4)]
+        real = cards.render_series(summarize(ts), Path("ar.png"), "ru", pairs=PAIRS)
+        demo = cards.render_series(summarize([replace(t, is_demo=True) for t in ts], demo=True),
+                                   Path("ad.png"), "ru", pairs=PAIRS)
+        with Image.open(real) as a, Image.open(demo) as b:
+            self.assertNotEqual(a.tobytes(), b.tobytes())
+
+class PostEdit(unittest.TestCase):
+    def test_marks_are_kept_on_edit(self):
+        from bot.services import post_edit as pe
+        out = pe.ensure_marks("Закрыли день в плюс", "ru", demo=True)
+        self.assertIn("Демо-счёт", out)
+        same = pe.ensure_marks("Демо-счёт, закрыли день", "ru", demo=True)
+        self.assertEqual(same, "Демо-счёт, закрыли день")
+        both = pe.ensure_marks("Day closed", "en", demo=True, sample=True)
+        self.assertIn("Demo account", both)
+        self.assertIn("SAMPLE", both)
+        self.assertEqual(pe.ensure_marks("Day closed", "en"), "Day closed")
+
+    def test_plain_text_is_escaped_and_limits_hold(self):
+        from bot.services import post_edit as pe
+        self.assertEqual(pe.from_plain(" a < b & c "), "a &lt; b &amp; c")
+        self.assertEqual(pe.plain("<b>x</b> &amp; y"), "x & y")
+        self.assertIsNone(pe.check("ok", photo=True))
+        self.assertIsNotNone(pe.check("   ", photo=True))
+        self.assertIsNotNone(pe.check("x" * 1025, photo=True))
+        self.assertIsNone(pe.check("x" * 1025, photo=False))
+
 unittest.main(argv=["x"], exit=True)
 '''
     env = {**os.environ, 'PYTHONPATH': str(Path(__file__).resolve().parents[1] / 'mint')}

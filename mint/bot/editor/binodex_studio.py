@@ -39,7 +39,7 @@ NOTHING = {
 PREFIX = "binodex"
 
 
-def mode_of(kind: str, lang: str, sample: bool, demo: bool = False, style: str = "desk") -> str:
+def mode_of(kind: str, lang: str, sample: bool, demo: bool = False, style: str = "app") -> str:
     """Draft ``mode`` column: binodex:<kind>:<lang>[:demo][:sample][:app]."""
     return ":".join([PREFIX, kind, lang] + (["demo"] if demo else []) + (["sample"] if sample else [])
                     + (["app"] if style == "app" else []))

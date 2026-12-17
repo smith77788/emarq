@@ -14,6 +14,7 @@ from bot import admin_access
 from bot.editor import store
 from bot.editor.profit_design import THEMES, render
 from bot.editor.profit_handlers import fetch_results
+from bot.services import post_edit
 from bot.editor.profit_series import example_entries, verified_entries, render_series, series_caption
 from bot.editor.profit_studio import author_captions
 from bot.editor.terminal_reports import FORMATS, render_report, report_captions, period_report, period_captions
@@ -259,10 +260,19 @@ async def handle(action, uid, body):
             note=str(body.get("note","")).strip()
             if len(note)>3500:
                 raise ValueError("Text too long")
-            if binodex_studio.parse_mode(row["mode"]):
+            parsed=binodex_studio.parse_mode(row["mode"])
+            caption=variants[index]
+            if parsed:
                 note=html.escape(note,quote=False)   # Binodex captions go out as Telegram HTML
-            text=(note+"\n\n" if note and variants[index] else note)+variants[index]
-            if (not text and action=="profit_prepare") or len(text.encode("utf-16-le"))//2>(1024 if row["image"] else 3500):
+                # The owner may rewrite the whole caption; the demo / sample mark stays (post_edit).
+                edited=str(body.get("caption","")).strip()
+                if edited and edited!=post_edit.plain(caption).strip():
+                    if len(edited)>3500:
+                        raise ValueError("Text too long")
+                    caption=post_edit.from_plain(edited)
+                caption=post_edit.ensure_marks(caption,parsed[1],demo=parsed[3],sample=parsed[2])
+            text=(note+"\n\n" if note and caption else note)+caption
+            if (not text and action=="profit_prepare") or post_edit.tg_len(text)>(1024 if row["image"] else 3500):
                 raise ValueError("Текст пуст или слишком длинный (1024 с фото, 3500 без фото).")
             bt,bu=(str(body.get(k,"")).strip() for k in ("button_text","button_url"))
             valid_button(bt,bu)

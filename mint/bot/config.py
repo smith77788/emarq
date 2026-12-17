@@ -49,9 +49,9 @@ class Settings(BaseSettings):
     # Язык самих карточек. По умолчанию en — как интерфейс платформы на скриншотах-референсах
     # (подпись к посту при этом на CHANNEL_POSTS_LANG). ru — полностью русские карточки.
     channel_cards_lang: str = Field(default="en")
-    # Вид карточек: desk — как торговый терминал Binodex «Broker Desk» (binodex/broker-web: IBM Plex Sans,
-    # #0b0e11, экран History); app — как мобильное приложение binodex.app (Trade History / Statistics).
-    channel_cards_style: str = Field(default="desk")
+    # Вид карточек: app — как мобильное приложение binodex.app (Trade History / Statistics / таблица сделок,
+    # размеры сняты с образцов владельца), по умолчанию; desk — как торговый терминал «Broker Desk» (binodex/broker-web).
+    channel_cards_style: str = Field(default="app")
     # Binodex user id счёта(ов), чьи РЕАЛЬНЫЕ сделки показываем в канале («,»). Пусто → только утренние посты.
     channel_results_buids: str = Field(default="")
     channel_results_demo: bool = Field(default=False)   # true → посты по ДЕМО-сделкам счёта, всегда с пометкой «демо-счёт»
