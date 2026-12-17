@@ -68,7 +68,10 @@ async def test_platform_links_keep_current_webview(oauth, monkeypatch):
           // Telegram stored valid context on the entry page. The
           // simulated SDK does not load on either payment document.
           sessionStorage.setItem('__telegram__initParams', JSON.stringify({tgWebAppData: proof}));
-          window.Telegram={WebApp:{platform:"android",initData:proof,ready(){},expand(){}}};
+          window.Telegram={WebApp:{platform:"android",initData:proof,ready(){},
+            expand(){ sessionStorage.setItem("mint-expanded", "yes"); },
+            requestFullscreen(){ sessionStorage.setItem("mint-fullscreen", "yes"); }
+          }};
         })();""".replace("FIXTURE_PROOF", json.dumps(proof)))
 
         async def route(r):
@@ -108,6 +111,9 @@ async def test_platform_links_keep_current_webview(oauth, monkeypatch):
         try:
             await page.route("**/*", route)
             await page.goto(origin + "/reg-app?entry=platform&m=0&lang=ru")
+            await expect(page.locator("#email")).to_be_visible()
+            assert await page.evaluate('sessionStorage.getItem("mint-expanded")') == "yes"
+            assert await page.evaluate('sessionStorage.getItem("mint-fullscreen")') is None
             if destination.startswith("/pay-app"):
                 await page.goto(origin + destination)
                 await page.wait_for_url(origin + "/pay?mode=withdraw&state=fixture-state", timeout=3000)

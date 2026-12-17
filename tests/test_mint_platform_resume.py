@@ -153,7 +153,9 @@ async def test_android_fresh_webview_resumes_without_sending_code(oauth, platfor
                                                 is_mobile=True, has_touch=True, service_workers="block")
             page = await context.new_page()
             await page.add_init_script("""window.Telegram={WebApp:{
-                platform:"android",initData:PROOF,ready(){},expand(){}}};""".replace("PROOF", json.dumps(proof)))
+                platform:"android",initData:PROOF,ready(){},
+                expand(){ sessionStorage.setItem("mint-expanded", "yes"); },
+                requestFullscreen(){ sessionStorage.setItem("mint-fullscreen", "yes"); }}};""".replace("PROOF", json.dumps(proof)))
             await page.route("**/*", route)
             await page.goto(url)
             await asyncio.wait_for(pending.wait(), timeout=2)
@@ -161,6 +163,8 @@ async def test_android_fresh_webview_resumes_without_sending_code(oauth, platfor
             await expect(page.locator("#b2")).to_be_disabled()
             finish_open.set()
             await expect(page.locator("#s-resume")).to_be_visible(timeout=3500)
+            assert await page.evaluate('sessionStorage.getItem("mint-expanded")') == "yes"
+            assert await page.evaluate('sessionStorage.getItem("mint-fullscreen")') is None
             await expect(page.locator("#s-email")).to_be_hidden()
             await expect(page.locator("#s-code")).to_be_hidden()
             if region:
