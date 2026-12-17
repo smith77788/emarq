@@ -220,7 +220,7 @@ async def build(kind: str, lang: str, sample: bool = False, now: float | None = 
     now = time.time() if now is None else now
     if sample:
         s, pairs = _sample(kind, lang, now, demo)
-    elif trade_ids:
+    elif trade_ids is not None:
         s, pairs = await _picked(kind, lang, trade_ids, demo)
     else:
         if not results.source_buids():
@@ -245,7 +245,7 @@ async def build(kind: str, lang: str, sample: bool = False, now: float | None = 
             weekly = kind == "weekstats" and not trade_ids     # picked trades: «за 15–17 дек», not «за неделю»
             caption = (results.week_caption if weekly else results.day_caption)(s, lang, help_line)
         png = out.read_bytes()
-    if trade_ids and not sample:
+    if trade_ids is not None and not sample:
         caption = await _picked_note(caption, s.trades, lang)
     if sample:
         mark = "ОБРАЗЕЦ · не настоящие сделки" if lang == "ru" else "SAMPLE · not real trades"
