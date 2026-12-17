@@ -303,6 +303,19 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
                                  trade_ids=['7000','7001'])
             self.assertIn('+$170',d['captions'][0])
             self.assertIn('выбранные сделки: 2 из 6',d['captions'][0])
+            async def draft_count():
+                async with store.connection() as db:
+                    cur=await db.execute("SELECT count(*) FROM profit_web_draft WHERE owner=100")
+                    return (await cur.fetchone())[0]
+            before=await draft_count()
+            for invalid in ([], None, False, 0, "", {}):
+                with self.subTest(trade_ids=invalid):
+                    st,d=await self.call('owner','profit_generate',mode='binodex',kind='series',language='ru',
+                                         account='demo',trade_ids=invalid)
+                    self.assertEqual(st,200)
+                    self.assertTrue(d.get('error'))
+                    self.assertNotIn('image',d)
+            self.assertEqual(await draft_count(),before)
             st,d=await self.call('owner','profit_generate',mode='binodex',kind='daystats',language='ru',account='real',
                                  trade_ids=['7000'])
             self.assertIn('не найдена',d['error'])

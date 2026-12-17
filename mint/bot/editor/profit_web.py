@@ -161,10 +161,13 @@ async def handle(action, uid, body):
             kind,language,sample=body.get("kind"),body.get("language","ru"),body.get("sample") is True
             demo=body.get("account","real")=="demo"
             style=binodex_studio.results.card_style(body.get("style"))
+            trade_ids=None if sample else body.get("trade_ids")
+            if not sample and "trade_ids" in body and not isinstance(trade_ids,list):
+                return fail("Не понял, какие сделки выбраны — обнови список.")
             try:
                 async with _render_slots:
                     png,caption=await binodex_studio.build(kind,language,sample,demo=demo,style=style,
-                                                           trade_ids=None if sample else body.get("trade_ids") or None)
+                                                           trade_ids=trade_ids)
             except ValueError as exc:
                 return fail(str(exc))
             except Exception:
