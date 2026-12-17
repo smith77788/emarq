@@ -240,7 +240,11 @@
   }
 
   function trError(j) {
-    if (j && j.error === "trade") return T[j.reason] || T.e_trade;
+    if (j && j.error === "trade") {
+      var msg = T[j.reason] || T.e_trade, ex = j.extra || {};
+      return msg.replace(/\{(min_balance|max_stop_balance|min|max)\}/g, function(_m, k){
+        return ex[k] !== undefined && ex[k] !== null ? String(ex[k]) : "—"; });
+    }
     if (j && j.error === "auth") return T.err_auth;
     return T.e_trade;
   }
@@ -255,7 +259,9 @@
       b.onclick = function(){ if (TR.acc !== x[0]) { TR.acc = x[0]; TR.hist = []; TR.open = []; render(); } };
       seg.appendChild(b);
     });
+    seg.hidden = TR.mode === "copy";   // copy trading has no demo: it always trades the real balance
     app.appendChild(seg);
+    if (TR.mode === "copy") TR.acc = "real";
     var sd = side(), cur = (sd && sd.currency) || "USD";
     var bal = el("section", "card"); bal.hidden = TR.mode === "forex";
     row(bal, T.balance + " · " + (TR.acc === "demo" ? T.acc_demo : T.acc_real), money(sd && sd.available, cur));
@@ -264,7 +270,7 @@
 
     // Mode switcher: only modes the Broker API lets us trade natively are listed.
     var modes = el("div", "seg"); modes.setAttribute("aria-label", T.mode);
-    [["options", T.mode_options], ["forex", T.mode_forex]].forEach(function(x){
+    [["options", T.mode_options], ["forex", T.mode_forex], ["copy", T.mode_copy]].forEach(function(x){
       var b = el("button", null, x[1]); b.type = "button";
       b.setAttribute("aria-pressed", TR.mode === x[0] ? "true" : "false");
       b.onclick = function(){ TR.mode = x[0]; render(); };
@@ -272,6 +278,7 @@
     });
     app.appendChild(modes);
     if (TR.mode === "forex") { renderForex(); return; }
+    if (TR.mode === "copy") { renderCopy(); return; }
 
     var card = el("section", "card"); app.appendChild(card);
     if (!TR.pairs) {
@@ -533,6 +540,214 @@
     sellB.onclick = function(){ place("sell"); };
     poll();
     every(1500, poll);
+  }
+
+  // ───────────── Trading mode: copy trading (Broker API REST, real account only) ─────────────
+  var CP = { period: "30d", leaders: null, mine: null, form: null, busy: false };
+  function pct(v) { if (v === undefined || v === null) return "—"; var n = Number(v); return isFinite(n) ? n.toFixed(1) + "%" : String(v); }
+  function copyStatus(sub) {
+    if (sub.status === "active" && sub.leader_paused) return T.cp_leader_paused;
+    return T["cp_st_" + sub.status] || sub.status;
+  }
+  function sizingText(sub, cur) {
+    if (sub.sizing_mode === "fixed") return T.cp_fixed + ": " + money(sub.fixed_amount, cur);
+    if (sub.sizing_mode === "balance_percent") return T.cp_balance_percent + ": " + sub.balance_percent + "%";
+    return T.cp_proportion + ": " + sub.proportion_percent + "%";
+  }
+
+  function renderCopy() {
+    var cur = ((side() || {}).currency) || "USD";
+    app.appendChild(el("div", "note", T.cp_real_only));
+    var mineCard = el("section", "card"); mineCard.appendChild(el("h2", null, T.cp_mine));
+    var mineBox = el("div"); mineCard.appendChild(mineBox); app.appendChild(mineCard);
+    var formCard = el("section", "card"); formCard.hidden = !CP.form; app.appendChild(formCard);
+    var per = el("div", "seg"); app.appendChild(per);
+    var listCard = el("section", "card"); listCard.appendChild(el("h2", null, T.cp_leaders));
+    var listBox = el("div"); listCard.appendChild(listBox); app.appendChild(listCard);
+    app.appendChild(el("div", "note", T.cp_risk));
+
+    [["7d", T.cp_7d], ["30d", T.cp_30d], ["90d", T.cp_90d]].forEach(function(x){
+      var b = el("button", null, x[1]); b.type = "button";
+      b.setAttribute("aria-pressed", CP.period === x[0] ? "true" : "false");
+      b.onclick = function(){ if (CP.period !== x[0]) { CP.period = x[0]; CP.leaders = null; render(); } };
+      per.appendChild(b);
+    });
+
+    function paintMine() {
+      clear(mineBox);
+      if (CP.mine === null) { mineBox.appendChild(el("div", "note", T.loading)); return; }
+      if (!CP.mine.length) { mineBox.appendChild(el("div", "note", T.cp_none)); return; }
+      CP.mine.forEach(function(sub){
+        var r = el("div", "trow"), l1 = el("div", "l1");
+        var who = (sub.leader && sub.leader.display_name) || sub.leader_id;
+        l1.appendChild(el("span", null, who));
+        var pr = Number(sub.profit);
+        l1.appendChild(el("span", isFinite(pr) && pr !== 0 ? (pr > 0 ? "pos" : "neg") : null, money(sub.profit, "USD")));
+        r.appendChild(l1);
+        r.appendChild(el("div", "l2", copyStatus(sub) + " · " + sizingText(sub, cur) + " · " +
+          T.cp_copied + ": " + (sub.copied_trades || 0)));
+        var acts = el("div", "two"); acts.style.marginTop = "6px";
+        var ed = el("button", "btn alt", sub.status === "stopped" ? T.cp_resume : T.cp_edit); ed.type = "button";
+        ed.onclick = function(){ openForm(sub.leader_id, who, sub); };
+        acts.appendChild(ed);
+        if (sub.status !== "stopped") {
+          var st = el("button", "btn alt", T.cp_stop); st.type = "button";
+          st.onclick = function(){ stopCopy(sub.leader_id, who); };
+          acts.appendChild(st);
+        }
+        r.appendChild(acts);
+        mineBox.appendChild(r);
+      });
+    }
+
+    function paintLeaders() {
+      clear(listBox);
+      if (CP.leaders === null) { listBox.appendChild(el("div", "note", T.loading)); return; }
+      if (!CP.leaders.length) { listBox.appendChild(el("div", "note", T.cp_no_leaders)); return; }
+      CP.leaders.forEach(function(ld){
+        var st = (ld.stats || {})[CP.period] || {};
+        var r = el("div", "trow"), l1 = el("div", "l1");
+        l1.appendChild(el("span", null, (ld.display_name || ld.id) + (ld.country_flag ? " · " + ld.country_flag : "")));
+        var roi = Number(st.roi);
+        l1.appendChild(el("span", isFinite(roi) && roi !== 0 ? (roi > 0 ? "pos" : "neg") : null, "ROI " + pct(st.roi)));
+        r.appendChild(l1);
+        var prods = [];
+        if (ld.products && ld.products.binary) prods.push(T.mode_options);
+        if (ld.products && ld.products.futures) prods.push(T.cp_futures);
+        r.appendChild(el("div", "l2", T.cp_profit + ": " + money(st.profit, "USD") + " · " + T.cp_trades + ": " +
+          (st.trades !== undefined ? st.trades : "—") + " · " + T.cp_winrate + ": " + pct(st.win_rate)));
+        r.appendChild(el("div", "l2", T.cp_drawdown + ": " + money(st.max_drawdown, "USD") + " · " +
+          T.cp_followers + ": " + (ld.followers !== undefined ? ld.followers : "—") + (prods.length ? " · " + prods.join(", ") : "")));
+        var terms = ld.copy_terms || {};
+        if (terms.min_balance !== undefined) r.appendChild(el("div", "l2", T.cp_min_balance + ": " + money(terms.min_balance, "USD")));
+        var b = el("button", "btn", ld.active === false ? T.cp_inactive : T.cp_copy); b.type = "button";
+        b.style.marginTop = "6px"; b.disabled = ld.active === false;
+        b.onclick = function(){ openForm(ld.id, ld.display_name || ld.id, null, ld); };
+        r.appendChild(b);
+        listBox.appendChild(r);
+      });
+    }
+
+    function openForm(id, name, sub, ld) {
+      CP.form = { id: id, name: name, sub: sub, leader: ld || null };
+      if (!ld) {   // terms come with the single-leader read
+        api("copy_leader", { leader_id: id }).then(function(j){
+          if (j && j.leader && CP.form && CP.form.id === id) { CP.form.leader = j.leader; paintForm(); }
+        }).catch(function(){});
+      }
+      paintForm();
+      try { formCard.scrollIntoView({ behavior: "smooth" }); } catch (e) {}
+    }
+
+    function paintForm() {
+      clear(formCard); formCard.hidden = !CP.form;
+      if (!CP.form) return;
+      var f = CP.form, ld = f.leader || {}, terms = ld.copy_terms || {}, sub = f.sub || {};
+      formCard.appendChild(el("h2", null, T.cp_form_title.replace("{name}", f.name)));
+      var modes = [];
+      if (terms.allow_multiplier !== false) modes.push(["proportion", T.cp_proportion]);
+      modes.push(["fixed", T.cp_fixed]);
+      if (terms.allow_balance_percent === true) modes.push(["balance_percent", T.cp_balance_percent]);
+      var mode = sub.sizing_mode && modes.some(function(m){ return m[0] === sub.sizing_mode; }) ? sub.sizing_mode : modes[0][0];
+      formCard.appendChild(el("label", "f", T.cp_sizing));
+      var msel = el("select");
+      modes.forEach(function(m){ var o = el("option", null, m[1]); o.value = m[0]; if (m[0] === mode) o.selected = true; msel.appendChild(o); });
+      formCard.appendChild(msel);
+      var valLabel = el("label", "f"); formCard.appendChild(valLabel);
+      var val = el("input"); val.inputMode = "decimal"; formCard.appendChild(val);
+      var hint = el("div", "note"); formCard.appendChild(hint);
+      function syncMode() {
+        mode = msel.value;
+        if (mode === "fixed") {
+          valLabel.textContent = T.cp_fixed + " (" + cur + ")"; val.value = sub.sizing_mode === "fixed" ? String(sub.fixed_amount || "") : "";
+          hint.textContent = T.cp_fixed_hint;
+        } else if (mode === "balance_percent") {
+          valLabel.textContent = T.cp_balance_percent + " (%)"; val.value = sub.balance_percent ? String(sub.balance_percent) : "";
+          hint.textContent = T.cp_range + ": " + (terms.min_balance_percent !== undefined ? terms.min_balance_percent : "—") + "–" +
+            (terms.max_balance_percent !== undefined ? terms.max_balance_percent : "—") + "%";
+        } else {
+          valLabel.textContent = T.cp_proportion + " (%)"; val.value = sub.proportion_percent ? String(sub.proportion_percent) : "";
+          hint.textContent = T.cp_proportion_hint + " " + T.cp_range + ": " +
+            (terms.min_proportion_percent !== undefined ? terms.min_proportion_percent : "—") + "–" +
+            (terms.max_proportion_percent !== undefined ? terms.max_proportion_percent : "—") + "%";
+        }
+      }
+      msel.onchange = syncMode; syncMode();
+      var two = el("div", "two"), a1 = el("div"), a2 = el("div");
+      a1.appendChild(el("label", "f", T.cp_stop_balance + " (" + cur + ")"));
+      var stopB = el("input"); stopB.inputMode = "decimal"; stopB.placeholder = "0"; stopB.value = sub.stop_balance ? String(sub.stop_balance) : "";
+      a1.appendChild(stopB);
+      a2.appendChild(el("label", "f", T.cp_max_trade + " (" + cur + ")"));
+      var maxT = el("input"); maxT.inputMode = "decimal"; maxT.placeholder = "0"; maxT.value = sub.max_trade_amount ? String(sub.max_trade_amount) : "";
+      a2.appendChild(maxT);
+      two.appendChild(a1); two.appendChild(a2); formCard.appendChild(two);
+      formCard.appendChild(el("div", "note", T.cp_zero_off));
+      var checks = {};
+      [["copy_binary", "binary", T.mode_options], ["copy_futures", "futures", T.cp_futures]].forEach(function(x){
+        if (ld.products && !ld.products[x[1]]) return;
+        var lab = el("label", "f"), cb = el("input"); cb.type = "checkbox";
+        cb.checked = sub[x[0]] !== undefined ? !!sub[x[0]] : true;
+        lab.appendChild(cb); lab.appendChild(document.createTextNode(" " + T.cp_copy_product.replace("{product}", x[2])));
+        formCard.appendChild(lab); checks[x[0]] = cb;
+      });
+      var acts = el("div", "two"); acts.style.marginTop = "10px";
+      var go = el("button", "btn", f.sub && f.sub.status !== "stopped" ? T.cp_save : T.cp_start); go.type = "button";
+      var cancel = el("button", "btn alt", T.cancel); cancel.type = "button";
+      cancel.onclick = function(){ CP.form = null; paintForm(); };
+      acts.appendChild(go); acts.appendChild(cancel); formCard.appendChild(acts);
+      go.onclick = function(){
+        if (CP.busy) return;
+        var v = String(val.value || "").trim().replace(",", ".");
+        if (!/^\d{1,9}(\.\d{1,2})?$/.test(v) || Number(v) <= 0) { toast(mode === "fixed" ? T.e_amount : T.e_copy_range); return; }
+        var body = { leader_id: f.id, sizing_mode: mode, nonce: nonce() };
+        body[mode === "fixed" ? "fixed_amount" : mode === "balance_percent" ? "balance_percent" : "proportion_percent"] = v;
+        var sb = String(stopB.value || "").trim().replace(",", "."), mt = String(maxT.value || "").trim().replace(",", ".");
+        if (sb) body.stop_balance = sb; if (mt) body.max_trade_amount = mt;
+        for (var k in checks) body[k] = checks[k].checked;
+        var q = T.cp_confirm.replace("{name}", f.name);
+        var run = function(){
+          CP.busy = true; go.disabled = true;
+          api("copy_start", body).then(function(j){
+            if (j.need === "login") { load(); return; }
+            if (j.error) { toast(trError(j)); return; }
+            toast(T.cp_started); CP.form = null; CP.mine = null; render();
+          }).catch(function(){ toast(T.err_net); }).then(function(){ CP.busy = false; go.disabled = false; });
+        };
+        try { tg.showConfirm(q, function(ok){ if (ok) run(); }); } catch (e) { if (window.confirm(q)) run(); }
+      };
+    }
+
+    function stopCopy(id, name) {
+      if (CP.busy) return;
+      var q = T.cp_stop_confirm.replace("{name}", name);
+      var run = function(){
+        CP.busy = true;
+        api("copy_stop", { leader_id: id, nonce: nonce() }).then(function(j){
+          if (j.need === "login") { load(); return; }
+          if (j.error) { toast(trError(j)); return; }
+          toast(T.cp_stopped); CP.mine = null; render();
+        }).catch(function(){ toast(T.err_net); }).then(function(){ CP.busy = false; });
+      };
+      try { tg.showConfirm(q, function(ok){ if (ok) run(); }); } catch (e) { if (window.confirm(q)) run(); }
+    }
+
+    paintMine(); paintLeaders(); paintForm();
+    if (CP.mine === null) {
+      api("copy_mine").then(function(j){
+        if (j.need === "login") { load(); return; }
+        if (j.error) { clear(mineBox); mineBox.appendChild(el("div", "note", trError(j) === T.e_trade ? T.err_api : trError(j))); return; }
+        CP.mine = j.subscriptions || []; paintMine();
+      }).catch(function(){ clear(mineBox); mineBox.appendChild(el("div", "note", T.err_net)); });
+    }
+    if (CP.leaders === null) {
+      var asked = CP.period;
+      api("copy_leaders", { period: asked }).then(function(j){
+        if (asked !== CP.period) return;
+        if (j.need === "login") { load(); return; }
+        if (j.error) { clear(listBox); listBox.appendChild(el("div", "note", T.err_api)); return; }
+        CP.leaders = j.leaders || []; paintLeaders();
+      }).catch(function(){ clear(listBox); listBox.appendChild(el("div", "note", T.err_net)); });
+    }
   }
 
   var TABS = [["profile", "tab_profile"], ["trade", "tab_trade"], ["support", "tab_support"]];

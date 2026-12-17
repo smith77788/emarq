@@ -60,6 +60,10 @@ class Fake:
         self.open_error = None
         self.trade_queries = []
         self.charts = []
+        self.copy_posts = []
+        self.copy_deletes = []
+        self.copy_error = None
+        self.copy_params = []
 
     async def __call__(self, api, method, path, *, token=None, **kw):
         self.calls.append((method, path, token))
@@ -92,7 +96,37 @@ class Fake:
             return {"id": 4521907, "asset_id": 66, "action": kw['json']['action'], "amount": 2,
                     "payout": 92, "potential_profit": 1.84, "open_price": 1.14561,
                     "open_timestamp": 1753448177737, "close_timestamp": 1753448192737, "is_demo": kw['json']['is_demo']}
+        if path == '/broker/user/copy/leaders':
+            self.copy_params.append(kw.get('params'))
+            return {"leaders": [dict(LEADER, internal="x")]}
+        if path == '/broker/user/copy/leaders/' + LEADER['id']:
+            return dict(LEADER, subscription=dict(SUB, internal="x"))
+        if path == '/broker/user/copy/subscriptions' and method == 'GET':
+            return {"subscriptions": [dict(SUB, internal="x")]}
+        if path == '/broker/user/copy/subscriptions' and method == 'POST':
+            self.copy_posts.append(kw['json'])
+            if self.copy_error:
+                raise self.copy_error
+            return dict(SUB, **{k: v for k, v in kw['json'].items() if k != 'leader_id'})
+        if path == '/broker/user/copy/subscriptions/' + LEADER['id'] and method == 'DELETE':
+            self.copy_deletes.append(path)
+            return dict(SUB, status="stopped")
         raise AssertionError(path)
+
+
+LEADER = {"id": "6f1c2f0e-3b7a-4a55-9d0e-2c1f7f0b9a11", "display_name": "Alex", "avatar_url": None,
+          "country_flag": "DE", "level": "pro", "active": True, "rank": 1, "followers": 120, "likes": 48,
+          "products": {"binary": True, "futures": False},
+          "copy_terms": {"min_balance": 200, "min_proportion_percent": 10, "max_proportion_percent": 500,
+                         "allow_multiplier": True, "allow_balance_percent": False},
+          "stats": {"7d": {"roi": -3.5, "profit": -40, "trades": 9, "win_rate": 44.4},
+                    "30d": {"roi": 12.4, "profit": 310.5, "trades": 96, "win_rate": 61.5, "max_drawdown": 84.2}},
+          "created_at": 1753448136250}
+SUB = {"leader_id": LEADER["id"], "status": "active", "leader_paused": False, "sizing_mode": "proportion",
+       "proportion_percent": 50, "fixed_amount": 0, "balance_percent": None, "stop_balance": 0,
+       "min_trade_amount": 0, "max_trade_amount": 0, "copy_binary": True, "copy_futures": False,
+       "copied_trades": 14, "profit": -4.2, "turnover": 80,
+       "leader": {"id": LEADER["id"], "display_name": "Alex", "avatar_url": None, "active": True}}
 
 
 class CabinetTests(unittest.IsolatedAsyncioTestCase):
@@ -197,6 +231,65 @@ class CabinetTests(unittest.IsolatedAsyncioTestCase):
                                     "action": "up", "duration": 60, "is_demo": True, "nonce": "z"})
         self.assertEqual((await r.json())['need'], 'login')
         self.assertEqual(self.fake.opened, [])
+
+    async def test_copy_leaders_show_the_api_period_as_is(self):
+        st, d = await self.call('lead', 'copy_leaders', period='7d')
+        self.assertEqual(st, 200, d)
+        self.assertEqual(self.fake.copy_params[-1], {"period": "7d", "limit": 30, "offset": 0})
+        ld = d['leaders'][0]
+        self.assertEqual(ld['stats'], {"7d": LEADER['stats']['7d']})   # losses stay losses, one period
+        self.assertNotIn('internal', ld); self.assertNotIn('avatar_url', ld)
+        st, d = await self.call('lead', 'copy_leaders', period='1y')
+        self.assertEqual(d['period'], '30d')
+
+    async def test_copy_mine_and_leader(self):
+        st, d = await self.call('lead', 'copy_mine')
+        self.assertEqual(d['subscriptions'][0]['profit'], -4.2)
+        self.assertNotIn('internal', d['subscriptions'][0])
+        st, d = await self.call('lead', 'copy_leader', leader_id=LEADER['id'])
+        self.assertEqual(d['subscription']['status'], 'active')
+        st, d = await self.call('lead', 'copy_leader', leader_id='../user')
+        self.assertEqual((st, d.get('reason')), (400, 'e_leader'))
+
+    async def test_copy_start_sends_the_documented_payload_once(self):
+        body = dict(leader_id=LEADER['id'], sizing_mode='proportion', proportion_percent='50',
+                    stop_balance='100.5', max_trade_amount='', copy_binary=True, nonce='c1')
+        r1, r2 = await asyncio.gather(self.call('lead', 'copy_start', **body),
+                                      self.call('lead', 'copy_start', **body))
+        self.assertEqual(r1, r2)
+        self.assertEqual(self.fake.copy_posts, [{"leader_id": LEADER['id'], "sizing_mode": "proportion",
+                                                 "proportion_percent": 50, "stop_balance": 100.5,
+                                                 "copy_binary": True}])
+        st, d = await self.call('lead', 'copy_start', leader_id=LEADER['id'], sizing_mode='fixed',
+                                fixed_amount='12.25', nonce='c2')
+        self.assertEqual(self.fake.copy_posts[-1], {"leader_id": LEADER['id'], "sizing_mode": "fixed",
+                                                    "fixed_amount": 12.25})
+
+    async def test_copy_start_validation_and_refusals(self):
+        for over, reason in [({"sizing_mode": "martingale"}, "e_trade"), ({"nonce": ""}, "e_trade"),
+                             ({"proportion_percent": "0"}, "e_copy_range"),
+                             ({"sizing_mode": "fixed", "fixed_amount": "1.234"}, "e_amount"),
+                             ({"stop_balance": "-5"}, "e_amount"), ({"leader_id": "a b"}, "e_leader")]:
+            body = dict(leader_id=LEADER['id'], sizing_mode='proportion', proportion_percent='50', nonce='v')
+            body.update(over)
+            st, d = await self.call('lead', 'copy_start', **body)
+            self.assertEqual((st, d.get('reason')), (400, reason), over)
+        self.assertEqual(self.fake.copy_posts, [])
+        self.fake.copy_error = BrokerError('x', status=400, field='balance', details={"field": "balance", "min_balance": 200})
+        st, d = await self.call('lead', 'copy_start', leader_id=LEADER['id'], sizing_mode='proportion',
+                                proportion_percent='50', nonce='r1')
+        self.assertEqual((st, d['reason'], d['extra']), (400, 'e_copy_balance', {"min_balance": 200}))
+        self.fake.copy_error = BrokerError('x', status=403, field='trading')
+        st, d = await self.call('lead', 'copy_start', leader_id=LEADER['id'], sizing_mode='proportion',
+                                proportion_percent='50', nonce='r2')
+        self.assertEqual(d['reason'], 'e_trading')
+
+    async def test_copy_stop(self):
+        st, d = await self.call('lead', 'copy_stop', leader_id=LEADER['id'], nonce='s1')
+        self.assertEqual((st, d['subscription']['status']), (200, 'stopped'))
+        self.assertEqual(len(self.fake.copy_deletes), 1)
+        st, d = await self.call('nolead', 'copy_stop', leader_id=LEADER['id'], nonce='s2')
+        self.assertEqual(d['need'], 'login')
 
     async def test_page_shell_has_no_data(self):
         r = await self.client.get('/cabinet?lang=ru')

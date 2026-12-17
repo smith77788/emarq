@@ -27,10 +27,11 @@ logger = logging.getLogger("binodex.cabinet")
 class TradeRejected(Exception):
     """A trade request we (or Binodex) refused; ``reason`` maps to a localized text."""
 
-    def __init__(self, reason: str, status: int = 400) -> None:
+    def __init__(self, reason: str, status: int = 400, extra: dict[str, Any] | None = None) -> None:
         super().__init__(reason)
         self.reason = reason
         self.status = status
+        self.extra = extra or {}   # figures the API sent with the refusal (e.g. its min/max)
 
 
 def _as_bool(v: Any) -> bool | None:

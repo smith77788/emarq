@@ -14,6 +14,8 @@ POST /api/cabinet/{action}    — {tgdata, ...}: подпись initData на К
 
      fx_pairs / fx_state / fx_order / fx_close — Forex через сокет Broker API (web.cabinet_modes,
                                  bot.services.broker_sessions): REST там только читает.
+     copy_leaders / copy_leader / copy_mine / copy_start / copy_stop — копи-трейдинг
+                                 (web.cabinet_copy): /broker/user/copy/*, только реальный счёт.
 
 Оформление MINT, с явной строкой, что счёт и деньги хранятся в Binodex. Только реальные данные
 API этого лида: ничего не досчитываем и не приукрашиваем. Токен — только на сервере.
@@ -38,7 +40,7 @@ from bot.db.database import get_lead, log_action
 from bot.services import bot_links, broker_sessions
 from bot.services.auth import with_token
 from bot.services.broker_api import BrokerApi, BrokerError
-from web import cabinet_modes
+from web import cabinet_copy, cabinet_modes
 from web.cabinet_modes import (  # noqa: F401 — _open_locks/_recent_open re-exported for tests
     TradeRejected, _as_bool, _open_locks, _recent_open, once,
 )
@@ -48,7 +50,8 @@ logger = logging.getLogger("binodex.cabinet")
 _INITDATA_MAX_AGE_S = 6 * 3600   # кабинет держат открытым; подпись проверяется на каждый запрос
 _NO_STORE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
              "Referrer-Policy": "no-referrer"}
-_ACTIONS = {"me", "pairs", "chart", "trades", "open", "fx_pairs", "fx_state", "fx_order", "fx_close"}
+_ACTIONS = {"me", "pairs", "chart", "trades", "open", "fx_pairs", "fx_state", "fx_order", "fx_close",
+            "copy_leaders", "copy_leader", "copy_mine", "copy_start", "copy_stop"}
 _UI = Path(__file__).with_name("cabinet_ui")
 _LOCALES_PATH = Path(__file__).resolve().parent.parent / "bot" / "i18n" / "cabinet_locales.json"
 _LOCALES: dict[str, dict[str, str]] = json.loads(_LOCALES_PATH.read_text(encoding="utf-8"))
@@ -306,7 +309,13 @@ async def handle(action: str, tg_id: int, lang: str, body: dict[str, Any]) -> di
         return await cabinet_modes.fx_order(tg_id, body)
     if action == "fx_close":
         return await cabinet_modes.fx_close(tg_id, body)
+    if action in _COPY:
+        return await _COPY[action](tg_id, body)
     raise KeyError(action)
+
+
+_COPY = {"copy_leaders": cabinet_copy.leaders, "copy_leader": cabinet_copy.leader,
+         "copy_mine": cabinet_copy.mine, "copy_start": cabinet_copy.start, "copy_stop": cabinet_copy.stop}
 
 
 def register_cabinet_routes(
@@ -340,8 +349,10 @@ def register_cabinet_routes(
         try:
             data = await handle(action, tg_id, lang, body)
         except TradeRejected as exc:
-            return web.json_response({"error": "trade", "reason": exc.reason}, status=exc.status,
-                                     headers=_NO_STORE)
+            out = {"error": "trade", "reason": exc.reason}
+            if exc.extra:
+                out["extra"] = exc.extra
+            return web.json_response(out, status=exc.status, headers=_NO_STORE)
         except (BrokerError, *cabinet_modes.SOCKET_ERRORS) as exc:
             logger.warning("cabinet %s tg=%s broker error %s: %s", action, tg_id,
                            getattr(exc, "status", None) or getattr(exc, "reason", None), exc)
@@ -351,7 +362,7 @@ def register_cabinet_routes(
             logger.exception("cabinet %s failed tg=%s", action, tg_id)
             return web.json_response({"error": "server", "t": texts(lang), "links": links(lang)},
                                      status=500, headers=_NO_STORE)
-        if action in ("me", "open", "fx_order", "fx_close"):
+        if action in ("me", "open", "fx_order", "fx_close", "copy_start", "copy_stop"):
             try:
                 detail = None
                 if action == "open" and isinstance(data.get("trade"), dict):
@@ -364,6 +375,10 @@ def register_cabinet_routes(
                               f"volume={pos.get('volume')} demo={body.get('is_demo')}")
                 elif action == "fx_close":
                     detail = f"fx close id={body.get('position_id')} demo={body.get('is_demo')}"
+                elif action == "copy_start":
+                    detail = f"copy leader={body.get('leader_id')} mode={body.get('sizing_mode')}"
+                elif action == "copy_stop":
+                    detail = f"copy stop leader={body.get('leader_id')}"
                 await log_action(tg_id, "app", f"cab:{action}", detail)
             except Exception as exc:  # noqa: BLE001 — трекинг не ломает кабинет
                 logger.debug("cabinet track failed tg=%s: %s", tg_id, exc)

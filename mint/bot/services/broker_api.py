@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import httpx
 
@@ -279,6 +279,26 @@ class BrokerApi:
     # --- Trade ---
     async def open_trade(self, token: str, payload: dict[str, Any]) -> dict[str, Any]:
         return await self._request("POST", "/broker/user/trades", token=token, json=payload)
+
+    # --- Copy trading (REST, real account only) ---
+    async def copy_leaders(self, token: str, *, period: str = "30d", limit: int = 30,
+                           offset: int = 0) -> dict[str, Any]:
+        return await self._request("GET", "/broker/user/copy/leaders", token=token,
+                                   params={"period": period, "limit": limit, "offset": offset})
+
+    async def copy_leader(self, token: str, leader_id: str) -> dict[str, Any]:
+        return await self._request("GET", f"/broker/user/copy/leaders/{quote(leader_id, safe='')}",
+                                   token=token)
+
+    async def copy_subscriptions(self, token: str) -> dict[str, Any]:
+        return await self._request("GET", "/broker/user/copy/subscriptions", token=token)
+
+    async def copy_subscribe(self, token: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return await self._request("POST", "/broker/user/copy/subscriptions", token=token, json=payload)
+
+    async def copy_unsubscribe(self, token: str, leader_id: str) -> dict[str, Any]:
+        return await self._request(
+            "DELETE", f"/broker/user/copy/subscriptions/{quote(leader_id, safe='')}", token=token)
 
     async def demo_balance(self, token: str) -> float:
         """Live demo balance (available) from the account snapshot."""
