@@ -48,16 +48,14 @@ sees the newest profitable closed trades (30 days, up to 20) of the channel's so
 that is the publication. Anyone else typing `сделки` gets the ordinary sections. Code: `inline_menu/trade_posts.py`,
 tests: `tests/test_inline_trade_posts.py`.
 
-- **Picture:** the trade's platform card (same renderer as channel series posts) at
-  `/inline-trade/<id>-<lang>-<hmac>.jpg`, shown as a large preview above the text. Names are HMAC-signed with the bot
-  token, so the route serves only cards the bot offered, and only profitable trades of the source account.
-- **Text:** every number comes from the stored trade (pair, direction, stake, result, return, duration, close time).
-  The AI (Profit Studio providers: `PROFIT_STUDIO_OLLAMA_URL` or `PROFIT_STUDIO_OPENAI_KEY` + `PROFIT_STUDIO_MODEL`)
-  writes only a hook and a call to try the bot, never sees the numbers, and its lines are rejected on digits, links,
-  markup, earning/income/guarantee/deposit words or invented crowds. No AI, a rejected answer or one slower than
-  3.5 s → fixed wording; a late answer is cached for the next query.
-- **Demo:** the app card style shows the big «Демо-счёт» badge, so the text says nothing about the demo. Without a
-  picture (no https `WEBAPP_BASE`) or with the desk card style the text gets one «Демо-счёт.» line.
-- **Buttons:** the channel's result buttons (`channel_posts.keyboard("series")`). Risk line on every post.
+- **Real trades:** keep the existing article format and signed optional preview at
+  `/inline-trade/<id>-<lang>-<hmac>.jpg`. The checked AI can write the hook and call to try the bot; trade values
+  come from the stored trade.
+- **Demo trades:** send the stored facts and risk line as the caption of an actual inline photo, with a neutral
+  link back to the bot. There is no text article fallback. The required JPEG is served at
+  `/inline-trade-demo/<id>-<lang>-<hmac>.jpg` under a separate signature and cache namespace. It always uses
+  the app renderer, with the demo badge embedded on the image, regardless of the configured channel card style.
+  An absent HTTPS image host prevents the trade being offered. Missing, oversized, or failed renders cannot be
+  sent as text-only posts. No changes to automatic channel posts, lead pushes, or real trade execution.
 
 Unverified until deployed: live preview rendering, inline posting into the channel, the AI provider in production.
