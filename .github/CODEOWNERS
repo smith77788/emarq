@@ -1,0 +1,22 @@
+# Files that decide what passes, and the riskiest paths. Changes here need the owner's review
+# once branch protection requires code-owner review (see docs/DEVOPS.md).
+/.github/                         @smith77788
+/.claude/                         @smith77788
+/.githooks/                       @smith77788
+/scripts/check.sh                 @smith77788
+/tools/                           @smith77788
+/CLAUDE.md                        @smith77788
+/REVIEW.md                        @smith77788
+/requirements.txt                 @smith77788
+/requirements-ci.txt              @smith77788
+/railway.json                     @smith77788
+/nixpacks.toml                    @smith77788
+/start.py                         @smith77788
+/config.py                        @smith77788
+/mint/runtime.py                  @smith77788
+/mint/serve.py                    @smith77788
+/mint/bot/config.py               @smith77788
+/tests/test_financial_invariants.py  @smith77788
+/tests/test_money_invariants.py      @smith77788
+/tests/test_trading_core_money.py    @smith77788
+/tests/test_idempotency.py           @smith77788

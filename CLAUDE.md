@@ -1,39 +1,27 @@
-# Engineering Constitution
+# emarq
 
-## Mission
-Build and continuously improve a world-class financial application with institutional-grade engineering standards.
+Production runs the MINT bot in `mint/`, started by `start.py`. `run.py` is the older BLACKBOX runtime, kept only
+for rollback (`BLACKBOX_RUNTIME=legacy`, see `docs/MINT_CUTOVER.md`); the legacy monitor still watches old Bybit
+positions, so don't remove it.
 
-## Priorities
-Security > Financial correctness > Data integrity > Reliability > Functionality > Performance > UX > Cost efficiency.
+Every push to `railway` deploys to Railway (one replica, SQLite on a volume), so work goes on a `claude/*` branch
+and into a PR to `railway`. The owner merges; don't merge or push to `railway` yourself.
 
-## Execution
-- Inspect existing implementation before modifying it.
-- Identify and resolve root causes, not symptoms.
-- Delegate independent tasks to specialized agents (`.claude/agents/`) when beneficial.
-- Load only relevant domain instructions and source files.
-- Preserve working functionality and existing user changes.
-- Implement, test, review, integrate and verify. Continue independent work when blocked.
+You're done when `bash scripts/check.sh` passes and you've followed `.claude/skills/verify/SKILL.md`. Put both
+outputs in the PR. The full gate is `python tools/release_gate.py` (about 4 minutes); CI runs it on every PR.
+If you couldn't run something (some sandboxes can't reach PyPI), say it's unverified instead of reporting a pass.
 
-## Non-negotiable rules
-- No fabricated functionality, results or test reports.
-- No floating-point monetary calculations in new code (ratchet: `tools/guard.py`).
-- No unexplained financial discrepancies. No security bypasses. No exposed secrets.
-- No destructive actions, production deployments or real-fund operations without authorization.
-- Never claim production readiness without evidence.
+This bot has real users and a real Telegram identity. Don't send messages to real chats or call a real exchange
+from a dev session: tests use the fake Telegram API (`TG_API_BASE`, see `tests/test_mint_cutover_smoke.py`) and
+offline quotes (`ALLOW_OFFLINE_FEED=1`). Live trading stays off unless the owner says otherwise.
 
-## Verification
-`python tools/release_gate.py` (fast: `--fast`). Fix defects and repeat. Unverified functionality is marked as such.
-Hooks enforce rules automatically: never bypass, weaken or `--no-verify` them.
+New money code uses `Decimal`, because settlements must be exact; `tools/guard.py` counts float usages and fails
+when the count grows. `tools/money_float_baseline.json` changes only through `python tools/guard.py --update-baseline`.
 
-## Context efficiency
-- Agents and skills on demand; Haiku for search, Sonnet for implementation, Opus for architecture/finance/critical review.
-- Targeted file inspection; no redundant repo scans or full re-reads.
-- Concise, evidence-based reports. Persistent state: `docs/ENGINEERING_STATE.md`.
+`.env`, `data/` and `*.db` hold real tokens and user data; `.env.example` has the variable names.
 
-## Project
-BLACKBOX: Telegram bot (aiogram 3) + Mini App (FastAPI) auto-trading Bybit USDT perps; DEMO/TESTNET/MAINNET.
-Map and layer rules: `docs/ARCHITECTURE.md`. Work: `docs/BACKLOG.md`. Deploy branch: `railway` (Railway, single replica).
+The repo's hooks (`.claude/hooks/`, `.githooks/`) and `tools/guard.py` enforce the rules above. If one blocks you,
+tell the owner what you were trying to do instead of working around it.
 
-## Definition of Done
-Working implementation, passing applicable checks, documented decisions, verified integration, disclosed remaining risks.
-The objective is verified engineering quality, not code volume or activity.
+Before non-trivial work read `docs/ENGINEERING_STATE.md`, and update it at the end. Layer rules are in
+`docs/ARCHITECTURE.md`.

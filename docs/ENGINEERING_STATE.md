@@ -57,10 +57,15 @@ replace stale lines instead of appending history).
 | Demo balance conservation | `demo_ledger`, `services/invariants.py`, `tests/test_money_invariants.py` (all exit paths, randomized) | enforced (CI) |
 | Exactly-once crediting (close, tier/referral bonus) | `tests/test_money_invariants.py` (concurrent `gather`) | enforced (CI) |
 | Coverage of money-critical modules never drops | `tools/coverage_floor.py` ratchet | enforced (CI, release gate) |
-| Branch protection on `railway` | GitHub settings | **unenforced** (owner action) |
+| Agent finishes only with passing checks | `scripts/check.sh` via Stop hook (cloud) + `check` CI job | enforced (CI); hook not loaded in Projects threads |
+| Branch protection on `railway` | GitHub settings (`docs/DEVOPS.md`) | **unenforced** (owner action) |
 
 ## Decisions log (latest first)
 
+- 2026-12-18: agent setup per Claude Code best practices: short `CLAUDE.md` (only what code can't tell),
+  `scripts/check.sh`, `verify` skill, Stop hook, deny rules, `REVIEW.md`, `.github/CODEOWNERS`, `check` CI job.
+  Known red on `railway` at that date: `tests/test_mint_result_preview_ui.py` (binfonts present) and a Gilroy
+  woff2 preview-font check (`'Gilroy-Regular.woff2' not found in []`).
 - 2026-12-16: channel result cards and captions (`docs/RESULT_CARDS.md`): real Broker API trades only
   (Decimal, demo rows refused in real mode, pending ≠ loss), platform-style cards (series, statistics, trade
   table, en/ru), reference-form captions without earning promises/invented counters/timers, promo posts only
