@@ -41,3 +41,15 @@ or a self-hosted runner. Until CI runs, the pre-push hook is the only enforced b
   after GitHub checks pass. Do not enable it while Actions is broken: every deploy would hang.
 - Real secrets live only in Railway variables. Names and meaning are in `.env.example` (enforced by the gate).
 - Deploys, variable or volume changes are made by the owner only (blocked for agents in `.claude/hooks/pre_bash.py`).
+
+## Agent guardrails and branch protection
+- `scripts/check.sh`: every fast check (< 2 min) plus the tests for what the branch changed. The Stop hook
+  (`.claude/hooks/on-stop.sh`, cloud sessions only, three tries) and the `check` CI job run the same script.
+- `.claude/settings.json` deny rules block `.env` reads, commands that discard work, pushes to `railway`,
+  `gh pr merge` and edits to the guardrails. Claude Code Projects threads don't load repo settings or hooks,
+  so CI and branch protection are what actually hold there.
+- Owner action, GitHub → Settings → Branches → `railway`: require a pull request, require the status checks
+  `check (scripts/check.sh)` and `release gate (invariants, security, full tests)` (source: GitHub Actions),
+  require conversations resolved and the branch up to date, apply to admins. The release gate must be green on
+  `railway` first, or every PR is blocked. Skip "require code-owner review" while one person authors and
+  approves (GitHub doesn't let you approve your own PR).
