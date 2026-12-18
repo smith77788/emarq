@@ -441,7 +441,7 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
                 st,d=await self.call('owner','profit_generate',mode='real',theme='premium',ids=['1','2'],layout=layout)
                 self.assertEqual(st,200)
                 self.assertTrue(d['image'])
-                self.assertIn('-15.00 USD',d['captions'][0])
+                self.assertIn('-$15.00',d['captions'][0])
             st,d=await self.call('owner','profit_generate',mode='demo',theme='premium',ids=['1','2'],layout='history')
             self.assertIn('error',d)
     async def test_profit_visual_composer(self):
@@ -505,6 +505,24 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(c['ok'])
         self.assertIn('error',(await profit_web.handle('profit_open',300,{'id':did})))
         self.assertEqual((await self.call('editor','channel_schedule',zone='UTC',hours='12:00'))[0],403)
+
+    async def test_generated_post_text_is_editable_in_full(self):
+        # The AI/editorial wording of any draft is only a start: the owner rewrites all of it.
+        from bot.editor import content_automation
+        did=await content_automation.save_draft(100,'editorial',b'',['📌 Тема\n\nСырой текст. 🧭'])
+        st,p=await self.call('owner','profit_save',id=did,caption='Мой текст поста 🔥',note='')
+        self.assertTrue(p['ok'])
+        st,opened=await self.call('owner','profit_open',id=did)
+        self.assertEqual(opened['text'],'Мой текст поста 🔥')
+        # unchanged text keeps the generated variant
+        st,p=await self.call('owner','profit_save',id=did,caption='📌 Тема\n\nСырой текст. 🧭',note='')
+        st,opened=await self.call('owner','profit_open',id=did)
+        self.assertEqual(opened['text'],'📌 Тема\n\nСырой текст. 🧭')
+        # a demo selection (its picture has only a small DEMO label) keeps a short marker
+        demo=await content_automation.save_draft(100,'demo',b'',['📊 DEMO. Выбрано 3 сделки.'])
+        st,p=await self.call('owner','profit_save',id=demo,caption='Три сделки в плюс за утро',note='')
+        st,opened=await self.call('owner','profit_open',id=demo)
+        self.assertEqual(opened['text'],'Три сделки в плюс за утро\n\nДемо-счёт.')
 
     async def test_content_studio_automation(self):
         from datetime import datetime, timezone, timedelta

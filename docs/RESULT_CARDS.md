@@ -99,7 +99,9 @@ whole series.
   «Демо-счёт» badge needs no demo words in its text; any other demo post whose new text lost the
   word «демо»/«demo» gets a short «Демо-счёт.» line, a sample gets its «SAMPLE» mark; Telegram's
   1024 / 4096 limits are checked before sending. Profit Studio has the same: «Текст поста» under
-  a Binodex card is the whole caption, freely editable, with the same marks kept.
+  any draft (Binodex card, editorial, real/demo selection, AI drafts of the content autopilot) is
+  the whole text, freely editable, with the same marks kept (plain-text drafts: «Демо-счёт.» /
+  «Условный пример»).
 * **Owner preview:** `/postpreview [kind|all] [ru|en] [@chat|-100…]` sends the post to the owner's DM,
   or to a test chat the owner names; no schedule slot is taken.
 * **Premium emoji:** captions are built with ordinary emoji; on send, `channel_copy.premium` wraps the

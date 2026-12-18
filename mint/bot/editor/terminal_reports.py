@@ -131,17 +131,39 @@ def render_report(rows,mode,layout):
     raise ValueError("Unknown report")
 
 
+def usd(v):
+    """+$1,350.00 / -$1.50 / $0.00: the way the trade screens show money."""
+    return ("+" if v>0 else "-" if v<0 else "")+f"${abs(v):,.2f}"
+
+
 def report_captions(rows,mode,language="ru"):
+    """Three ready-to-post texts for a selection of closed trades: the result up front, short
+    lines, emoji and a call to action. Every figure comes from the trades. No promise of income,
+    no invented counters; a red total is shown as red. The closing line says what the picture is:
+    demo or real account, a selection (not the whole account), losses are possible."""
+    from bot.services.channel_copy import trades_word
     rows=selected_results(rows,mode)
     s=summarize(rows)
-    label="DEMO" if mode=="demo" else "REAL"
-    if language=="en":
-        facts=f'{label}. {len(rows)} selected closed trades: {s["wins"]} wins, {s["losses"]} losses. Net: {signed(s["total"])}. Not an account-wide or period result. Losses are possible.'
-        intros=("The selected results are in.","A look at the trade journal.","The numbers tell the story.")
+    n,w,l,total=len(rows),s["wins"],s["losses"],s["total"]
+    en=language=="en"
+    count=trades_word(n,"en" if en else "ru")
+    if en:
+        tail=("Demo account." if mode=="demo" else "Real account.")+" Selected trades, not the whole account. Losses are possible."
+        if total>0:
+            texts=(f"🔥🔥🔥 {usd(total)} on {count}!\n{w} of {n} closed in profit ✅\nEvery trade is on the screen, entry to exit.\n\n👇 Start the autotrade and watch it work.",
+                   f"💰 {usd(total)} on the account.\n{w} of {n} in profit, all of them on the screen 👆\n\n👇 Tap the button and see how the bot trades.",
+                   f"⚡ One more series: {usd(total)}\n{w} won · {l} lost\nEntry, exit, result: all on the screen.\n\n👇 Starting the autotrade takes a couple of taps.")
+        else:
+            texts=(f"📊 Honest result: {usd(total)} on {count}.\n{w} won · {l} lost. Days like this happen, we show them as they are.\n\n👇 See how the bot trades and decide for yourself.",)*3
     else:
-        facts=f'{label}. Выбрано {len(rows)} закрытых сделок: {s["wins"]} в плюс, {s["losses"]} в минус. Итог {signed(s["total"])}. Не доходность всего счёта или периода. Возможны убытки.'
-        intros=("Смотрим на результаты.","Итоги в торговом журнале.","Результаты уже зафиксированы.")
-    return [f"📊 {i}\\n\\n{facts} 🎯 🧭".replace("\\n","\n") for i in intros]
+        tail=("Демо-счёт." if mode=="demo" else "Реальный счёт.")+" Выбранные сделки, не итог всего счёта. Возможны убытки."
+        if total>0:
+            texts=(f"🔥🔥🔥 {usd(total)} · {count}!\n{w} из {n} закрыты в плюс ✅\nКаждая сделка на скрине, от входа до выхода.\n\n👇 Запусти автотрейд и посмотри, как он торгует.",
+                   f"💰 {usd(total)} на счёте.\n{w} из {n} в плюс, все на скрине 👆\n\n👇 Жми кнопку и посмотри, как торгует бот.",
+                   f"⚡ Ещё одна серия: {usd(total)}\n{w} в плюс · {l} в минус\nВход, выход, результат: всё видно на скрине.\n\n👇 Запустить автотрейд можно в пару кликов.")
+        else:
+            texts=(f"📊 Честный итог: {usd(total)} · {count}.\n{w} в плюс · {l} в минус. Бывают и такие дни, показываем всё как есть.\n\n👇 Посмотри, как бот торгует, и реши сам.",)*3
+    return [f"{t}\n\n{tail}" for t in texts]
 
 
 def daily_buckets(rows,start,end):

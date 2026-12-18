@@ -50,6 +50,22 @@ def ensure_marks(text_html: str, lang: str, *, demo: bool = False, sample: bool 
     return out
 
 
+_EXAMPLE_WORDS = ("пример", "example", "hypothetical", "иллюстрац")
+
+
+def ensure_plain_marks(text: str, *, demo: bool = False, example: bool = False) -> str:
+    """The same rule for a plain-text post (sent without parse mode): a demo selection keeps a
+    short «Демо-счёт.» line, a made-up example keeps «Условный пример, не реальные сделки.»"""
+    ru = bool(re.search(r"[А-Яа-яЁё]", text or ""))
+    low = (text or "").lower()
+    out = (text or "").rstrip()
+    if demo and not any(w in low for w in _DEMO_WORDS):
+        out += "\n\n" + ("Демо-счёт." if ru else "Demo account.")
+    if example and not any(w in low for w in _EXAMPLE_WORDS):
+        out += "\n\n" + ("Условный пример, не реальные сделки." if ru else "Hypothetical example, not real trades.")
+    return out
+
+
 def check(text_html: str, *, photo: bool) -> str | None:
     """Error message for Telegram limits, or None."""
     n = tg_len(text_html)

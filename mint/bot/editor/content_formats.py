@@ -154,10 +154,11 @@ def artwork(topic,theme="premium"):
 
 
 def variants(topic):
+    """Three frames for the same text: a hook emoji on the title, a short call to action."""
     if topic.language=="en":
-        return [f"📌 {topic.title}\n\n{topic.text}\n\n🔎 Review the terms. 🧭",
-                f"🔎 {topic.title}\n\n{topic.text}\n\n📌 Save for later. 🧭",
-                f"🧭 {topic.title}\n\n{topic.text}\n\n📌 Check the details. 🔎"]
-    return [f"📌 {topic.title}\n\n{topic.text}\n\n🔎 Изучи условия. 🧭",
-            f"🔎 {topic.title}\n\n{topic.text}\n\n📌 Сохрани для разбора. 🧭",
-            f"🧭 {topic.title}\n\n{topic.text}\n\n📌 Проверь детали. 🔎"]
+        return [f"⚡ {topic.title}\n\n{topic.text}\n\n👇 Save it so you don't lose it.",
+                f"💡 {topic.title}\n\n{topic.text}\n\n👇 Send it to someone who needs it.",
+                f"🎯 {topic.title}\n\n{topic.text}\n\n👇 Start the autotrade and try it in practice."]
+    return [f"⚡ {topic.title}\n\n{topic.text}\n\n👇 Сохрани, чтобы не потерять.",
+            f"💡 {topic.title}\n\n{topic.text}\n\n👇 Перешли тому, кому это пригодится.",
+            f"🎯 {topic.title}\n\n{topic.text}\n\n👇 Запусти автотрейд и проверь на практике."]

@@ -277,7 +277,8 @@ async def handle(action, uid, body):
         if action in {"profit_prepare","profit_save"}:
             if row["status"]!="draft":
                 return fail("Пост уже обработан.")
-            # A user may edit the commentary, but not remove the verified factual caption or example disclosure.
+            # The owner may rewrite the whole text of any draft (the AI wording is only a start).
+            # Code keeps what readers must see: a demo / sample / example mark (post_edit).
             variants=json.loads(row["captions"])
             index=int(body.get("variant",0))
             if not 0<=index<len(variants):
@@ -287,17 +288,20 @@ async def handle(action, uid, body):
                 raise ValueError("Text too long")
             parsed=binodex_studio.parse_mode(row["mode"])
             caption=variants[index]
+            edited=str(body.get("caption","")).strip()
+            if len(edited)>3500:
+                raise ValueError("Text too long")
+            changed=bool(edited) and edited!=post_edit.plain(caption).strip()
             if parsed:
                 note=html.escape(note,quote=False)   # Binodex captions go out as Telegram HTML
-                # The owner may rewrite the whole caption; the demo / sample mark stays (post_edit).
-                edited=str(body.get("caption","")).strip()
-                if edited and edited!=post_edit.plain(caption).strip():
-                    if len(edited)>3500:
-                        raise ValueError("Text too long")
+                if changed:
                     caption=post_edit.from_plain(edited)
                 # An app-style card carries the big «Демо-счёт» badge, so the text needs no demo words.
                 badge=bool(row["image"]) and "app" in str(row["mode"]).split(":")
                 caption=post_edit.ensure_marks(caption,parsed[1],demo=parsed[3],sample=parsed[2],badge=badge)
+            elif changed:
+                # Plain-text drafts (editorial, real/demo selections, examples) go out without parse mode.
+                caption=post_edit.ensure_plain_marks(edited,demo=row["mode"]=="demo",example=row["mode"]=="example")
             text=(note+"\n\n" if note and caption else note)+caption
             if (not text and action=="profit_prepare") or post_edit.tg_len(text)>(1024 if row["image"] else 3500):
                 raise ValueError("Текст пуст или слишком длинный (1024 с фото, 3500 без фото).")

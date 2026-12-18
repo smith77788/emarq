@@ -120,8 +120,15 @@ class Studio(unittest.TestCase):
                 im.verify()
         for lang in ("ru","en"):
             for caption in report_captions(rows,"demo",lang):
-                self.assertIn("-1.50 USD",caption)
-                self.assertIn("DEMO",caption)
+                self.assertIn("-$1.50",caption)
+                self.assertIn("Демо-счёт." if lang=="ru" else "Demo account.",caption)
+                self.assertNotIn("🔥",caption)                  # a red total is not dressed up
+        win=selected_results([self.result(id=1,is_demo=False)],"real")
+        for caption in report_captions(win,"real","ru"):
+            self.assertIn("+$8.50",caption)
+            self.assertIn("Реальный счёт. Выбранные сделки, не итог всего счёта. Возможны убытки.",caption)
+            for promise in ("заработа","гарант","ноль ошибок","без пауз"):
+                self.assertNotIn(promise,caption.lower())
         with self.assertRaises(ValueError):
             selected_results([a,self.result(id=2,is_demo=False)],"demo")
         with self.assertRaises(ValueError):
