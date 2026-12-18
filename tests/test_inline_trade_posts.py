@@ -13,7 +13,10 @@ import asyncio, time, unittest
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
+
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
 
 import aiosqlite
 from bot.config import settings
@@ -41,6 +44,7 @@ class TradePosts(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         settings.db_path = str(Path(settings.db_path).parent / (self._testMethodName + ".db"))
         settings.bot_public_url = "https://t.me/our_bot"
+        settings.webapp_base = "https://mint.example"
         settings.partner_ref_url = "https://bdclick.app/smart/OURS"
         settings.platform_deposit_url = ""
         settings.admin_tg_ids = str(OWNER)
@@ -54,6 +58,7 @@ class TradePosts(unittest.IsolatedAsyncioTestCase):
         tp._cache.clear(); tp._inflight.clear(); tp._pictures.clear()
         async def no_ai(prompt): return None
         tp._ask_llm = no_ai
+        self.enterContext(patch.object(menu.quotes, "snapshots", new=AsyncMock(return_value={})))
 
     def test_query_words(self):
         self.assertEqual(menu.parse_query("сделки").category, "trades")
@@ -72,28 +77,68 @@ class TradePosts(unittest.IsolatedAsyncioTestCase):
         res, _ = await menu.build_results("сделки", "", x(OWNER))
         self.assertEqual([r.id for r in res], ["t:1"])
         r = res[0]
-        text = r.input_message_content.message_text
+        self.assertEqual(r.type, "photo")
+        self.assertIsNone(r.input_message_content)
+        text = r.caption
         self.assertIn("+$8.50", text); self.assertIn("$10", text); self.assertIn("+85%", text)
         self.assertIn("EUR/USD", r.title)
-        self.assertNotIn("емо-сч", text)        # the app card carries the demo badge, the text doesn't
+        self.assertNotIn("демо", text.casefold())
+        self.assertNotIn("demo", text.casefold())
         self.assertIn("гарантируют", text)     # the risk line closes every post
-        url = r.input_message_content.link_preview_options.url
-        self.assertTrue(url.startswith("https://mint.example/inline-trade/1-ru-"))
+        self.assertTrue(r.photo_url.startswith("https://mint.example/inline-trade-demo/1-ru-"))
         urls = [b.url for row in r.reply_markup.inline_keyboard for b in row]
-        self.assertTrue(urls and all(u.startswith(("https://t.me/our_bot", "https://bdclick.app")) for u in urls))
+        self.assertEqual(urls, ["https://t.me/our_bot"])
+        self.assertEqual(r.reply_markup.inline_keyboard[0][0].text, "Открыть бота")
 
     async def test_stranger_gets_the_ordinary_menu(self):
         await add(1, 8.5)
         res, _ = await menu.build_results("сделки", "", x(STRANGER))
         self.assertFalse(any(r.id.startswith("t:") for r in res))
 
-    async def test_without_picture_or_badge_the_text_says_demo(self):
+    async def test_demo_without_photo_host_has_no_trade_article(self):
         await add(1, 8.5)
-        res, _ = await menu.build_results("сделки", "", x(OWNER, img=""))
-        self.assertIn("Демо-счёт.", res[0].input_message_content.message_text)
+        for img in ("", "http://mint.example"):
+            res, _ = await menu.build_results("сделки", "", x(OWNER, img=img))
+            self.assertFalse(any(r.id.startswith("t:") for r in res))
+
+    async def test_demo_photo_isolated_from_legacy_card_and_account_kind(self):
+        import io
+        from PIL import Image
+        from bot.services import channel_cards, channel_results as results
+
+        await add(1, 8.5)
+        await add(2, 8.0, demo=0)
         settings.channel_cards_style = "desk"
         res, _ = await menu.build_results("сделки", "", x(OWNER))
-        self.assertIn("Демо-счёт.", res[0].input_message_content.message_text)
+        self.assertEqual(res[0].type, "photo")
+        name = res[0].photo_url.rsplit("/", 1)[1]
+        self.assertIsNone(tp.parse_name(name))  # unusable on the legacy route
+        self.assertIsNone(tp.parse_name(tp.card_name(1, "ru"), demo_photo=True))
+        app = web.Application()
+        menu.register_routes(app)
+        async with TestClient(TestServer(app)) as client:
+            with patch.object(results, "cards", wraps=results.cards) as chosen:
+                with patch.object(channel_cards, "_demo_pill", wraps=channel_cards._demo_pill) as badge:
+                    response = await client.get("/inline-trade-demo/" + name)
+                    self.assertEqual(response.status, 200)
+                    body = await response.read()
+            chosen.assert_called_once_with("app")
+            badge.assert_called_once()
+            self.assertEqual(response.content_type, "image/jpeg")
+            with Image.open(io.BytesIO(body)) as photo:
+                self.assertEqual(photo.format, "JPEG")
+            wrong = tp.card_name(2, "ru", demo_photo=True)
+            self.assertEqual((await client.get("/inline-trade-demo/" + wrong)).status, 404)
+            self.assertEqual((await client.get("/inline-trade/" + name)).status, 404)
+            with patch.object(tp, "card_jpeg", new=AsyncMock(side_effect=RuntimeError("synthetic render failure"))):
+                self.assertEqual((await client.get("/inline-trade-demo/" + name)).status, 404)
+
+    async def test_real_trade_path_still_formats_an_article(self):
+        await add(1, 8.5, demo=0)
+        settings.channel_results_demo = False
+        res, _ = await menu.build_results("сделки", "", x(OWNER))
+        self.assertEqual(res[0].type, "article")
+        self.assertIn("+$8.50", res[0].input_message_content.message_text)
 
     async def test_empty(self):
         res, _ = await menu.build_results("сделки", "", x(OWNER))
@@ -117,7 +162,8 @@ class TradePosts(unittest.IsolatedAsyncioTestCase):
             calls.append(prompt)
             return '{"hook": "Горячий вход по евро! 🔥", "cta": "Попробуй бота MINT в демо-режиме прямо сейчас ⚡"}'
         tp._ask_llm = good
-        await add(1, 8.5)
+        await add(1, 8.5, demo=0)
+        settings.channel_results_demo = False
         res, _ = await menu.build_results("сделки", "", x(OWNER))
         self.assertIn("Горячий вход по евро!", res[0].input_message_content.message_text)
         await menu.build_results("сделки", "", x(OWNER))

@@ -29,7 +29,7 @@ from typing import Any
 from aiogram import F, Router
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import (CallbackQuery, ChosenInlineResult, InlineKeyboardButton, InlineKeyboardMarkup,
-                           InlineQuery, InlineQueryResultArticle, InlineQueryResultsButton,
+                           InlineQuery, InlineQueryResultArticle, InlineQueryResultPhoto, InlineQueryResultsButton,
                            InputTextMessageContent, LinkPreviewOptions, Message)
 
 from bot.config import settings
@@ -442,9 +442,8 @@ async def _owner(tg_id: int) -> bool:
         return False
 
 
-async def trade_cards(x: Ctx, words: list[str] | None = None) -> list[InlineQueryResultArticle]:
-    """«@бот сделки» (owner and admins): the account's newest profitable trades, each a ready post:
-    the trade's card above, AI words around the stored numbers, the channel's result buttons."""
+async def trade_cards(x: Ctx, words: list[str] | None = None) -> list[InlineQueryResultArticle | InlineQueryResultPhoto]:
+    """Owner/admin trade cards. Demo numbers may only be sent with an attached, marked photo."""
     from bot.inline_menu import trade_posts as tp
     from bot.services import channel_results as results
     from bot.services.channel_posts import keyboard
@@ -454,19 +453,34 @@ async def trade_cards(x: Ctx, words: list[str] | None = None) -> list[InlineQuer
         return [_empty("t-none", "trades_none_t", "trades_none_d", x)]
     names = await results.asset_names(sorted({t.asset_id for t in trades if t.asset_id is not None}))
     items = [(t, results.pretty(t.asset_id, names)) for t in trades]
-    texts = await tp.words_for(items, lang)
-    kb = keyboard("series", lang)
-    kb = kb if kb.inline_keyboard else None
+    real_items = [(t, asset) for t, asset in items if not t.is_demo]
+    texts = await tp.words_for(real_items, lang) if real_items else {}
+    kb = keyboard("series", lang) if real_items else None
+    kb = kb if kb and kb.inline_keyboard else None
     out = []
     for t, asset in items:
+        if t.is_demo:
+            name = tp.card_name(t.id, lang, demo_photo=True)
+            if not x.img_base.startswith("https://") or not name:
+                continue
+            photo = f"{x.img_base}/inline-trade-demo/{name}"
+            # No input_message_content: Telegram must send the photo, not a
+            # text article whose optional preview can disappear.
+            out.append(InlineQueryResultPhoto(
+                id=f"t:{t.id}", photo_url=photo, thumbnail_url=photo,
+                title=tp.title(t, asset, lang), description=tp.description(t, lang),
+                caption=tp.demo_photo_caption(t, asset, lang), parse_mode="HTML",
+                reply_markup=_kb([InlineKeyboardButton(
+                    text="Открыть бота" if lang == "ru" else "Open the bot", url=x.bot_url)]),
+            ))
+            continue
         name = tp.card_name(t.id, lang)
         img = f"{x.img_base}/inline-trade/{name}" if x.img_base and name else ""
         hook, cta = texts[t.id]
-        text = tp.post_text(t, asset, lang, hook, cta, card_badge=tp.card_badge(bool(img)))
-        # the list thumbnail is the light stock picture: twenty full cards would be rendered per keystroke
+        text = tp.post_text(t, asset, lang, hook, cta)
         out.append(card(f"t:{t.id}", tp.title(t, asset, lang), tp.description(t, lang), text, kb, img,
                         thumb=x.img("in-market")))
-    return out
+    return out or [_empty("t-none", "trades_none_t", "trades_none_d", x)]
 
 
 def _empty(rid: str, title_key: str, desc_key: str, x: Ctx) -> InlineQueryResultArticle:
@@ -479,7 +493,7 @@ def _page(items: list, start: int, size: int) -> tuple[list, str]:
     return page, (str(start + size) if start + size < len(items) else "")
 
 
-def _unique(items: list[InlineQueryResultArticle]) -> list[InlineQueryResultArticle]:
+def _unique(items: list[InlineQueryResultArticle | InlineQueryResultPhoto]) -> list[InlineQueryResultArticle | InlineQueryResultPhoto]:
     seen, out = set(), []
     for r in items:
         if r.id not in seen:
@@ -488,7 +502,7 @@ def _unique(items: list[InlineQueryResultArticle]) -> list[InlineQueryResultArti
     return out
 
 
-async def build_results(query: str, offset: str, x: Ctx) -> tuple[list[InlineQueryResultArticle], str]:
+async def build_results(query: str, offset: str, x: Ctx) -> tuple[list[InlineQueryResultArticle | InlineQueryResultPhoto], str]:
     """Every result for one query: the home list, a category, or found pairs (paged)."""
     it = parse_query(query)
     try:
@@ -501,7 +515,7 @@ async def build_results(query: str, offset: str, x: Ctx) -> tuple[list[InlineQue
     return _unique(res)[:MAX_RESULTS], nxt
 
 
-async def _build(it: Intent, start: int, x: Ctx) -> tuple[list[InlineQueryResultArticle], str]:
+async def _build(it: Intent, start: int, x: Ctx) -> tuple[list[InlineQueryResultArticle | InlineQueryResultPhoto], str]:
     if it.category == "trades":
         if await _owner(x.tg_id):
             return await trade_cards(x, it.words), ""
@@ -617,7 +631,7 @@ async def on_inline(query: InlineQuery) -> None:
     me = await query.bot.me()
     x = Ctx(tg_id=query.from_user.id, lang=lang, bot=me.username or "", img_base=_img_base(),
             first_name=query.from_user.first_name or "")
-    results: list[InlineQueryResultArticle] = []
+    results: list[InlineQueryResultArticle | InlineQueryResultPhoto] = []
     nxt = ""
     try:
         results, nxt = await build_results(query.query or "", query.offset or "", x)
@@ -780,6 +794,25 @@ async def handle_trade_card(request):
     return web.Response(body=jpeg, content_type="image/jpeg", headers={"Cache-Control": "public, max-age=3600"})
 
 
+async def handle_demo_trade_card(request):
+    """Serve only the signed demo-specific JPEG; never return an unmarked variant."""
+    from aiohttp import web
+
+    from bot.inline_menu import trade_posts as tp
+    got = tp.parse_name(request.match_info.get("name", ""), demo_photo=True)
+    if got is None:
+        raise web.HTTPNotFound()
+    try:
+        jpeg = await tp.card_jpeg(*got, demo_photo=True)
+    except Exception as exc:  # noqa: BLE001 — no image means no photo post
+        logger.warning("demo inline photo unavailable (%s)", type(exc).__name__)
+        raise web.HTTPNotFound() from None
+    if jpeg is None:
+        raise web.HTTPNotFound()
+    return web.Response(body=jpeg, content_type="image/jpeg", headers={"Cache-Control": "public, max-age=3600"})
+
+
 def register_routes(app) -> None:
     app.router.add_get("/inline-chart/{name}", handle_chart)
     app.router.add_get("/inline-trade/{name}", handle_trade_card)
+    app.router.add_get("/inline-trade-demo/{name}", handle_demo_trade_card)
