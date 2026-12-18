@@ -20,6 +20,7 @@ from bot.config import settings
 from bot.db.database import init_db, _db_file
 from bot.autopilot import core
 from bot.inline_menu import menu, trade_posts as tp
+from bot.inline_menu import store as inline_store
 from bot.services import trade_sync
 from bot.services.result_model import Trade
 
@@ -47,7 +48,7 @@ class TradePosts(unittest.IsolatedAsyncioTestCase):
         settings.channel_results_buids = str(BUID)
         settings.channel_results_demo = True
         settings.channel_cards_style = "app"
-        await init_db(); core.reset(); await core.init()
+        await init_db(); core.reset(); await core.init(); await inline_store.init()
         trade_sync._ready = False; await trade_sync.ensure_table()
         menu._pairs_cache = (time.monotonic(), [{"id": 7, "symbol": "EURUSD"}])
         tp._cache.clear(); tp._inflight.clear(); tp._pictures.clear()
