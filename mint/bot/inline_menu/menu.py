@@ -89,6 +89,11 @@ _FLAG_WORDS = {
     "rising": ("раст", "рост", "gain", "rising", "🚀"),
     "falling": ("пада", "fall", "loser", "📉"),
 }
+# «@бот сделки» — the owner's trade posts (trade_posts.py). Checked before every other word,
+# so «мои сделки» is not «мои» (stats).
+_TRADE_WORDS = ("сделк", "сдел", "trade")
+_TRADE_FILLER = ("мои", "моя", "мою", "my", "last", "последн")
+
 _TIMEFRAMES = {"1м": "1m", "1m": "1m", "м1": "1m", "5м": "5m", "5m": "5m", "м5": "5m", "15м": "15m", "15m": "15m",
                "м15": "15m", "1ч": "1h", "1h": "1h", "ч1": "1h", "час": "1h", "h1": "1h"}
 # 12. Plain words → symbol fragments.
@@ -139,6 +144,15 @@ def parse_query(query: str) -> Intent:
         it.calc, it.category = calc, "calc"
         return it
     words = query.split()
+    plain = [w.strip(",.;:!") for w in _norm(query).split()]
+    if any(w.startswith(_TRADE_WORDS) for w in plain):
+        it.category = "trades"
+        for w in plain:
+            if w and not w.startswith(_TRADE_WORDS) and not w.startswith(_TRADE_FILLER):
+                frag = "".join(ch for ch in _alias(w) if ch.isalnum())
+                if frag:
+                    it.words.append(frag)
+        return it
     if words and _norm(words[0]).startswith(_CAT_WORDS["hall"]):
         it.category, it.rest = "hall", " ".join(words[1:])
         return it
@@ -419,6 +433,42 @@ async def ai_cards(pairs: list[dict[str, Any]], it: Intent, x: Ctx) -> list[Inli
     return [await live_ai.article(p, x.tg_id, x.lang, x.bot) for p in found[:AI_CARDS]]
 
 
+async def _owner(tg_id: int) -> bool:
+    from bot.autopilot import core as autopilot
+    try:
+        return await autopilot.is_owner(tg_id)
+    except Exception:  # noqa: BLE001 — no answer about rights = no rights
+        logger.exception("inline owner check failed")
+        return False
+
+
+async def trade_cards(x: Ctx, words: list[str] | None = None) -> list[InlineQueryResultArticle]:
+    """«@бот сделки» (owner and admins): the account's newest profitable trades, each a ready post:
+    the trade's card above, AI words around the stored numbers, the channel's result buttons."""
+    from bot.inline_menu import trade_posts as tp
+    from bot.services import channel_results as results
+    from bot.services.channel_posts import keyboard
+    lang = tp.lang_of_post(x.lang)
+    trades = await tp.profitable(words)
+    if not trades:
+        return [_empty("t-none", "trades_none_t", "trades_none_d", x)]
+    names = await results.asset_names(sorted({t.asset_id for t in trades if t.asset_id is not None}))
+    items = [(t, results.pretty(t.asset_id, names)) for t in trades]
+    texts = await tp.words_for(items, lang)
+    kb = keyboard("series", lang)
+    kb = kb if kb.inline_keyboard else None
+    out = []
+    for t, asset in items:
+        name = tp.card_name(t.id, lang)
+        img = f"{x.img_base}/inline-trade/{name}" if x.img_base and name else ""
+        hook, cta = texts[t.id]
+        text = tp.post_text(t, asset, lang, hook, cta, card_badge=tp.card_badge(bool(img)))
+        # the list thumbnail is the light stock picture: twenty full cards would be rendered per keystroke
+        out.append(card(f"t:{t.id}", tp.title(t, asset, lang), tp.description(t, lang), text, kb, img,
+                        thumb=x.img("in-market")))
+    return out
+
+
 def _empty(rid: str, title_key: str, desc_key: str, x: Ctx) -> InlineQueryResultArticle:
     return card(rid, tr(title_key, x.lang), tr(desc_key, x.lang), tr("help_card", x.lang, bot=x.bot),
                 _kb([InlineKeyboardButton(text=tr("btn_open", x.lang), url=x.ref)]))
@@ -452,6 +502,10 @@ async def build_results(query: str, offset: str, x: Ctx) -> tuple[list[InlineQue
 
 
 async def _build(it: Intent, start: int, x: Ctx) -> tuple[list[InlineQueryResultArticle], str]:
+    if it.category == "trades":
+        if await _owner(x.tg_id):
+            return await trade_cards(x, it.words), ""
+        it.category = "menu"           # not an admin: «сделки» opens the ordinary sections
     simple = {"hall": lambda: hall_cards(x, it.rest), "round": lambda: round_cards(x),
               "board": lambda: _one(extras.top_card(x)), "vs": lambda: _one(extras.vs_card(x)),
               "leagues": lambda: _one(extras.leagues_card(x)), "stats": lambda: _one(extras.me_card(x)),
@@ -573,7 +627,7 @@ async def on_inline(query: InlineQuery) -> None:
         button_text = await console_text(query.from_user.id, lang)
     except Exception:  # noqa: BLE001
         button_text = tr("console_pick", lang)
-    fresh = any(r.id.startswith(("hall:", "ai:")) for r in results)   # single-use or minute-bound cards
+    fresh = any(r.id.startswith(("hall:", "ai:", "t:")) for r in results)   # t: AI text may arrive a moment later   # single-use or minute-bound cards
     await query.answer(results, cache_time=0 if fresh else 10, is_personal=True, next_offset=nxt,
                        button=InlineQueryResultsButton(text=button_text, start_parameter=START_PARAM))
 
@@ -708,5 +762,24 @@ async def handle_chart(request):
     return web.Response(body=jpeg, content_type="image/jpeg", headers={"Cache-Control": "public, max-age=60"})
 
 
+async def handle_trade_card(request):
+    """The card picture of one trade post: only names the bot signed (trade_posts.card_name)."""
+    from aiohttp import web
+
+    from bot.inline_menu import trade_posts as tp
+    got = tp.parse_name(request.match_info.get("name", ""))
+    if got is None:
+        raise web.HTTPNotFound()
+    try:
+        jpeg = await tp.card_jpeg(*got)
+    except Exception:  # noqa: BLE001 — a broken render is a missing picture, not a crash
+        logger.exception("trade card render failed")
+        jpeg = None
+    if jpeg is None:
+        raise web.HTTPNotFound()
+    return web.Response(body=jpeg, content_type="image/jpeg", headers={"Cache-Control": "public, max-age=3600"})
+
+
 def register_routes(app) -> None:
     app.router.add_get("/inline-chart/{name}", handle_chart)
+    app.router.add_get("/inline-trade/{name}", handle_trade_card)
