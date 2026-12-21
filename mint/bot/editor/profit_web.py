@@ -128,7 +128,15 @@ async def handle(action, uid, body):
                 valid_button("Платформа",platform)
             except ValueError:
                 platform=""
-            return {"binodex":{"kinds":[{"id":k,"title":v} for k,v in binodex_studio.KINDS.items()],
+            try:   # the autopost chats (CHANNEL_POSTS_TARGETS / autopilot channel): one tap to choose
+                from bot.services import channel_posts
+                own=str(cfg["chat_id"]) if cfg and cfg["owner_id"]==uid else None
+                post_targets=[{"id":str(c),"title":f"{c} · канал автопостов ({lg})"}
+                              for c,lg,_tag in channel_posts.targets() if str(c)!=own]
+            except Exception:  # noqa: BLE001 — a list for the menu must not cost the screen
+                post_targets=[]
+            return {"targets":post_targets,
+                    "binodex":{"kinds":[{"id":k,"title":v} for k,v in binodex_studio.KINDS.items()],
                                "status":await binodex_studio.status(),
                                "style":binodex_studio.results.card_style()},
                     "platform_url":platform,"manual_formats":[{"id":k,"title":v[0]} for k,v in manual_visual.FORMATS.items()], "pairs":list(manual_visual.PAIRS), "formats":[{"id":k,"title":v} for k,v in FORMATS.items()], "themes":[{"id":k,"title":v[0]} for k,v in THEMES.items()],

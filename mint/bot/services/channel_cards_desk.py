@@ -423,7 +423,8 @@ def _mobile_row(c: Canvas, y: float, t: Trade, a: Asset, lang: str) -> float:
     c.text(c.w_pt - 12, ly, money(t.profit, sign=True), 400, 13, _res_color(t), "rm")
     ly += 21
     x += _side_badge(c, x, ly, t.action, lang) + 8
-    x += _account_badge(c, x, ly, t.is_demo) + 8
+    if not t.is_demo:                         # demo: marked once, by the header's Demo tab
+        x += _account_badge(c, x, ly, t.is_demo) + 8
     amt = money(t.amount)
     c.text(x, ly + 0.5, amt, 400, 11, MUTED, "lm")
     x += c.tw(amt, 400, 11) + 8
@@ -478,10 +479,12 @@ def _disclosure(c: Canvas, y: float, demo: bool, lang: str, ts: int | None, samp
     if sample:
         first, col = tx["src_sample"], MUTED
     elif demo:
-        first, col = tx["src_demo"].format(tz=_tz(ts)), FG
+        first, col = "", MUTED                # demo: the header's Demo tab is the one mark
     else:
         first, col = tx["src_real"].format(tz=_tz(ts)), MUTED
     for s, fill in ((first, col), (tx["risk"], MUTED)):
+        if not s:
+            continue
         size = c.fit(s, 400, 10.5, c.w_pt - 24)
         c.text(c.w_pt / 2, y, s, 400, size, fill, "mt")
         y += 15
