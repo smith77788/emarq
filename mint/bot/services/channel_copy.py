@@ -123,8 +123,9 @@ def series_caption(s: Summary, lang: str = "en", shown: int = 3) -> str:
             lines.append("Первая ушла в минус, серия закрылась в плюс.")
         if s.refunds:
             lines.append(f"Возвратов: {s.refunds} (ставка вернулась, ±0).")
-        acc = "на демо-счёте (виртуальные деньги)" if s.demo else "на реальном счёте"
-        lines.append(f"Серия бота {acc} — от входа до закрытия"
+        # demo: the card's selected «Demo Account» tab is the one mark (owner 17.12), the text stays neutral
+        acc = "" if s.demo else " на реальном счёте"
+        lines.append(f"Серия бота{acc} — от входа до закрытия"
                      + (", минусы тоже на картинке." if whole and s.losses else "."))
         lines += ["", "👇 Посмотри, как бот торгует, на демо — без депозита."]
     else:
@@ -135,8 +136,8 @@ def series_caption(s: Summary, lang: str = "en", shown: int = 3) -> str:
             lines.append("The first one lost, the series still closed in profit.")
         if s.refunds:
             lines.append(f"Refunds: {s.refunds} (stake returned, ±0).")
-        acc = "our demo account (virtual money)" if s.demo else "our real account"
-        lines.append(f"The bot's series on {acc}, entry to close"
+        acc = "" if s.demo else " on our real account"
+        lines.append(f"The bot's series{acc}, entry to close"
                      + (", losses on the card too." if whole and s.losses else "."))
         lines += ["", "👇 Watch it trade on demo first — no deposit needed."]
     return _with_risk(lines, lang)
@@ -155,14 +156,14 @@ def stats_caption(s: Summary, lang: str = "en", *, week: bool = False, help_line
     fire = " 🔥" if s.net > 0 else ""
     if lang == "ru":
         title = f"Статистика бота за {'неделю ' if week else ''}{when}{fire}"
-        acc = " (демо-счёт, виртуальные деньги)" if s.demo else ""
+        acc = ""
         lines = [title, "", f"<b>Профит: {money(s.net, lang, sign=True)}</b>{acc}", _counts(s, lang),
                  f"Прибыльных: {s.win_rate}% · объём: {money(s.volume, lang)}"]
         if help_line:
             lines += ["", "<blockquote>Что-то не получается — напиши нам, поможем всё настроить 👇</blockquote>"]
     else:
         title = f"Bot stats for {'the week ' if week else ''}{when}{fire}"
-        acc = " (demo account, virtual money)" if s.demo else ""
+        acc = ""
         lines = [title, "", f"<b>Profit: {money(s.net, lang, sign=True)}</b>{acc}", _counts(s, lang),
                  f"Win rate: {s.win_rate}% · volume: {money(s.volume, lang)}"]
         if help_line:
@@ -185,8 +186,6 @@ def table_caption(s: Summary, lang: str = "en", shown: int = 15) -> str:
                  "Each row is a trade from the account, losses too."]
         if s.n > shown:
             lines.append(f"The image shows the latest {shown}; the total covers all {s.n}.")
-    if s.demo:
-        lines.append("Демо-счёт: виртуальные деньги." if lang == "ru" else "Demo account: virtual money.")
     return _with_risk(lines, lang)
 
 

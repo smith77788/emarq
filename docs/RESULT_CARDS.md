@@ -191,3 +191,15 @@ Demo: the header switch, the History segment and every row badge say DEMO, and t
 - Backend for picking trades (`profit_bx_trades`, `build(..., trade_ids=...)`): the card and caption use
   exactly the ticked trades of the chosen account kind; a subset says «выбранные сделки: N из M за …»
   in the caption. The picker UI follows in the next change.
+
+## Demo marks and where to publish (owner's decision 17.12)
+
+- A demo card carries ONE demo mark, the way Binodex shows a demo account: the selected «Demo Account»
+  tab (stats: the account switch; series/table: the header pill). No per-trade DEMO badge (desk), no
+  footer line, no demo line in the caption, and an edited text gets no demo line appended. The caption of
+  a demo card never says «real account». A real card is unchanged.
+- «Образец макета» (made-up fixture figures) is unchanged: red bar, watermark, «ОБРАЗЕЦ» in the text,
+  and it can only be sent to the owner's own chat (server-side check).
+- Profit Studio «Получатель» lists the autopost chats (CHANNEL_POSTS_TARGETS / autopilot channel) besides
+  «Себе в бот», the connected channel and any other chat. /postnow takes «себе» and, under the preview,
+  offers «Только в <чат>» for each chat and «Только себе в бот».

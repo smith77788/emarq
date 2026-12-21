@@ -251,10 +251,13 @@ class Autoposts(unittest.IsolatedAsyncioTestCase):
         post = await cp.build("series", kyiv(2026, 12, 10, 14, 6), "en", "#t")
         self.assertIsNotNone(post)
         self.assertIn("+$828", post.text)
-        self.assertIn("demo account (virtual money)", post.text)
-        self.assertNotIn("our real account", post.text)
+        # demo: the card's «Demo Account» tab is the one mark; the text never claims a real account
+        self.assertTrue(post.demo)
+        self.assertNotIn("real account", post.text)
+        self.assertNotIn("virtual money", post.text)
         ru = await cp.build("series", kyiv(2026, 12, 10, 14, 6), "ru", "#t2")
-        self.assertIn("на демо-счёте (виртуальные деньги)", ru.text)
+        self.assertTrue(ru.demo)
+        self.assertNotIn("реальном", ru.text)
         # an explicit real request never shows the demo trade
         self.assertIsNone(await cp.build("series", kyiv(2026, 12, 10, 14, 6), "en", "#t3", demo=False))
         settings.channel_results_demo = False
@@ -275,9 +278,9 @@ class Autoposts(unittest.IsolatedAsyncioTestCase):
                               bot=self.bot)
         await cp.cmd_postnow(msg, SimpleNamespace(args="series demo"))
         cap = msg.answer_photo.await_args.kwargs["caption"]
-        self.assertIn("demo account (virtual money)", cap)
+        self.assertNotIn("real account", cap)
         token = next(iter(cp._pending))
-        self.assertTrue(all("demo account" in p.text for _c, _t, p in cp._pending[token]["items"]))
+        self.assertTrue(all(p.demo and "real account" not in p.text for _c, _t, p in cp._pending[token]["items"]))
         cp._pending.clear()
 
     async def test_postnow_preview_then_confirm_publishes(self):
@@ -306,6 +309,37 @@ class Autoposts(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Новый бонус", sent[-1003000000001])
         self.assertIn("New bonus", sent["@our_channel_en"])
         await cp.cb_postnow(cq)                                          # a second press does nothing
+        self.assertEqual(self.bot.send_message.await_count, 2)
+
+    async def test_postnow_choose_where_to_publish(self):
+        settings.admin_tg_ids = "4242"
+        settings.channel_posts_targets = "-1003000000001:ru,@our_channel_en:en"
+        settings.channel_promo_code = "MINT50"; settings.channel_promo_percent = 50
+        settings.channel_promo_terms = "Min deposit $20."
+        msg = SimpleNamespace(from_user=SimpleNamespace(id=4242), answer=AsyncMock(), answer_photo=AsyncMock(),
+                              bot=self.bot)
+        # «себе»: only the owner's own chat with the bot
+        await cp.cmd_postnow(msg, SimpleNamespace(args="promo_official ru себе"))
+        token = next(iter(cp._pending))
+        self.assertEqual([c for c, _t, _p in cp._pending[token]["items"]], [4242])
+        cp._pending.clear()
+        # buttons under the preview: one chat only, or only to the owner
+        await cp.cmd_postnow(msg, SimpleNamespace(args="promo_official"))
+        kb = msg.answer.await_args.kwargs["reply_markup"]
+        datas = [b.callback_data for row in kb.inline_keyboard for b in row]
+        one = next(d for d in datas if d.startswith("cpn:one:") and d.endswith(":1"))
+        me = next(d for d in datas if d.startswith("cpn:me:"))
+        self.assertEqual(one.split(":")[2], me.split(":")[2])
+        cq = SimpleNamespace(from_user=SimpleNamespace(id=4242), data=one, answer=AsyncMock(),
+                             message=SimpleNamespace(edit_text=AsyncMock()), bot=self.bot)
+        await cp.cb_postnow(cq)
+        self.assertEqual([c.args[0] for c in self.bot.send_message.await_args_list], ["@our_channel_en"])
+        await cp.cmd_postnow(msg, SimpleNamespace(args="promo_official"))
+        kb = msg.answer.await_args.kwargs["reply_markup"]
+        me = next(b.callback_data for row in kb.inline_keyboard for b in row if b.callback_data.startswith("cpn:me:"))
+        cq.data = me
+        await cp.cb_postnow(cq)
+        self.assertEqual(self.bot.send_message.await_args_list[-1].args[0], 4242)
         self.assertEqual(self.bot.send_message.await_count, 2)
 
     async def test_postnow_text_edit_before_and_after_publishing(self):

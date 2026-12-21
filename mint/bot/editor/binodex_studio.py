@@ -5,9 +5,9 @@ trade_sync fills from the Binodex Broker API, real or demo trades. Nothing is en
 if the account has no trades for the chosen period, nothing is built and the owner sees why
 (no login on that account, token expired, no trades that day).
 
-Demo cards use the identical layout with the account switch on «Demo Account», exactly as the
-Binodex interface shows a demo account, plus «demo account, virtual money» in the caption. That
-mark is part of the card and of the fixed caption: the owner's own text can't remove it.
+Demo cards use the identical layout with the account switch / header tab on «Demo Account»,
+exactly as the Binodex interface shows a demo account. That tab is the one demo mark (owner's
+decision 17.12): no per-trade stamps, no footer line, no extra demo line in the caption.
 
 ``sample=True`` draws the clearly stamped layout fixture (red «ОБРАЗЕЦ» bar + watermark) for a
 look at the design before real trades exist; such drafts go only to the owner's own chat.

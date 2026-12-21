@@ -547,10 +547,12 @@ PENDING_TTL_S = 30 * 60
 _pending: dict[str, dict] = {}
 STATUS_RU = {"posted": "опубликовано", "skipped": "нечего публиковать", "duplicate": "уже опубликовано",
              "failed": "Telegram не принял (бот админ этого чата?)", "off": "чат не задан"}
-USAGE = ("Опубликовать пост сейчас:\n/postnow вид [ru|en] [demo|real] [@чат или -100…]\n"
+SELF_WORDS = ("me", "себе", "бот", "bot")
+USAGE = ("Опубликовать пост сейчас:\n/postnow вид [ru|en] [demo|real] [@чат, -100… или «себе»]\n"
          "Виды: " + ", ".join(f"{k} — {v}" for k, v in KIND_RU.items()) + ".\n"
          "Без чата — во все чаты автопостов (CHANNEL_POSTS_TARGETS или канал автопилота), "
-         "без языка — язык каждого чата. demo — сделки демо-счёта (с пометкой «демо-счёт»), "
+         "«себе» — в этот чат с ботом. Куда отправить, можно выбрать и кнопками под превью. "
+         "Без языка — язык каждого чата. demo — сделки демо-счёта (на карточке выбрана вкладка «Demo Account»), "
          "без него — как в CHANNEL_RESULTS_DEMO. Сначала придёт превью и кнопка подтверждения.")
 
 
@@ -579,13 +581,17 @@ async def cmd_postnow(message: Message, command: CommandObject) -> None:
     kind = next((a.lower() for a in args if a.lower() in PREVIEW_KINDS), None)
     lg = next((a.lower() for a in args if a.lower() in ("ru", "en")), None)
     dest = next((c for c in (_chat(a) for a in args) if c is not None), None)
+    to_self = any(a.lower() in SELF_WORDS for a in args)
     demo = _account(args)
-    unknown = [a for a in args if a.lower() not in PREVIEW_KINDS + ("ru", "en") + tuple(ACCOUNTS) and _chat(a) is None]
+    unknown = [a for a in args if a.lower() not in PREVIEW_KINDS + ("ru", "en") + tuple(ACCOUNTS) + SELF_WORDS
+               and _chat(a) is None]
     if kind is None or unknown:
         await message.answer(html.escape(USAGE), parse_mode="HTML")
         return
     configured = targets()
-    if dest is None:
+    if to_self:                               # «себе»: the owner's own chat with the bot
+        chosen = [(message.from_user.id, lg or lang(), "self")]
+    elif dest is None:
         chosen = [(c, lg or tl, tag) for c, tl, tag in configured]
     else:
         tag = next((tg for c, _tl, tg in configured if c == dest), f"@{dest}")
@@ -634,12 +640,20 @@ async def cmd_postnow(message: Message, command: CommandObject) -> None:
     await _confirm(message, token)
 
 
-def _confirm_kb(token: str, langs: list[str]) -> InlineKeyboardMarkup:
+def _confirm_kb(token: str, langs: list[str], items: list | None = None,
+                owner: int | None = None) -> InlineKeyboardMarkup:
+    """Publish everywhere listed / only one of the chats / only to the owner's own chat with the bot."""
     edit = [InlineKeyboardButton(text="✏️ Изменить текст" + (f" ({lg})" if len(langs) > 1 else ""),
                                  callback_data=f"cpe:p:{token}:{lg}") for lg in langs]
-    return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="Опубликовать", callback_data=f"cpn:go:{token}", style="success"),
-        InlineKeyboardButton(text="Отмена", callback_data=f"cpn:x:{token}")], edit])
+    rows = [[InlineKeyboardButton(text="Опубликовать", callback_data=f"cpn:go:{token}", style="success"),
+             InlineKeyboardButton(text="Отмена", callback_data=f"cpn:x:{token}")], edit]
+    items = items or []
+    if len(items) > 1:
+        rows += [[InlineKeyboardButton(text=f"Только в {c} ({p.lang})"[:60], callback_data=f"cpn:one:{token}:{i}")]
+                 for i, (c, _t, p) in enumerate(items)]
+    if items and not (len(items) == 1 and items[0][0] == owner):
+        rows.append([InlineKeyboardButton(text="🤖 Только себе в бот", callback_data=f"cpn:me:{token}")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 async def _confirm(message: Message, token: str) -> None:
@@ -650,7 +664,7 @@ async def _confirm(message: Message, token: str) -> None:
     if item.get("skipped"):
         text += "\nНе уйдёт: " + "; ".join(item["skipped"])
     langs = list(dict.fromkeys(p.lang for _c, _t, p in ready))
-    await message.answer(text, reply_markup=_confirm_kb(token, langs), parse_mode="HTML")
+    await message.answer(text, reply_markup=_confirm_kb(token, langs, ready, item["uid"]), parse_mode="HTML")
 
 
 @router.callback_query(F.data.startswith("cpn:"))
@@ -660,12 +674,17 @@ async def cb_postnow(cq: CallbackQuery) -> None:
         await cq.answer()
         return
     parts = (cq.data or "").split(":")
-    action, token = (parts[1], parts[2]) if len(parts) == 3 else ("", "")
+    action, token = (parts[1], parts[2]) if len(parts) in (3, 4) else ("", "")
     item = _pending.pop(token, None)
     if item is None or item["uid"] != cq.from_user.id or time.time() - item["at"] > PENDING_TTL_S:
         await cq.answer("Превью устарело — набери /postnow ещё раз", show_alert=True)
         return
-    if action != "go":
+    if action == "one" and len(parts) == 4 and parts[3].isdigit() and int(parts[3]) < len(item["items"]):
+        item["items"] = [item["items"][int(parts[3])]]          # only the chat the owner tapped
+    elif action == "me" and item["items"]:
+        _c, _t, post = item["items"][0]                          # the same post, to the owner's own chat
+        item["items"] = [(cq.from_user.id, "self", post)]
+    elif action != "go":
         await cq.message.edit_text("Отменено, ничего не отправлено.")
         await cq.answer()
         return
@@ -694,7 +713,7 @@ _published: dict[str, dict] = {}      # token → chat, message_id, post (posts 
 _editing: dict[int, dict] = {}        # owner uid → what their next message replaces
 EDIT_HELP = ("Пришли новый текст поста одним сообщением. Можно с жирным, курсивом, ссылками и премиум-эмодзи — "
              "уйдёт ровно так, как ты его оформишь. Подпись к картинке — до 1024 символов. "
-             "Если пост про демо-счёт, а в тексте нет слова «демо», бот допишет пометку сам. "
+             ""
              "Передумал — /cancel.")
 
 

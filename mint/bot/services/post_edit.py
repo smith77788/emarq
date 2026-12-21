@@ -1,8 +1,9 @@
 """Owner edits of a post's text (Profit Studio, /postnow, a published channel post).
 
-The owner may rewrite a caption freely, with one rule kept by code: a post about a demo
-account keeps a visible demo mark and a sample preview keeps its «sample» mark, because
-readers judge deposits by these posts. If the edited text lost the mark, it is appended.
+The owner may rewrite a caption freely, with one rule kept by code: a sample preview keeps
+its «sample» mark (its figures are made up). If the edited text lost it, it is appended.
+A demo post is marked on the card itself (the selected «Demo Account» tab, as in Binodex);
+since 17.12 (owner's decision) its text carries no extra demo line.
 """
 from __future__ import annotations
 
@@ -36,12 +37,11 @@ def tg_len(text_html: str) -> int:
 
 
 def ensure_marks(text_html: str, lang: str, *, demo: bool = False, sample: bool = False) -> str:
-    """Append the demo / sample mark when the edited text no longer carries it."""
+    """Append the sample mark when the edited text no longer carries it (``demo`` is kept for
+    callers; a demo post's mark is the card's «Demo Account» tab)."""
     lang = "ru" if lang == "ru" else "en"
     low = plain(text_html).lower()
     out = text_html.rstrip()
-    if demo and not any(w in low for w in _DEMO_WORDS):
-        out += "\n\n" + DEMO_MARK[lang]
     if sample and not any(w in low for w in _SAMPLE_WORDS):
         out += "\n\n" + SAMPLE_MARK[lang]
     return out

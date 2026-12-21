@@ -288,7 +288,7 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn('error',d)
             self.assertTrue(d['image'])
             self.assertEqual(d['mode'],'binodex:series:ru:demo:app')
-            self.assertIn('демо',d['captions'][0])
+            self.assertNotIn('реальном',d['captions'][0])
             # the real account has no trades: the owner is told the demo account has some
             st,d=await self.call('owner','profit_generate',mode='binodex',kind='series',language='ru',account='real')
             self.assertIn('демо счёте за это время сделок: 6',d['error'])
@@ -370,10 +370,11 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
             st,d=await self.call('owner','profit_generate',mode='binodex',kind='daystats',language='ru',account='demo')
         self.assertTrue(got.await_args.args[2])
         self.assertEqual(d['mode'],'binodex:daystats:ru:demo:app')
-        self.assertIn('демо-счёт, виртуальные деньги',d['captions'][0])
+        self.assertNotIn('виртуальные деньги',d['captions'][0])
+        self.assertNotIn('реальном счёте',d['captions'][0])
         st,d=await self.call('owner','profit_generate',mode='binodex',kind='series',language='en',account='demo',sample=True)
         self.assertEqual(d['mode'],'binodex:series:en:demo:sample:app')
-        self.assertIn('demo account',d['captions'][0])
+        self.assertIn('SAMPLE',d['captions'][0])
         self.assertEqual(binodex_studio.parse_mode('binodex:series:en:demo:sample'),('series','en',True,True))
         self.assertIsNone(binodex_studio.parse_mode('binodex:series:en:other'))
         # card style: binodex.app screens by default, Broker Desk terminal on request

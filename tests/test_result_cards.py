@@ -248,13 +248,12 @@ class PlatformIcons(unittest.TestCase):
 class PostEdit(unittest.TestCase):
     def test_marks_are_kept_on_edit(self):
         from bot.services import post_edit as pe
-        out = pe.ensure_marks("Закрыли день в плюс", "ru", demo=True)
-        self.assertIn("Демо-счёт", out)
-        same = pe.ensure_marks("Демо-счёт, закрыли день", "ru", demo=True)
-        self.assertEqual(same, "Демо-счёт, закрыли день")
+        # demo: the card's «Demo Account» tab is the mark, the text is left as the owner wrote it
+        self.assertEqual(pe.ensure_marks("Закрыли день в плюс", "ru", demo=True), "Закрыли день в плюс")
         both = pe.ensure_marks("Day closed", "en", demo=True, sample=True)
-        self.assertIn("Demo account", both)
         self.assertIn("SAMPLE", both)
+        self.assertNotIn("Demo account", both)
+        self.assertEqual(pe.ensure_marks("Образец, закрыли день", "ru", sample=True), "Образец, закрыли день")
         self.assertEqual(pe.ensure_marks("Day closed", "en"), "Day closed")
 
     def test_plain_text_is_escaped_and_limits_hold(self):

@@ -405,7 +405,7 @@ def _source_lines(s: Summary, lang: str, sample: bool) -> list[tuple[str, tuple 
     if sample:
         first = tx["src_sample"]
     elif s.demo:
-        first = tx["src_demo"].format(tz=tz)
+        return [(tx["risk"], None)]           # demo: the header's «Demo Account» tab is the one mark
     else:
         first = tx["src_real_short"].format(tz=tz)
     return [(first, None), (tx["risk"], None)]
