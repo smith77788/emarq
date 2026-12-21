@@ -261,7 +261,7 @@ async def build_variants(kind: str, lang: str, sample: bool = False, now: float 
     """``build`` + up to ``n`` caption wordings (hook and call to try the bot change, the figures don't).
     A sample keeps its «ОБРАЗЕЦ» line on top of every variant."""
     from bot.services import caption_variants
-    png, caption = await build(kind, lang, sample, now, demo, style, trade_ids)
+    png, caption = await build(kind, lang, sample, now=now, demo=demo, style=style, trade_ids=trade_ids)
     head = f"<b>{SAMPLE_MARK['ru' if lang == 'ru' else 'en']}</b>\n\n" if sample else ""
     base = caption[len(head):] if head and caption.startswith(head) else caption
     bare_avoid = tuple(a[len(head):] if head and a.startswith(head) else a for a in avoid)
