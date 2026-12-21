@@ -677,6 +677,9 @@ def _confirm_kb(token: str, langs: list[str], items: list | None = None,
                  for i, (c, _t, p) in enumerate(items)]
     if items and not (len(items) == 1 and items[0][0] == owner):
         rows.append([InlineKeyboardButton(text="🤖 Только себе в бот", callback_data=f"cpn:me:{token}")])
+    from bot.services.caption_variants import RESULT_KINDS
+    if items and items[0][2].kind in RESULT_KINDS:
+        rows.append([InlineKeyboardButton(text="🔄 Другой вариант текста", callback_data=f"cpn:alt:{token}")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -691,6 +694,32 @@ async def _confirm(message: Message, token: str) -> None:
     await message.answer(text, reply_markup=_confirm_kb(token, langs, ready, item["uid"]), parse_mode="HTML")
 
 
+async def _reword(cq: CallbackQuery, token: str, item: dict) -> None:
+    """«Другой вариант текста» under a /postnow preview: each post gets a new hook and call to try
+    the bot around its own unchanged figures; the new preview and the same choice of chats follow."""
+    from bot.services import caption_variants
+    base = item.setdefault("base", [p.text for _c, _t, p in item["items"]])
+    seen = item.setdefault("seen", [p.text for _c, _t, p in item["items"]])
+    fresh = []
+    for (chat, tag, post), first in zip(item["items"], base):
+        got = await caption_variants.variants(first, post.kind, post.lang, 2, keep_base=False, avoid=tuple(seen))
+        text = got[0] if got and got[0] != first else post.text
+        seen.append(text)
+        fresh.append((chat, tag, replace(post, text=text)))
+    item["items"] = fresh
+    _pending[token] = item
+    shown: set[str] = set()
+    for _chat_, _tag, post in fresh:
+        if post.lang in shown:
+            continue
+        shown.add(post.lang)
+        try:
+            await send(post, *_dm(cq.message))
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("postnow reword preview failed: %s", exc)
+    await _confirm(cq.message, token)
+
+
 @router.callback_query(F.data.startswith("cpn:"))
 async def cb_postnow(cq: CallbackQuery) -> None:
     from bot.autopilot import core
@@ -702,6 +731,10 @@ async def cb_postnow(cq: CallbackQuery) -> None:
     item = _pending.pop(token, None)
     if item is None or item["uid"] != cq.from_user.id or time.time() - item["at"] > PENDING_TTL_S:
         await cq.answer("Превью устарело — набери /postnow ещё раз", show_alert=True)
+        return
+    if action == "alt":                                          # new hook + call to try, same figures
+        await cq.answer("Подбираю другой текст…")
+        await _reword(cq, token, item)
         return
     if action == "one" and len(parts) == 4 and parts[3].isdigit() and int(parts[3]) < len(item["items"]):
         item["items"] = [item["items"][int(parts[3])]]          # only the chat the owner tapped

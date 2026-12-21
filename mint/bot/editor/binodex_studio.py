@@ -248,9 +248,25 @@ async def build(kind: str, lang: str, sample: bool = False, now: float | None = 
     if trade_ids is not None and not sample:
         caption = await _picked_note(caption, s.trades, lang)
     if sample:
-        mark = "ОБРАЗЕЦ · не настоящие сделки" if lang == "ru" else "SAMPLE · not real trades"
-        caption = f"<b>{mark}</b>\n\n{caption}"
+        caption = f"<b>{SAMPLE_MARK['ru' if lang == 'ru' else 'en']}</b>\n\n{caption}"
     return png, caption
+
+
+SAMPLE_MARK = {"ru": "ОБРАЗЕЦ · не настоящие сделки", "en": "SAMPLE · not real trades"}
+
+
+async def build_variants(kind: str, lang: str, sample: bool = False, now: float | None = None,
+                         demo: bool = False, style: str | None = None, trade_ids: list | None = None,
+                         n: int = 3, keep_base: bool = True, avoid: tuple[str, ...] = ()) -> tuple[bytes, list[str]]:
+    """``build`` + up to ``n`` caption wordings (hook and call to try the bot change, the figures don't).
+    A sample keeps its «ОБРАЗЕЦ» line on top of every variant."""
+    from bot.services import caption_variants
+    png, caption = await build(kind, lang, sample, now, demo, style, trade_ids)
+    head = f"<b>{SAMPLE_MARK['ru' if lang == 'ru' else 'en']}</b>\n\n" if sample else ""
+    base = caption[len(head):] if head and caption.startswith(head) else caption
+    bare_avoid = tuple(a[len(head):] if head and a.startswith(head) else a for a in avoid)
+    texts = await caption_variants.variants(base, kind, lang, n, keep_base=keep_base, avoid=bare_avoid)
+    return png, [head + t for t in texts]
 
 
 async def _picked_note(caption: str, trades, lang: str) -> str:

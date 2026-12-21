@@ -180,9 +180,12 @@ async def handle(action, uid, body):
                 return fail("Не понял, какие сделки выбраны — обнови список.")
             try:
                 demo=_binodex_demo(body)
+                fresh=body.get("fresh") is True            # «Другой вариант текста»: only new wordings
+                avoid=tuple(c for c in body.get("avoid",[]) if isinstance(c,str))[:12] if fresh and isinstance(body.get("avoid"),list) else ()
                 async with _render_slots:
-                    png,caption=await binodex_studio.build(kind,language,sample,demo=demo,style=style,
-                                                           trade_ids=trade_ids)
+                    png,captions=await binodex_studio.build_variants(kind,language,sample,demo=demo,style=style,
+                                                                     trade_ids=trade_ids,keep_base=not fresh,
+                                                                     avoid=avoid)
             except ValueError as exc:
                 return fail(str(exc))
             except Exception:
@@ -193,9 +196,12 @@ async def handle(action, uid, body):
             async with store.connection() as db:
                 await init(db)
                 await db.execute("INSERT INTO profit_web_draft(id,owner,mode,image,captions,created) VALUES(?,?,?,?,?,?)",
-                                 (did,uid,mode,png,json.dumps([caption],ensure_ascii=False),int(time.time())))
+                                 (did,uid,mode,png,json.dumps(captions,ensure_ascii=False),int(time.time())))
+                if fresh and isinstance(body.get("replace"),str):   # the draft these wordings replace
+                    await db.execute("UPDATE profit_web_draft SET status='cancelled',image=X'' WHERE id=? AND owner=? AND status='draft'",
+                                     (body["replace"],uid))
                 await db.commit()
-            return {"id":did,"mode":mode,"image":base64.b64encode(png).decode(),"captions":[caption]}
+            return {"id":did,"mode":mode,"image":base64.b64encode(png).decode(),"captions":captions}
         if action=="profit_generate":
             mode,theme=body.get("mode"),body.get("theme")
             layout=body.get("layout","classic")
