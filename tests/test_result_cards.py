@@ -245,6 +245,41 @@ class PlatformIcons(unittest.TestCase):
         self.assertEqual(subs[1], ([(2.0, 3.0), (4.0, 3.0)], False))
         self.assertEqual(si.parse_transform("translate(2 3) scale(2)"), (2, 0, 0, 2, 2, 3))
 
+class CaptionVariants(unittest.TestCase):
+    """«Другой вариант текста»: hook and call to try change, every figure and the risk line stay."""
+    def base(self, net="780"):
+        ts = [T(i, net if i == 1 else "0", 1765900000 + 40 * i) for i in range(1, 4)]
+        return copy.stats_caption(summarize(ts, day="2026-12-16"), "ru")
+
+    def test_variants_keep_the_figures(self):
+        import asyncio
+        from bot.services import caption_variants as cv
+        base = self.base()
+        out = asyncio.run(cv.variants(base, "daystats", "ru", 3))
+        self.assertEqual(out[0], base)
+        self.assertEqual(len(set(out)), 3)
+        for text in out[1:]:
+            for line in base.split("\n"):
+                if "$" in line or "%" in line or line.startswith("<i>"):
+                    self.assertIn(line, text)            # net, counts, win rate, risk: unchanged
+            self.assertIn("👇 ", text)
+        fresh = asyncio.run(cv.variants(base, "daystats", "ru", 2, keep_base=False, avoid=tuple(out)))
+        self.assertNotIn(base, fresh)
+
+    def test_red_result_gets_no_fire_and_ai_lines_are_checked(self):
+        import asyncio
+        from bot.services import caption_variants as cv
+        red = self.base("-300")
+        self.assertFalse(cv.positive(red))
+        for text in asyncio.run(cv.variants(red, "daystats", "ru", 3))[1:]:
+            self.assertNotIn("🔥", text.split("\n")[0])
+        got = cv.parse('{"variants": [{"hook": "Гарантированная прибыль каждый день", "cta": "Попробуй бота на демо сейчас"},'
+                       ' {"hook": "Плюс 900 долларов за час", "cta": "Попробуй бота на демо сейчас"},'
+                       ' {"hook": "Вот это заход, смотри сам 🚀", "cta": "Попробуй бота MINT на демо сам"}]}', True)
+        self.assertEqual(got, [("Вот это заход, смотри сам 🚀", "Попробуй бота MINT на демо сам")])
+        self.assertEqual(cv.parse("not json", True), [])
+        self.assertEqual(asyncio.run(cv.variants("promo text", "promo", "ru")), ["promo text"])
+
 class PostEdit(unittest.TestCase):
     def test_marks_are_kept_on_edit(self):
         from bot.services import post_edit as pe

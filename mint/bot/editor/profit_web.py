@@ -128,7 +128,15 @@ async def handle(action, uid, body):
                 valid_button("Платформа",platform)
             except ValueError:
                 platform=""
-            return {"binodex":{"kinds":[{"id":k,"title":v} for k,v in binodex_studio.KINDS.items()],
+            try:   # the autopost chats (CHANNEL_POSTS_TARGETS / autopilot channel): one tap to choose
+                from bot.services import channel_posts
+                own=str(cfg["chat_id"]) if cfg and cfg["owner_id"]==uid else None
+                post_targets=[{"id":str(c),"title":f"{c} · канал автопостов ({lg})"}
+                              for c,lg,_tag in channel_posts.targets() if str(c)!=own]
+            except Exception:  # noqa: BLE001 — a list for the menu must not cost the screen
+                post_targets=[]
+            return {"targets":post_targets,
+                    "binodex":{"kinds":[{"id":k,"title":v} for k,v in binodex_studio.KINDS.items()],
                                "status":await binodex_studio.status(),
                                "style":binodex_studio.results.card_style()},
                     "platform_url":platform,"manual_formats":[{"id":k,"title":v[0]} for k,v in manual_visual.FORMATS.items()], "pairs":list(manual_visual.PAIRS), "formats":[{"id":k,"title":v} for k,v in FORMATS.items()], "themes":[{"id":k,"title":v[0]} for k,v in THEMES.items()],
@@ -172,9 +180,12 @@ async def handle(action, uid, body):
                 return fail("Не понял, какие сделки выбраны — обнови список.")
             try:
                 demo=_binodex_demo(body)
+                fresh=body.get("fresh") is True            # «Другой вариант текста»: only new wordings
+                avoid=tuple(c for c in body.get("avoid",[]) if isinstance(c,str))[:12] if fresh and isinstance(body.get("avoid"),list) else ()
                 async with _render_slots:
-                    png,caption=await binodex_studio.build(kind,language,sample,demo=demo,style=style,
-                                                           trade_ids=trade_ids)
+                    png,captions=await binodex_studio.build_variants(kind,language,sample,demo=demo,style=style,
+                                                                     trade_ids=trade_ids,keep_base=not fresh,
+                                                                     avoid=avoid)
             except ValueError as exc:
                 return fail(str(exc))
             except Exception:
@@ -185,9 +196,12 @@ async def handle(action, uid, body):
             async with store.connection() as db:
                 await init(db)
                 await db.execute("INSERT INTO profit_web_draft(id,owner,mode,image,captions,created) VALUES(?,?,?,?,?,?)",
-                                 (did,uid,mode,png,json.dumps([caption],ensure_ascii=False),int(time.time())))
+                                 (did,uid,mode,png,json.dumps(captions,ensure_ascii=False),int(time.time())))
+                if fresh and isinstance(body.get("replace"),str):   # the draft these wordings replace
+                    await db.execute("UPDATE profit_web_draft SET status='cancelled',image=X'' WHERE id=? AND owner=? AND status='draft'",
+                                     (body["replace"],uid))
                 await db.commit()
-            return {"id":did,"mode":mode,"image":base64.b64encode(png).decode(),"captions":[caption]}
+            return {"id":did,"mode":mode,"image":base64.b64encode(png).decode(),"captions":captions}
         if action=="profit_generate":
             mode,theme=body.get("mode"),body.get("theme")
             layout=body.get("layout","classic")
