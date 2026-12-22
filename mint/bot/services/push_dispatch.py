@@ -31,7 +31,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from aiogram import Bot
-from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
+from aiogram.exceptions import (TelegramBadRequest, TelegramForbiddenError, TelegramNetworkError,
+                                TelegramRetryAfter, TelegramServerError)
 from aiogram.types import FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup
 
 from bot.db import database as db
@@ -54,7 +55,16 @@ BUSY_S = 15 * 60            # лид действовал < 15 мин назад
 BREAKER_FAILS = 5           # столько сетевых ошибок подряд → Telegram лёг → пауза
 BREAKER_PAUSE_S = 10 * 60
 _pause_until = 0
+RENDER_RETRY_S = 30 * 60    # картинка «итоги дня» не собралась (нет Chromium и т.п.) → резы молчат столько
+_render_broken_until = 0
 _UTC = timezone.utc
+# Предохранитель считает только сбои связи с Telegram. Ошибка у нас (нет файла, не собралась
+# картинка) — не «Telegram лёг»: раньше 5 таких подряд ставили на паузу ВЕСЬ диспетчер.
+_OUTAGE_ERRORS = (TelegramNetworkError, TelegramServerError, asyncio.TimeoutError, ConnectionError)
+
+
+class RenderUnavailable(RuntimeError):
+    """Скрин «итоги дня» не собрался — рез сейчас не отправить."""
 
 
 JITTER_S = 45 * 60          # ±45 мин: время пуша РАНДОМНОЕ (ШЕФ 26.11), не ровно по часам
@@ -62,6 +72,18 @@ JITTER_S = 45 * 60          # ±45 мин: время пуша РАНДОМНО�
 
 def enabled() -> bool:
     return FLAG.exists()
+
+
+def _hhmm(ts: int) -> str:
+    return datetime.fromtimestamp(ts, ZoneInfo("Europe/Kyiv")).strftime("%H:%M")
+
+
+def render_paused_until() -> int:
+    return _render_broken_until
+
+
+def paused_until() -> int:
+    return _pause_until
 
 
 ACTIVE_S = 86400            # лид действовал в боте < суток назад → АКТИВНЫЙ режим (раз в 4 ч)
@@ -102,8 +124,10 @@ def due_at(tg_id: int, last_push_at: int, gap_s: int = GAP_S) -> int:
     return last_push_at + gap_s + random.Random(f"{tg_id}|{last_push_at}").randint(-JITTER_S, JITTER_S)
 
 
-def pick(c: dict, local_day: str, now: int, cooldown_s: int, low_max: int) -> str | None:
-    """Что слать лиду сейчас (или None). Чистая функция — проверяется симулятором."""
+def pick(c: dict, local_day: str, now: int, cooldown_s: int, low_max: int,
+         allow_result: bool = True) -> str | None:
+    """Что слать лиду сейчас (или None). Чистая функция — проверяется симулятором.
+    allow_result=False — картинка резов сейчас не собирается: шлём разовые пункты без них."""
     dep = c["depositor"]
     if c["unlocked"] and c["dep_idx"] < DEP_CHAIN:
         return None                                   # закон: задепал → тишина, пока не отработал dep_push
@@ -124,7 +148,7 @@ def pick(c: dict, local_day: str, now: int, cooldown_s: int, low_max: int) -> st
         onetime.append("leo")
     if not c["joined"] and c["chan_n"] == 1:
         onetime.append("channel")
-    can_result = results_today < RESULTS_PER_DAY      # ШЕФ 26.11: резы и задепавшим (сегмент dormant)
+    can_result = allow_result and results_today < RESULTS_PER_DAY  # ШЕФ 26.11: резы и задепавшим (dormant)
     if c["base_last"] == "result" and onetime:
         return onetime[0]
     if can_result:
@@ -149,9 +173,12 @@ async def _send_result(bot: Bot, c: dict, tz_name: str, local_now: datetime) -> 
         for k in [k for k in _result_cache if k[1] != day.isoformat()]:
             _result_cache.pop(k, None)               # вчерашние скрины не держим
         img = rp._IMG.with_name(f"result_shot_push_{tz_name.replace('/', '_')}_{slot}.png")
-        path, pair, cyc, total = await asyncio.to_thread(
-            render, str(img), seed=int(day.strftime("%Y%m%d")), slot=slot,
-            as_of=local_now.replace(tzinfo=None))
+        try:
+            path, pair, cyc, total = await asyncio.to_thread(
+                render, str(img), seed=int(day.strftime("%Y%m%d")), slot=slot,
+                as_of=local_now.replace(tzinfo=None))
+        except Exception as exc:  # noqa: BLE001 — Chromium/шрифты: проблема у нас, не у Telegram
+            raise RenderUnavailable(f"{type(exc).__name__}: {exc}") from exc
         ent = {"path": path, "pair": pair, "cyc": cyc, "total": total, "fid": None}
         _result_cache[key] = ent
     # кнопки и хвост — по стадии лида (ШЕФ 26.11): не прошёл прогон → на прогон, не на регу;
@@ -232,9 +259,10 @@ async def _tick(bot: Bot) -> int:
     except Exception as exc:  # noqa: BLE001 — без фильтра цепочек не шлём вовсе
         logger.warning("push dispatch: candidates failed, skip tick: %s", exc)
         return 0
-    global _pause_until
+    global _pause_until, _render_broken_until
     if now < _pause_until:
         return 0
+    from bot.services import push_health
     from bot.services import trading_engine as te
     busy = warmup.running()
     now_utc = datetime.now(_UTC)
@@ -263,11 +291,27 @@ async def _tick(bot: Bot) -> int:
             await db.set_lead_fields(tg, wheel_mint_flag=None)
             c["wheel_flag"] = None
         day = local_now.date().isoformat()
-        kind = pick(c, day, now, wheel.COOLDOWN_SEC, db.MINTS_LOW_MAX)
+        kind = pick(c, day, now, wheel.COOLDOWN_SEC, db.MINTS_LOW_MAX,
+                    allow_result=time.time() >= _render_broken_until)
         if kind is None:
             continue
         try:
             ok = await _deliver(bot, c, kind, tz_name, local_now, now)
+        except RenderUnavailable as exc:
+            _render_broken_until = int(time.time()) + RENDER_RETRY_S
+            logger.error("push dispatch: картинка «итоги дня» не собирается, резы на паузе %d мин: %s",
+                         RENDER_RETRY_S // 60, exc)
+            push_health.note_error("push_dispatch", f"result: картинка не собралась: {exc}")
+            push_health.note("push_dispatch", "render", f"резы на паузе до {_hhmm(_render_broken_until)}")
+            kind = pick(c, day, now, wheel.COOLDOWN_SEC, db.MINTS_LOW_MAX, allow_result=False)
+            if kind is None:
+                continue
+            try:
+                ok = await _deliver(bot, c, kind, tz_name, local_now, now)
+            except Exception as exc2:  # noqa: BLE001
+                logger.warning("push dispatch tg=%s kind=%s failed: %s", tg, kind, exc2)
+                push_health.note_error("push_dispatch", f"{kind}: {type(exc2).__name__}: {exc2}")
+                continue
         except TelegramRetryAfter as exc:
             logger.warning("push dispatch flood control, sleep %ss", exc.retry_after)
             await asyncio.sleep(exc.retry_after + 1)
@@ -280,15 +324,23 @@ async def _tick(bot: Bot) -> int:
                 await db.mark_blocked(tg)             # удалён / нет чата — как блок
             else:
                 logger.warning("push dispatch tg=%s kind=%s bad request: %s", tg, kind, exc)
+                push_health.note_error("push_dispatch", f"{kind}: {exc}")
             continue
-        except Exception as exc:  # noqa: BLE001 — сеть/502/таймаут: предохранитель
+        except _OUTAGE_ERRORS as exc:  # сеть/502/таймаут: предохранитель
             fails += 1
             logger.warning("push dispatch tg=%s kind=%s failed (%d подряд): %s", tg, kind, fails, exc)
+            push_health.note_error("push_dispatch", f"{kind}: {type(exc).__name__}: {exc}")
             if fails >= BREAKER_FAILS:
                 # Telegram лёг (как 25.11 ночью: 502 Bad Gateway) — не долбим, пауза
                 _pause_until = int(time.time()) + BREAKER_PAUSE_S
                 logger.error("push dispatch: %d ошибок подряд — пауза %d мин", fails, BREAKER_PAUSE_S // 60)
+                push_health.note("push_dispatch", "breaker",
+                                 f"{fails} сбоев связи подряд, пауза до {_hhmm(_pause_until)}")
                 break
+            continue
+        except Exception as exc:  # noqa: BLE001 — ошибка у нас (файл, текст): этому лиду, не всем
+            logger.warning("push dispatch tg=%s kind=%s failed: %s", tg, kind, exc)
+            push_health.note_error("push_dispatch", f"{kind}: {type(exc).__name__}: {exc}")
             continue
         fails = 0
         if not ok:

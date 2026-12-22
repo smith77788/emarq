@@ -47,6 +47,7 @@ async def commands(bot, uid):
     await bot.set_my_commands([BotCommand(command='admin', description='Администрирование BLACKBOX'),
                               BotCommand(command='channel', description='Канал и редактор'),
                               BotCommand(command='profit', description='AI Profit Studio'),
+                              BotCommand(command='pushdiag', description='Диагностика рассылок'),
                               BotCommand(command='start', description='Приложение')], scope=BotCommandScopeChat(chat_id=uid))
 
 
