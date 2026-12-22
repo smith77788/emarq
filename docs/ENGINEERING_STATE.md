@@ -62,6 +62,12 @@ replace stale lines instead of appending history).
 
 ## Decisions log (latest first)
 
+- 2026-12-22: lead pushes went quiet because the dispatcher paused itself: the promo video note `note_1.mp4`
+  was never in the repo (the uploaded MINT had no media), every promo raised FileNotFoundError, the lead stayed at
+  the head of the queue and 5 such errors tripped the 10-min "Telegram is down" breaker. Now a missing video sends
+  the text, only network errors trip the breaker, a failed result-card render pauses results 30 min, and `/pushdiag`
+  (owner, read-only) shows flags, each scheduler's last tick/error, push_log for 24 h and Chromium/media checks.
+  Chromium on Railway is UNVERIFIED: nixpacks installs none; result cards need it (`/pushdiag` says).
 - 2026-12-18: agent setup per Claude Code best practices: short `CLAUDE.md` (only what code can't tell),
   `scripts/check.sh`, `verify` skill, Stop hook, deny rules, `REVIEW.md`, `.github/CODEOWNERS`, `check` CI job.
   Known red on `railway` at that date: `tests/test_mint_result_preview_ui.py` (binfonts present) and a Gilroy

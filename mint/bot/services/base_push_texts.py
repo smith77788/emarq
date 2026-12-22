@@ -106,7 +106,12 @@ async def send(bot: Bot, tg_id: int, pid: str, lang: str, state: str) -> bool:
             msg = await bot.send_video_note(tg_id, fid)
         except TelegramBadRequest as exc:
             logger.info("base push %s file_id rejected, re-upload: %s", pid, exc)
-    if msg is None:
+    if msg is None and not src.is_file():
+        # Кружка нет в сборке (в загруженном архиве MINT медиа не было) и file_id не сохранён:
+        # раньше здесь падал FileNotFoundError, промо не помечалось отправленным, и лид
+        # застревал на нём навсегда, а диспетчер уходил в паузу. Теперь уходит текст с кнопками.
+        logger.warning("base push %s: %s нет на диске — уходит только текст", pid, src.name)
+    elif msg is None:
         msg = await bot.send_video_note(tg_id, FSInputFile(str(src)), length=400)
         if msg.video_note:
             fids[pid] = msg.video_note.file_id
