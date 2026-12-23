@@ -1,4 +1,4 @@
-"""Scheduled publishing and local campaign attribution for the BLACKBOX community."""
+"""Scheduled publishing and local campaign attribution for the BinoDex App community."""
 import asyncio
 import logging
 import time
@@ -61,7 +61,7 @@ def keyboard(post_id):
     url = f'{base}?start=bbch_{post_id}'
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text='Открыть учебный режим', url=url, icon_custom_emoji_id=ROCKET)],
-        [InlineKeyboardButton(text='Поделиться BLACKBOX', url='https://t.me/share/url?url='+quote(url, safe='')+'&text='+quote('Знакомство с BLACKBOX: учебная разминка и разбор шагов.', safe=''))],
+        [InlineKeyboardButton(text='Поделиться BinoDex App', url='https://t.me/share/url?url='+quote(url, safe='')+'&text='+quote('Знакомство с BinoDex App: учебная разминка и разбор шагов.', safe=''))],
     ])
 
 
@@ -127,7 +127,7 @@ async def deliver(bot, post_id=None, *, profit_revision=None, profit_owner=None)
 
 async def scheduler(bot):
     last_seed = 0
-    log.info("BLACKBOX channel editor scheduler started")
+    log.info("BinoDex App channel editor scheduler started")
     while True:
         try:
             if not settings.editor_posts_enabled:

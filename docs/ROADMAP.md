@@ -1,6 +1,6 @@
-# BLACKBOX — роадмап фич-дифференциаторов
+# BinoDex App — роадмап фич-дифференциаторов
 
-> Документ описывает фичи поверх базовой платформы BLACKBOX (aiogram 3 бот, FastAPI + SPA Mini App, ccxt/Bybit, SQLite).
+> Документ описывает фичи поверх базовой платформы BinoDex App (aiogram 3 бот, FastAPI + SPA Mini App, ccxt/Bybit, SQLite).
 > Базовую платформу (`config.py`, `database/`, `services/`, `bot/`, `webapp/`, `run.py`) ведёт отдельный тред.
 > Код фич живёт в отдельном пакете `features/` и подключается к базе через тонкие адаптеры, чтобы не переписывать чужие файлы.
 

@@ -1,6 +1,6 @@
 ---
 name: performance
-description: Find and fix performance problems in BLACKBOX - event-loop blocking, exchange call volume, indicator recomputation, DB contention, Mini App bundle weight. Use when latency, rate limits or CPU are an issue, or before scaling users.
+description: Find and fix performance problems in BinoDex App - event-loop blocking, exchange call volume, indicator recomputation, DB contention, Mini App bundle weight. Use when latency, rate limits or CPU are an issue, or before scaling users.
 ---
 # Performance
 

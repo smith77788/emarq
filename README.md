@@ -1,4 +1,4 @@
-# BLACKBOX
+# BinoDex App
 
 > **Записывает всё. Не врёт никогда.**
 >
@@ -168,4 +168,4 @@ webapp/
 ## Бренд
 
 Айдентика, палитра, тон голоса и правила текстов: [docs/BRAND.md](docs/BRAND.md).
-План переименования MINT AUTOBOT → BLACKBOX и Минты → Orbis: [docs/REBRAND.md](docs/REBRAND.md).
+План переименования MINT AUTOBOT → BinoDex App и Минты → Orbis: [docs/REBRAND.md](docs/REBRAND.md).

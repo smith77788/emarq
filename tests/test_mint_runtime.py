@@ -25,23 +25,25 @@ def runtime_env(tmp_path, monkeypatch):
 
 def test_runtime_selection():
     assert command({})[-1].endswith("mint/serve.py")
-    assert command({"BLACKBOX_RUNTIME": "legacy"})[-1].endswith("run.py")
+    assert command({"BINODEX_RUNTIME": "legacy"})[-1].endswith("run.py")
+    assert command({"BLACKBOX_RUNTIME": "legacy"})[-1].endswith("run.py")  # old variable name still honoured
+    assert command({"BINODEX_RUNTIME": "mint", "BLACKBOX_RUNTIME": "legacy"})[-1].endswith("serve.py")
     with pytest.raises(ValueError):
-        command({"BLACKBOX_RUNTIME": "unknown"})
+        command({"BINODEX_RUNTIME": "unknown"})
 
 
 def test_aliases_and_stable_private_key(runtime_env, monkeypatch):
     monkeypatch.setenv("ADMIN_IDS", "12,34")
     monkeypatch.setenv("SUPPORT_USERNAME", "our_support")
-    monkeypatch.setenv("RAILWAY_PUBLIC_DOMAIN", "blackbox.example")
+    monkeypatch.setenv("RAILWAY_PUBLIC_DOMAIN", "binodex.example")
     data = runtime.prepare(root=runtime_env)
     key = os.environ["TOKEN_ENCRYPTION_SECRET"]
     assert runtime_env.joinpath("var").resolve() == data
     assert os.environ["TELEGRAM_BOT_TOKEN"] == os.environ["BOT_TOKEN"]
     assert os.environ["ADMIN_TG_IDS"] == "12,34"
     assert os.environ["MANAGER_USERNAME"] == "our_support"
-    assert os.environ["WEBAPP_BASE"] == "https://blackbox.example"
-    assert os.environ["OAUTH_REDIRECT_URI"] == "https://blackbox.example/oauth/callback"
+    assert os.environ["WEBAPP_BASE"] == "https://binodex.example"
+    assert os.environ["OAUTH_REDIRECT_URI"] == "https://binodex.example/oauth/callback"
     assert data.joinpath("oauth.key").stat().st_mode & 0o777 == 0o600
     monkeypatch.delenv("TOKEN_ENCRYPTION_SECRET")
     assert runtime.prepare(root=runtime_env) == data
@@ -56,7 +58,7 @@ def test_two_bot_tokens_are_rejected(runtime_env, monkeypatch):
 
 def test_missing_token_is_rejected(runtime_env, monkeypatch):
     monkeypatch.delenv("BOT_TOKEN")
-    with pytest.raises(RuntimeError, match="existing BLACKBOX"):
+    with pytest.raises(RuntimeError, match="existing BinoDex App"):
         runtime.prepare(root=runtime_env)
 
 

@@ -1,4 +1,4 @@
-"""BLACKBOX 3D art renderer (Blender bpy, Cycles CPU).
+"""BinoDex App 3D art renderer (Blender bpy, Cycles CPU).
 
 usage: python render3d.py <scene> <out.png> <width> <height> [samples]
 scenes: level1..level5, in_market, profit, loss, support, splash, avatar01..avatar12
@@ -167,7 +167,7 @@ def haze(density=0.012, color=(0.7, 0.9, 0.8)):
 
 
 def logo_mark(loc, size=1.0, rot_z=0.0, glow=4.0):
-    """The BLACKBOX recorder box: mint glass rounded cube, inner glow core, two dark tape bands."""
+    """The BinoDex App recorder box: mint glass rounded cube, inner glow core, two dark tape bands."""
     s = size
     x, y, z = loc
     parts = []

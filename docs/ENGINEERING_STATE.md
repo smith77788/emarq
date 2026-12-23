@@ -6,7 +6,7 @@ replace stale lines instead of appending history).
 ## Snapshot (2026-11-30, branch `railway`)
 
 - Owner source cutover: uploaded MINT/Binodex runtime in `mint/`, default via `start.py`.
-  Rollback: `BLACKBOX_RUNTIME=legacy`; see `docs/MINT_CUTOVER.md`. Separate volume DB/key,
+  Rollback: `BINODEX_RUNTIME=legacy`; see `docs/MINT_CUTOVER.md`. Separate volume DB/key,
   read-only cutover barrier for open legacy positions/sessions, actual Telegram identity reused.
 - MINT local entrypoint smoke: fake Telegram `/start`, premium text/button payloads, web/3D assets,
   fresh initData vs expired/future/duplicate rejection, postback auth and clean SIGTERM.

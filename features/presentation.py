@@ -33,14 +33,14 @@ class Brand:
     По умолчанию всё пусто — карточка остаётся полностью брендо-нейтральной.
     """
 
-    name: str = ""            # config.BRAND, напр. "BLACKBOX"
+    name: str = ""            # config.BRAND, напр. "BinoDex App"
     slogan: str = ""          # config.SLOGAN
     mark: str = "◼"           # знак бренда в подвале
     unit_emoji: str = ""      # config.UNIT_EMOJI, напр. "🟠"
     risk_note: str = ""       # строка риска для экранов реального счёта
 
     def footer_html(self) -> str:
-        """Подвал карточки: «◼ BLACKBOX · Записывает всё. Не врёт никогда.»"""
+        """Подвал карточки: «◼ BinoDex App · Записывает всё. Не врёт никогда.»"""
         if not self.name:
             return ""
         base = f"<code>{html.escape(self.mark)} {html.escape(self.name)}</code>"

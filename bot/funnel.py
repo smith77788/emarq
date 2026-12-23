@@ -84,7 +84,7 @@ def render(step: str, user: dict, facts: funnel.Facts) -> tuple[str, InlineKeybo
         diff = demo - config.DEMO_START_BALANCE
         sign = "+" if diff >= 0 else "−"
         return (f"{pe('party')} <b>ПОЗДРАВЛЯЮ!</b>\n\n"
-                f"Ты прошёл <b>все {total} уровней</b> демо — весь плейбук BLACKBOX\n\n"
+                f"Ты прошёл <b>все {total} уровней</b> демо — весь плейбук BinoDex App\n\n"
                 f"<blockquote>{pe('balance')} Демо-баланс: $10,000 → <b>${demo:,.2f}</b> ({sign}${abs(diff):,.2f})\n"
                 f"{config.UNIT_EMOJI} На счету: <b>{U(user['mints'])}</b>\n"
                 f"{pe('gift')} <b>+{gift}</b> ждут твой первый депозит</blockquote>\n\n"

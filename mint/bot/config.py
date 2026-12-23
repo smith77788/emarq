@@ -29,13 +29,13 @@ class Settings(BaseSettings):
     # Наш информационный канал для автопостов MINT (дайджест 12:00, зал 19:00, итоги недели):
     # -100… или @username. Пусто → канал, подключённый через /channel, затем публичный COMMUNITY_URL.
     channel_id: str = Field(default="")
-    # Посты редакции BLACKBOX (/channel). Выключено: в канал идут только посты MINT (решение владельца 06.12).
+    # Посты редакции BinoDex App (/channel). Выключено: в канал идут только посты MINT (решение владельца 06.12).
     # Канал, подключённый через /channel, всё равно служит адресом для постов MINT.
     editor_posts_enabled: bool = Field(default=False)
     # Надстройки поверх исходного MINT (ШЕФ 09.12: «бот = загруженный MINT, рассылки в канал и лидам —
     # только те, что есть в нём»). Выключено: не запускаются автопилот (дайджесты/итоги в канал,
     # личные «поводы вернуться», цели недели, итоги чат-лиг, приветы в группах и ответы в комментариях),
-    # Живой зал, Мировой раунд, inline-меню и редакция BLACKBOX. Админка, ссылки и тумблеры — остаются.
+    # Живой зал, Мировой раунд, inline-меню и редакция BinoDex App. Админка, ссылки и тумблеры — остаются.
     mint_extras_enabled: bool = Field(default=False)
     # Метки TG-Ads → баер в карточках «Events» (вместо зашитых баеров чужой команды).
     # Формат: «label1:@buyer1,label2:@buyer2» (точные метки). Остальные tgads_* → TGADS_DEFAULT_BUYER.
@@ -101,7 +101,7 @@ class Settings(BaseSettings):
     # --- Telegram ---
     telegram_bot_token: str = Field(default="")
     tg_api_base: str = Field(default="")
-    bot_name: str = Field(default="BLACKBOX")
+    bot_name: str = Field(default="BinoDex App")
     admin_tg_ids: str = Field(default="")
     admin_setup_hash: str = Field(default="")
     admin_setup_expires_at: int = Field(default=0)

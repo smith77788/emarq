@@ -1,6 +1,6 @@
 ---
 name: financial-audit
-description: Audit financial correctness of BLACKBOX - sizing, PnL, fees, balances, sessions, Orbis, track record. Use before releases touching money code, when numbers look wrong, or when asked to verify financial logic.
+description: Audit financial correctness of BinoDex App - sizing, PnL, fees, balances, sessions, Orbis, track record. Use before releases touching money code, when numbers look wrong, or when asked to verify financial logic.
 ---
 # Financial audit
 
