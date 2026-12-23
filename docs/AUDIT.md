@@ -1,4 +1,4 @@
-# Технический аудит BLACKBOX (ветка `railway`, коммит `22f334f`)
+# Технический аудит BinoDex App (ветка `railway`, коммит `22f334f`)
 
 Дата: 29.11.2026. Объём: весь Python-код (`run.py`, `config.py`, `database/`, `services/`, `bot/`, `webapp/`, `features/`), фронтенд `webapp/static` (только в части безопасности и веса), CI и конфиг деплоя. Визуал не оценивался.
 

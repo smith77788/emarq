@@ -1,7 +1,10 @@
 # emarq
 
-Production runs the MINT bot in `mint/`, started by `start.py`. `run.py` is the older BLACKBOX runtime, kept only
-for rollback (`BLACKBOX_RUNTIME=legacy`, see `docs/MINT_CUTOVER.md`); the legacy monitor still watches old Bybit
+The product is called BinoDex App (owner, 23.12). Use only that name in texts, posts, code and PRs; earlier
+working names are retired. `BINODEX_RUNTIME` replaced the old runtime variable, which `start.py` still reads as a fallback.
+
+Production runs the MINT bot in `mint/`, started by `start.py`. `run.py` is the older BinoDex App runtime, kept only
+for rollback (`BINODEX_RUNTIME=legacy`, see `docs/MINT_CUTOVER.md`); the legacy monitor still watches old Bybit
 positions, so don't remove it.
 
 Every push to `railway` deploys to Railway (one replica, SQLite on a volume), so work goes on a `claude/*` branch

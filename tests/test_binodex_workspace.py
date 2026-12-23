@@ -1,4 +1,4 @@
-"""Regression scenarios from the BLACKBOX mobile trading flow (DEMO only)."""
+"""Regression scenarios from the BinoDex App mobile trading flow (DEMO only)."""
 import asyncio
 import time
 from decimal import Decimal

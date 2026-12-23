@@ -47,7 +47,7 @@ def _setup_logging() -> None:
 
 
 _setup_logging()
-log = logging.getLogger("blackbox")
+log = logging.getLogger("binodex")
 
 
 async def _digest_scheduler(bot: Bot) -> None:
@@ -232,7 +232,7 @@ async def main() -> int:
     tasks.append(asyncio.create_task(_shadow_scanner(), name="shadow"))
     tasks.append(asyncio.create_task(_league_scheduler(), name="leagues"))
     tasks.append(asyncio.create_task(_backup_scheduler(), name="backup"))
-    log.info("BLACKBOX started: http://%s:%s  (Mini App URL: %s)", config.HOST, config.PORT, config.WEBAPP_URL)
+    log.info("BinoDex App started: http://%s:%s  (Mini App URL: %s)", config.HOST, config.PORT, config.WEBAPP_URL)
 
     waiter = asyncio.create_task(stop.wait())
     done, _ = await asyncio.wait([waiter, *tasks], return_when=asyncio.FIRST_COMPLETED)

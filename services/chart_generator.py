@@ -38,7 +38,7 @@ PANEL, TILE = "#141615", "#111513"
 AXIS, MUTED = "#738378", "#8a918e"
 HAIR = (255, 255, 255, 15)  # rgba(255,255,255,.06)
 
-BRAND = getattr(config, "BRAND", "BLACKBOX")
+BRAND = getattr(config, "BRAND", "BinoDex App")
 SLOGAN = getattr(config, "SLOGAN", "Записывает всё. Не врёт никогда.")
 
 

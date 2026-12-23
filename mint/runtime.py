@@ -23,14 +23,14 @@ def check_legacy_positions(path: Path) -> None:
         if {"mode", "status"} <= columns:
             count = conn.execute("SELECT COUNT(*) FROM trades WHERE status='open'").fetchone()[0]
             if count:
-                raise RuntimeError("MINT cutover blocked: legacy positions are open. Keep BLACKBOX_RUNTIME=legacy "
+                raise RuntimeError("MINT cutover blocked: legacy positions are open. Keep BINODEX_RUNTIME=legacy "
                                    "until they close; no positions have been changed.")
         if "sessions" in tables:
             columns = {row[1] for row in conn.execute("PRAGMA table_info(sessions)")}
             if "status" in columns and conn.execute(
                     "SELECT COUNT(*) FROM sessions WHERE status='running'").fetchone()[0]:
                 raise RuntimeError("MINT cutover blocked: stop legacy auto-trading sessions first. "
-                                   "Keep BLACKBOX_RUNTIME=legacy until then.")
+                                   "Keep BINODEX_RUNTIME=legacy until then.")
 
 
 def encryption_key(data: Path, supplied: str) -> str:
@@ -95,7 +95,7 @@ def prepare(*, root: Path = ROOT, legacy_supervised: bool = False) -> Path:
     if explicit and token and explicit != token:
         raise RuntimeError("BOT_TOKEN and TELEGRAM_BOT_TOKEN identify different bots; resolve the conflict")
     if not (explicit or token):
-        raise RuntimeError("Set BOT_TOKEN or TELEGRAM_BOT_TOKEN for the existing BLACKBOX bot")
+        raise RuntimeError("Set BOT_TOKEN or TELEGRAM_BOT_TOKEN for the existing BinoDex App bot")
     os.environ["TELEGRAM_BOT_TOKEN"] = explicit or token
     volume = os.environ.get("RAILWAY_VOLUME_MOUNT_PATH", "")
     if any(os.environ.get(k) for k in ("RAILWAY_ENVIRONMENT", "RAILWAY_ENVIRONMENT_NAME", "RAILWAY_PROJECT_ID")) and not volume:
@@ -108,7 +108,7 @@ def prepare(*, root: Path = ROOT, legacy_supervised: bool = False) -> Path:
                                                      else str(root.parent / "data" / "mint.db"))).resolve()
     db = Path(os.environ.get("MINT_DATABASE_PATH") or os.environ.get("DB_PATH") or str(data / "mint.db")).resolve()
     if db == legacy:
-        raise RuntimeError("MINT and legacy BLACKBOX must use separate databases")
+        raise RuntimeError("MINT and legacy BinoDex App must use separate databases")
     if volume and not db.is_relative_to(Path(volume).resolve()):
         raise RuntimeError("MINT database must be on the Railway volume")
     if not legacy_supervised:
@@ -137,5 +137,5 @@ def prepare(*, root: Path = ROOT, legacy_supervised: bool = False) -> Path:
     os.environ.setdefault("OAUTH_REDIRECT_URI", base + "/oauth/callback")
     os.environ.setdefault("ADMIN_TG_IDS", os.environ.get("ADMIN_IDS", ""))
     os.environ.setdefault("MANAGER_USERNAME", os.environ.get("SUPPORT_USERNAME", ""))
-    os.environ.setdefault("BOT_NAME", "BLACKBOX")
+    os.environ.setdefault("BOT_NAME", "BinoDex App")
     return data

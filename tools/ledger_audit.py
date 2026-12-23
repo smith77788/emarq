@@ -1,4 +1,4 @@
-"""Read-only financial consistency audit of a BLACKBOX SQLite database.
+"""Read-only financial consistency audit of a BinoDex App SQLite database.
 
     python tools/ledger_audit.py path/to/copy-of-mint.db      # run on a COPY or backup, never the live file
 

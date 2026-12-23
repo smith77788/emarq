@@ -1,4 +1,4 @@
-# BLACKBOX channel editor
+# BinoDex App channel editor
 
 The running MINT bot owns a local editorial scheduler; no ChatGPT scheduled task,
 external account password, paid LLM subscription or broker key is required.
@@ -9,7 +9,7 @@ invented reviews or a model's confidence as verified real trading results.
 ## Connect once
 
 Telegram channel creation requires the owner's Telegram user account. Create a
-channel titled **BLACKBOX | Trading Lab**, then use `/channel` in the bot from a
+channel titled **BinoDex App | Trading Lab**, then use `/channel` in the bot from a
 configured `ADMIN_IDS` account. The native picker requests an owner-created channel
 and bot publish/edit permissions. The server independently verifies channel type,
 creator ownership and the bot's current publishing rights. Older clients can add
@@ -20,7 +20,7 @@ pinned, followed by posts at **10:00 and 18:00 Europe/Kyiv**. Permissions do not
 include deleting messages, inviting people or promoting other admins. Existing
 channels' titles/photos/descriptions are not silently overwritten.
 
-Suggested description: BLACKBOX: учебные разборы, механика торговли и проверенные
+Suggested description: BinoDex App: учебные разборы, механика торговли и проверенные
 обновления приложения. Начать: @BLACK_ORBIS_BOT.
 
 ## Editorial controls

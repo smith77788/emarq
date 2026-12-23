@@ -58,7 +58,7 @@ async def init() -> None:
     await refresh_editor_channel()
 
 
-_editor_chat: int | None = None     # канал, подключённый владельцем через /channel (редакция BLACKBOX)
+_editor_chat: int | None = None     # канал, подключённый владельцем через /channel (редакция BinoDex App)
 _TME = re.compile(r"^(?:https?://)?(?:t|telegram)\.me/([A-Za-z][A-Za-z0-9_]{3,31})/?$", re.I)
 
 
@@ -103,7 +103,7 @@ def channel_source() -> str:
 
 
 async def refresh_editor_channel() -> None:
-    """Подтянуть канал, подключённый в редакции BLACKBOX (/channel)."""
+    """Подтянуть канал, подключённый в редакции BinoDex App (/channel)."""
     global _editor_chat
     try:
         from bot.editor import store

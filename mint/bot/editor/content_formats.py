@@ -30,7 +30,7 @@ TOPICS = {
                   "Перед использованием торгового инструмента изучи его условия. Автоматизация не устраняет риск, а прошлые результаты не предсказывают будущие."),
     "product": Topic("Знакомство с ботом", "ТВОЙ\nТОРГОВЫЙ ЖУРНАЛ", "PRODUCT / 04",
                       ("Открой приложение", "Разбери учебный сценарий", "Изучи доступные режимы"),
-                      "Знакомство с BLACKBOX можно начать с учебной разминки. Разбери ход сессии и её результат; симуляция не подтверждает реальную доходность."),
+                      "Знакомство с BinoDex App можно начать с учебной разминки. Разбери ход сессии и её результат; симуляция не подтверждает реальную доходность."),
     "market": Topic("Рынок и OTC", "РЫНОК\nИ OTC", "MARKET / 05",
                      ("Проверь торговое расписание", "Уточни источник котировок", "Сравни правила расчёта"),
                      "Режим OTC может отличаться от биржевого рынка по расписанию, источнику котировок и условиям. Доступность конкретного инструмента проверяй на платформе."),
@@ -57,7 +57,7 @@ EN_TOPICS = {
                   "Understand the terms of each instrument before using it. Automation does not remove risk, and past results do not predict future returns.","en"),
     "product": Topic("Explore the app","YOUR\nTRADING JOURNAL","PRODUCT / 04",
                       ("Open the app","Review a practice scenario","Explore available modes"),
-                      "Start exploring BLACKBOX in its practice mode. Review the steps and results of a scenario; a simulation is not evidence of real returns.","en"),
+                      "Start exploring BinoDex App in its practice mode. Review the steps and results of a scenario; a simulation is not evidence of real returns.","en"),
     "market": Topic("Markets and OTC","MARKETS\nAND OTC","MARKET / 05",
                      ("Check trading hours","Review quote sources","Compare settlement rules"),
                      "OTC instruments may differ from exchange markets in hours, pricing sources and terms. Check the availability of specific instruments on the platform.","en"),
@@ -128,7 +128,7 @@ def artwork(topic,theme="premium"):
     # Offset rings create a consistent editorial series without pretending to be a trading terminal.
     for inset in (0,70,140):
         d.ellipse((650+inset,-250+inset,1500-inset,600-inset),outline=panel,width=3)
-    d.text((72,56),"BLACKBOX / STUDIO",font=font(28,True),fill=fg)
+    d.text((72,56),"BinoDex App / STUDIO",font=font(28,True),fill=fg)
     d.text((1008,60),name.upper(),font=font(19),fill=muted,anchor="ra")
     d.line((72,116,1008,116),fill=accent,width=3)
     d.text((72,154),topic.kicker,font=font(25,True),fill=accent)

@@ -206,7 +206,7 @@ class Stage23(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(channel.channel_id(), "@our_news")
         self.assertEqual(channel.channel_source(), "COMMUNITY_URL")
         from bot.editor import store as editor
-        await editor.init(); await editor.attach(-100555, 1, "BLACKBOX")
+        await editor.init(); await editor.attach(-100555, 1, "BinoDex App")
         await channel.refresh_editor_channel()
         self.assertEqual(channel.channel_id(), -100555)                  # connected via /channel
         settings.channel_id = "@env_channel"

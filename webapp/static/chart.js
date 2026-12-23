@@ -1,4 +1,4 @@
-/* BLACKBOX — chart workspace, UTC data with display timezone, studies and execution levels. */
+/* BinoDex App — chart workspace, UTC data with display timezone, studies and execution levels. */
 (function () {
   "use strict";
   const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();

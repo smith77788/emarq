@@ -31,7 +31,7 @@ a fake `BOT_TOKEN` and `TG_API_BASE` pointing at a local fake Bot API. Never use
 - **Admin Mini App (`mint/web/admin_ui`):** follow `tests/test_mint_result_preview_ui.py`: Playwright, mobile
   viewport 320 and 390, canned `/api/admin/*` answers. Take a screenshot of the screen you changed.
 - **Web routes (`mint/web/oauth_app.py`):** with the bot running as above, call the route with `httpx` on `PORT`.
-- **Legacy BLACKBOX code (`bot/`, `services/`, `webapp/`):** the tests in `tests/` use the `database` fixture from
+- **Legacy BinoDex App code (`bot/`, `services/`, `webapp/`):** the tests in `tests/` use the `database` fixture from
   `tests/conftest.py`; run the ones for the module you changed and add one for the new behavior.
 
 For each change also try one thing that should fail (wrong input, a non-admin user, an expired link) and show

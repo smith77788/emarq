@@ -1,4 +1,4 @@
-// Визуальная админка BLACKBOX. Разделы — в реестре SECTIONS: id, группа, подпись, иконка, «зачем» и функция-отрисовка.
+// Визуальная админка BinoDex App. Разделы — в реестре SECTIONS: id, группа, подпись, иконка, «зачем» и функция-отрисовка.
 // Новый раздел = запись в SECTIONS + функция (view) => {...}. Права всё равно проверяет сервер на каждый запрос.
 const tg=window.Telegram&&Telegram.WebApp;try{tg.ready();tg.expand();tg.setHeaderColor("#0b0d12");tg.setBackgroundColor("#0b0d12")}catch(e){}
 const $=s=>document.querySelector(s);let ME=null,TAB="home",ATT={items:[],counts:{}};

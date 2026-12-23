@@ -1,4 +1,4 @@
-/* BLACKBOX — Mini App main logic: API client, routing, tabs, sheets, trading, copytrading, support, onboarding. */
+/* BinoDex App — Mini App main logic: API client, routing, tabs, sheets, trading, copytrading, support, onboarding. */
 (function () {
   "use strict";
 
@@ -473,7 +473,7 @@
     const badge = { AI: '<span class="lb ai">AI</span>', Diamond: '<span class="lb diamond">Diamond</span>', Demo: '<span class="lb demo">Демо</span>' }[r.badge] || '<span class="lb">Pro</span>';
     const note = r.synthetic
       ? '<p class="tr-note">Учебный демо-профиль. История синтетическая: сделки сгенерированы для обучения, в плюс и в минус, а не исполнены на рынке. Новые позиции открываются по текущей цене. Копировать можно только на демо-счёте.</p>'
-      : r.badge === "AI" ? '<p class="tr-note">Системная стратегия BLACKBOX на демо-счёте. Статистика по её закрытым сделкам.</p>' : "";
+      : r.badge === "AI" ? '<p class="tr-note">Системная стратегия BinoDex App на демо-счёте. Статистика по её закрытым сделкам.</p>' : "";
     const stat = (k, v, cls = "") => `<div class="tr-stat"><small>${k}</small><b class="${cls}">${v}</b></div>`;
     const rows = r.recent.map((t) => `<div class="tr-row"><span class="side ${t.side === "buy" ? "up" : "down"}">${t.side === "buy" ? "▲" : "▼"}</span>
       <span class="tr-pair">${esc(t.pair)}<small>${new Date(t.closed_at * 1000).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · ×${t.leverage}</small></span>
@@ -529,7 +529,7 @@
 
   // ------------------------------------------------------------------ support
   const FAQ = [
-    ["Что такое Orbis?", "Orbis — внутренняя единица BLACKBOX: 1 Orbis = 1 цикл автотрейда (скан рынка + сделка с TP/SL). Нет сетапа — Orbis возвращается. Копирование одной сделки — тоже 1 Orbis. Orbis выдаются при регистрации, в Колесе Фортуны, за друзей, за новые уровни и продаются пакетами за Telegram Stars. Orbis — не деньги и не криптовалюта: их нельзя вывести, продать или обменять."],
+    ["Что такое Orbis?", "Orbis — внутренняя единица BinoDex App: 1 Orbis = 1 цикл автотрейда (скан рынка + сделка с TP/SL). Нет сетапа — Orbis возвращается. Копирование одной сделки — тоже 1 Orbis. Orbis выдаются при регистрации, в Колесе Фортуны, за друзей, за новые уровни и продаются пакетами за Telegram Stars. Orbis — не деньги и не криптовалюта: их нельзя вывести, продать или обменять."],
     ["Мои деньги в безопасности?", "Платформа некастодиальная: средства всегда на вашем счёте Bybit. API-ключи хранятся зашифрованными (Fernet/AES). Ключ с правом Withdraw платформа не примет."],
     ["Как подключить Bybit?", "Bybit → API → Создать ключ → Единый торговый аккаунт: чтение и запись + группа Wallet, БЕЗ вывода средств (Withdraw). Затем «Кошелёк и API» → вставьте ключ и секрет → «Проверить и сохранить»."],
     ["Как пополнить счёт?", "В «Кошелёк и API» выберите сеть USDT — платформа получит ваш личный адрес депозита на Bybit и покажет QR. Перевод по сети приходит в кошелёк Funding; после зачисления нажмите «Зачислить депозит (Funding → торговый счёт)» — средства перейдут в Unified Trading, откуда торгует бот. Нужна группа прав Wallet (без Withdraw)."],
@@ -551,7 +551,7 @@
   }
   function renderChat(msgs) {
     const chat = $("#supportChat");
-    const greeting = `<div class="msg support">Здравствуйте! Опишите вопрос — оператор ответит здесь и в чате с ботом.<small>BLACKBOX</small></div>`;
+    const greeting = `<div class="msg support">Здравствуйте! Опишите вопрос — оператор ответит здесь и в чате с ботом.<small>BinoDex App</small></div>`;
     chat.innerHTML = greeting + msgs.map((m) => `<div class="msg ${m.sender}">${m.category ? `<b>${esc(m.category)}</b>\n` : ""}${esc(m.text)}<small>${fmtDate(m.created_at)} ${fmtTime(m.created_at)}</small></div>`).join("");
     chat.scrollTop = chat.scrollHeight;
   }
@@ -954,7 +954,7 @@
         <p>Риск ${l.risk_pct}% депозита · цель от +${l.tp_pct}% (≥2R) · плечо до ${l.leverage}x · ${l.cycles} цикла</p>
         <p>${l.tier} — Mainnet от $${l.min_deposit.toLocaleString("en-US")} · бонус +${l.tier_bonus} Orbis</p></div>`;
     }).join("") + `<p class="muted" style="font-size:13px">${u.mode === "demo" ? "На DEMO уровни открываются по очереди после завершения автотрейд-сессии на предыдущем уровне." : u.mode === "mainnet" ? "На MAINNET уровни открываются по балансу вашего счёта Bybit." : "На TESTNET доступны все уровни."}</p>`;
-    openSheet("Уровни BLACKBOX", "5 риск-профилей автотрейдинга", html, (b) => {
+    openSheet("Уровни BinoDex App", "5 риск-профилей автотрейдинга", html, (b) => {
       b.onclick = async (e) => {
         const it = e.target.closest("[data-level]");
         if (!it) return;
@@ -1031,7 +1031,7 @@
   // ------------------------------------------------------------------ onboarding cards (spec 4.10)
   // Art: /static/img/onboarding-NN.webp (text is never baked into the raster; we overlay it here).
   const ONB = [
-    ["Записывает всё.", "Не врёт никогда.", "Добро пожаловать в BLACKBOX", "Автотрейдинг на Bybit, где каждая сделка — прибыльная или убыточная — остаётся в журнале."],
+    ["Записывает всё.", "Не врёт никогда.", "Добро пожаловать в BinoDex App", "Автотрейдинг на Bybit, где каждая сделка — прибыльная или убыточная — остаётся в журнале."],
     ["Демо-счёт", "$10 000", "Начните без риска", "Виртуальные деньги на реальных котировках Bybit. Смотрите, как работает бот, прежде чем подключать свой счёт."],
     ["Теперь", "в Telegram", "Всё в одном окне", "График, сделки, история и поддержка — прямо в Telegram, без отдельных приложений."],
     ["5 уровней", "5 стратегий", "Растите постепенно", "От NEWBIE до HIGH-PROFIT: с каждым уровнем меняются риск на сделку, плечо и строгость входа."],
@@ -1149,7 +1149,7 @@
       const cell = (v) => '"' + String(v ?? "").replace(/"/g, '""') + '"';
       const csv = "\ufeff" + [keys.join(","), ...rows.map((r) => keys.map((k) => cell(r[k])).join(","))].join("\r\n");
       const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-      const a = document.createElement("a"); a.href = url; a.download = "blackbox-trades.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+      const a = document.createElement("a"); a.href = url; a.download = "binodex-app-trades.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
       toast(`Экспортировано ${rows.length} сделок`, "good");
     } catch (e) { toast(e.message, "err"); } finally { btn.disabled = false; }
   }
