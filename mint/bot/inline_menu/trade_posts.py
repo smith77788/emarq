@@ -45,7 +45,6 @@ AI_MAX_CACHE = 512
 DIR = {"ru": {"up": "вверх ⬆️", "down": "вниз ⬇️"}, "en": {"up": "UP ⬆️", "down": "DOWN ⬇️"}}
 MONTHS = {"ru": ("янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"),
           "en": ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")}
-DEMO_LINE = {"ru": "Демо-счёт.", "en": "Demo account."}
 
 # Fixed wording: used when no AI is configured, it is slow, or its answer fails the checks.
 HOOKS = {
@@ -127,13 +126,20 @@ def facts(t: Trade, asset: str, lang: str) -> str:
             f"⏱ {duration(t.duration_s, lang)} · closed {when(t.close_ts, lang)} (Kyiv)")
 
 
-def post_text(t: Trade, asset: str, lang: str, hook: str, cta: str, *, card_badge: bool) -> str:
-    """The whole post. ``card_badge``: the picture above shows the big «Демо-счёт» badge."""
-    lines = [f"<b>{html.escape(hook, quote=False)}</b>", "", facts(t, asset, lang)]
-    if t.is_demo and not card_badge:
-        lines.append(DEMO_LINE[lang])
-    lines += ["", f"👇 {html.escape(cta, quote=False)}", "", RISK[lang]]
+def post_text(t: Trade, asset: str, lang: str, hook: str, cta: str) -> str:
+    """Text articles are kept for non-demo trades only."""
+    if t.is_demo:
+        raise ValueError("demo trades require an attached image")
+    lines = [f"<b>{html.escape(hook, quote=False)}</b>", "", facts(t, asset, lang),
+             "", f"👇 {html.escape(cta, quote=False)}", "", RISK[lang]]
     return "\n".join(lines)
+
+
+def demo_photo_caption(t: Trade, asset: str, lang: str) -> str:
+    """Factual caption; the attached, dedicated image carries the account type."""
+    if not t.is_demo:
+        raise ValueError("demo photo accepts demo trades only")
+    return facts(t, asset, lang) + "\n\n" + RISK[lang]
 
 
 # ─────────────────────────── AI wording ───────────────────────────
@@ -267,38 +273,40 @@ def _key() -> bytes:
     return hashlib.sha256(("inline-trade-card:" + seed).encode()).digest() if seed else b""
 
 
-def sign(trade_id: int, lang: str) -> str:
+def sign(trade_id: int, lang: str, *, demo_photo: bool = False) -> str:
     key = _key()
-    return hmac.new(key, f"{int(trade_id)}:{lang}".encode(), hashlib.sha256).hexdigest()[:20] if key else ""
+    scope = "demo-photo:" if demo_photo else ""
+    return hmac.new(key, f"{scope}{int(trade_id)}:{lang}".encode(), hashlib.sha256).hexdigest()[:20] if key else ""
 
 
-def card_name(trade_id: int, lang: str) -> str:
+def card_name(trade_id: int, lang: str, *, demo_photo: bool = False) -> str:
     """File name of the card picture: unguessable, so the route only serves cards the bot offered."""
-    sig = sign(trade_id, lang)
+    sig = sign(trade_id, lang, demo_photo=demo_photo)
     return f"{int(trade_id)}-{lang}-{sig}.jpg" if sig else ""
 
 
-def parse_name(name: str) -> tuple[int, str] | None:
+def parse_name(name: str, *, demo_photo: bool = False) -> tuple[int, str] | None:
     m = re.fullmatch(r"(\d{1,15})-(ru|en)-([0-9a-f]{20})\.jpg", name or "")
     if not m:
         return None
     tid, lang, sig = int(m.group(1)), m.group(2), m.group(3)
-    good = sign(tid, lang)
+    good = sign(tid, lang, demo_photo=demo_photo)
     return (tid, lang) if good and hmac.compare_digest(good, sig) else None
 
 
-_pictures: dict[tuple[int, str], bytes] = {}
+_pictures: dict[tuple[int, str, bool], bytes] = {}
 
 
-async def card_jpeg(trade_id: int, lang: str) -> bytes | None:
-    """The platform-style card of one trade (the same renderer as the channel's series posts:
-    the app style draws the big «Демо-счёт» badge on a demo trade)."""
-    k = (trade_id, lang)
-    if k in _pictures:
+async def card_jpeg(trade_id: int, lang: str, *, demo_photo: bool = False) -> bytes | None:
+    """The mandatory photo may only use the app renderer's embedded demo badge."""
+    k = (trade_id, lang, demo_photo)
+    if not demo_photo and k in _pictures:
         return _pictures[k]
     t = await by_id(trade_id)
-    if t is None:
+    if t is None or (demo_photo and not t.is_demo):
         return None
+    if k in _pictures:
+        return _pictures[k]
     from io import BytesIO
 
     from PIL import Image
@@ -307,23 +315,21 @@ async def card_jpeg(trade_id: int, lang: str) -> bytes | None:
     from bot.services.result_model import summarize
     names = await results.asset_names([t.asset_id] if t.asset_id is not None else [])
     s = summarize([t], asset=results.pretty(t.asset_id, names), demo=t.is_demo)
-    out = Path(tempfile.gettempdir()) / "mint-inline-trade" / f"{t.id}-{lang}.png"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    path = await asyncio.to_thread(results.cards().render_series, s, out, lang, pairs=names)
 
-    def to_jpeg() -> bytes:
-        buf = BytesIO()
-        with Image.open(path) as im:
-            im.convert("RGB").save(buf, "JPEG", quality=90, optimize=True)
-        return buf.getvalue()
-    jpeg = await asyncio.to_thread(to_jpeg)
+    def render_jpeg() -> bytes:
+        # The temp directory belongs to the render thread, including on request cancellation.
+        with tempfile.TemporaryDirectory(prefix="mint-inline-trade-") as directory:
+            renderer = results.cards("app") if demo_photo else results.cards()
+            path = renderer.render_series(s, Path(directory) / "card.png", lang, pairs=names)
+            buf = BytesIO()
+            with Image.open(path) as im:
+                im.convert("RGB").save(buf, "JPEG", quality=90, optimize=True)
+            return buf.getvalue()
+
+    jpeg = await asyncio.to_thread(render_jpeg)
+    if demo_photo and len(jpeg) > 5_000_000:
+        return None
     if len(_pictures) >= 64:
         _pictures.clear()
     _pictures[k] = jpeg
     return jpeg
-
-
-def card_badge(has_picture: bool) -> bool:
-    """The post's picture shows the big «Демо-счёт» badge: there is a picture and the card style has it."""
-    from bot.services import channel_results as results
-    return has_picture and not results.demo_note()
