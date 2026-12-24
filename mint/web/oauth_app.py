@@ -198,7 +198,7 @@ async def out_generic(request: web.Request) -> web.Response:
             else:
                 await log_action(tg_id, "app", f"out:{kind}")
         except Exception as exc:  # noqa: BLE001 — лог не должен ломать переход
-            logger.warning("out_generic log failed tg=%s kind=%s: %s", tg_id, kind, exc)
+            logger.warning("out_generic telemetry unavailable kind=%s error=%s", kind, type(exc).__name__)
     if kind == "mgr" and dst.startswith("https://t.me/"):
         # Старые уже разосланные кнопки ведут сюда: вместо 302 в браузер — сразу нативный диалог в Telegram.
         uname = dst.rsplit("/", 1)[-1]

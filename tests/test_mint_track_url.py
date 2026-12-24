@@ -146,3 +146,47 @@ def test_ref_code_falls_back_to_partner_ref_url(track_url, monkeypatch, ref_url,
     monkeypatch.setattr(settings, "platform_app_url", "")
     assert mod.ref_code() == code
     assert mod.target("plat") == ("https://binodex.app/trade" + (f"?r={code}" if code else ""))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("kind", "destination"), [
+    ("plat", "https://broker.fixture.invalid/trade?mode=demo"),
+    ("mgr", "https://t.me/fixture_manager"),
+])
+async def test_optional_click_failure_reports_category_without_private_data(
+        track_url, monkeypatch, caplog, kind, destination):
+    import runpy
+
+    from aiohttp.test_utils import make_mocked_request
+    from cryptography.fernet import Fernet
+
+    tracker, settings = track_url
+    monkeypatch.setattr(settings, "token_encryption_secret", Fernet.generate_key().decode())
+    monkeypatch.setattr(tracker, "target", lambda selected: destination if selected == kind else "")
+    handler = runpy.run_path(str(MINT / "web" / "oauth_app.py"))["out_generic"]
+    lead = 928778144
+    signed = tracker.sign(lead, kind)
+    calls = []
+
+    async def fail(*args, **kwargs):
+        calls.append((args, kwargs))
+        raise RuntimeError("synthetic-watchword-not-for-logs " + signed)
+
+    monkeypatch.setitem(handler.__globals__, "log_action", fail)
+    caplog.set_level("WARNING", logger="binodex.oauth")
+
+    def request(proof):
+        return make_mocked_request("GET", f"/out/{kind}?u={lead}&h={proof}", match_info={"kind": kind})
+
+    assert (await handler(request("invalid"))).status == 200
+    assert not calls
+    response = await handler(request(signed))
+    assert response.status == 200 and destination in response.text
+    assert len(calls) == 1 and calls[0][0] == (lead, "app", f"out:{kind}")
+    if kind == "plat":
+        assert calls[0][1] == {"sqlite_timeout_s": 0.2}
+        assert response.headers["Referrer-Policy"] == "no-referrer"
+    logged = " ".join(row.getMessage() for row in caplog.records if row.name == "binodex.oauth")
+    assert "synthetic-watchword-not-for-logs" not in logged and signed not in logged
+    assert str(lead) not in logged
+    assert kind in logged and "RuntimeError" in logged
