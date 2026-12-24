@@ -115,4 +115,7 @@ jobs:
           python-version-file: .python-version
       - run: pip install "$(grep '^pip-audit==' requirements-ci.txt)"
       - name: Known vulnerabilities in pinned runtime deps
-        run: pip-audit -r requirements.txt --progress-spinner off
+        # GHSA-rr9w-vmjp-9cg9: Pillow 13.0.0 is the newest release on 24.12.2026 and has no fixed version yet.
+        # The flaw is in ImageMath, which this code never imports (only Image, ImageChops, ImageDraw,
+        # ImageFilter, ImageFont). Drop the ignore as soon as a Pillow release with the fix is out.
+        run: pip-audit -r requirements.txt --progress-spinner off --ignore-vuln GHSA-rr9w-vmjp-9cg9
