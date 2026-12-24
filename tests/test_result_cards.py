@@ -156,8 +156,12 @@ class Render(unittest.TestCase):
                     self.assertGreater(im.height, 1000)
         sample = cards.render_series(ser, out / "sample.png", "en", pairs=PAIRS, sample=True)
         with Image.open(sample) as im:
-            top = im.convert("RGB").getpixel((600, 10))
-        self.assertGreater(top[0], 180)                      # red SAMPLE banner across the top
+            rgb = im.convert("RGB")
+            edge = rgb.getpixel((5, 10))
+            row = [rgb.getpixel((x, 30)) for x in range(0, rgb.width, 3)]
+        # #130: a compact slate «SAMPLE» header across the top instead of the diagonal overlay
+        self.assertEqual(edge, (35, 42, 59))
+        self.assertTrue(any(min(p) > 200 for p in row))      # its white label is drawn
 
     def test_empty_refuses(self):
         with self.assertRaises(ValueError):

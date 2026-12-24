@@ -273,10 +273,19 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
         settings.channel_results_buids = '138307'
         await trade_sync.ensure_table()
         now = int(_t.time())
+        # All six trades on one Kyiv day, listed by that day: a run near Kyiv midnight used to
+        # put them in «yesterday» and the «today» list came back empty.
+        from datetime import datetime as _dt
+        from zoneinfo import ZoneInfo as _Zone
+        kyiv = _Zone('Europe/Kyiv')
+        base = now - 1800
+        if _dt.fromtimestamp(base, kyiv).date() != _dt.fromtimestamp(base + 600, kyiv).date():
+            base -= 900
+        day = _dt.fromtimestamp(base, kyiv).strftime('%Y-%m-%d')
         asset = next(iter(SAMPLE_PAIRS))
         async with aiosqlite.connect(_db_file()) as db:
             for i in range(6):
-                c = now - 1800 + i * 120
+                c = base + i * 120
                 await db.execute("INSERT INTO trades (id,buid,is_demo,amount,profit,payout,asset_id,action,open_ts,close_ts) "
                                  "VALUES (?,?,?,?,?,?,?,?,?,?)",
                                  (7000 + i, 138307, 1, 100.0, -100.0 if i == 2 else 85.0, 85, asset, 'up', c - 60, c))
@@ -294,10 +303,10 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
             st,d=await self.call('owner','profit_generate',mode='binodex',kind='series',language='ru',account='real')
             self.assertIn('демо счёте за это время сделок: 6',d['error'])
             # the trade list and a card from exactly the ticked trades
-            st,lst=await self.call('owner','profit_bx_trades',account='demo',range='today')
+            st,lst=await self.call('owner','profit_bx_trades',account='demo',range='period',**{'from':day,'to':day})
             self.assertEqual([x['id'] for x in lst['items']],[str(7005-i) for i in range(6)])
             self.assertEqual(lst['items'][3]['profit'],'-$100.00')
-            st,lst=await self.call('owner','profit_bx_trades',account='real',range='today')
+            st,lst=await self.call('owner','profit_bx_trades',account='real',range='period',**{'from':day,'to':day})
             self.assertEqual(lst['items'],[])
             self.assertIn('демо счёте за это время сделок: 6',lst['empty'])
             st,d=await self.call('owner','profit_generate',mode='binodex',kind='daystats',language='ru',account='demo',
@@ -373,6 +382,24 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
             with patch.object(profit_web,'target_for',AsyncMock(return_value=(-100,'Channel'))):
                 st,p=await self.call('owner','profit_prepare',id=d['id'],target='channel')
                 self.assertIn('error',p)
+        # Explicit manual scenario reuses the native renderers without reading any account.
+        manual = "EUR/USD | 100 | 90 | up | 2026-12-16 10:00:00 | 15\nEUR/USD | 50 | -50 | down | 2026-12-16 10:01:00 | 15"
+        with patch.object(binodex_studio,'_summary',AsyncMock(side_effect=AssertionError('account lookup'))):
+            st,md=await self.call('owner','profit_generate',mode='binodex',kind='daystats',language='en',
+                                  sample=True,manual=manual,style='app')
+            self.assertTrue(md['image'])
+            self.assertEqual(md['mode'],'binodex:daystats:en:sample:app')
+            self.assertIn('+40.00 USD',md['captions'][0])
+            st,bad=await self.call('owner','profit_generate',mode='binodex',kind='daystats',language='en',
+                                   manual=manual)
+            self.assertIn('error',bad)
+            st,bad=await self.call('owner','profit_generate',mode='binodex',kind='daystats',language='en',
+                                   sample=True,manual=manual.replace('-50','-51'))
+            self.assertIn('error',bad)
+        with patch.object(admin_ops,'_bot',return_value=bot):
+            with patch.object(profit_web,'target_for',AsyncMock(return_value=(-100,'Channel'))):
+                st,bad=await self.call('owner','profit_prepare',id=md['id'],target='channel')
+                self.assertIn('error',bad)
         # real account: the channel's trades, channel caption + buttons, Binodex premium emoji
         settings.channel_results_buids = '777'
         settings.channel_premium_emoji = True

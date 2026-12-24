@@ -9,12 +9,14 @@ Demo cards use the identical layout with the account switch on «Demo Account»,
 Binodex interface shows a demo account, with a big «Demo Account» badge. The mark is part of the
 image, so the caption has no demo wording (Broker Desk style: one short «Демо-счёт.» line).
 
-``sample=True`` draws the clearly stamped layout fixture (red «ОБРАЗЕЦ» bar + watermark) for a
+``sample=True`` draws the clearly stamped layout fixture (compact «ОБРАЗЕЦ» header) for a
 look at the design before real trades exist; such drafts go only to the owner's own chat.
 """
 from __future__ import annotations
 
 import asyncio
+import re
+from decimal import Decimal
 import tempfile
 import time
 from datetime import datetime, timedelta
@@ -197,6 +199,59 @@ async def _picked(kind: str, lang: str, ids: list, demo: bool):
     return summarize(trades, demo=demo, day=day, period=period), pairs
 
 
+def manual_summary(kind: str, lang: str, raw: str, demo: bool = False):
+    """Explicit hypothetical inputs; no invented timestamps, prices or broker lookups."""
+    from bot.services.result_model import Trade, summarize
+
+    if not isinstance(raw, str) or len(raw) > 3000:
+        raise ValueError("Слишком длинный список.")
+    lines = [line.strip() for line in raw.splitlines() if line.strip()]
+    if not 1 <= len(lines) <= 8:
+        raise ValueError("Введи от 1 до 8 строк.")
+    pairs = {}
+    trades = []
+    for i, line in enumerate(lines, 1):
+        fields = [v.strip() for v in line.split("|")]
+        if len(fields) != 6:
+            raise ValueError(f"Строка {i}: пара | ставка | результат | up/down | время закрытия | секунды.")
+        pair, stake, profit, action, closed, duration = fields
+        m = re.fullmatch(r"([A-Z]{3})/([A-Z]{3})( OTC)?", pair.upper())
+        if not m or m[1] == m[2] or action.lower() not in ("up", "down"):
+            raise ValueError(f"Строка {i}: проверь пару и направление.")
+        if not re.fullmatch(r"\d{1,7}(?:\.\d{1,2})?", stake) or not re.fullmatch(r"[+-]?\d{1,7}(?:\.\d{1,2})?", profit):
+            raise ValueError(f"Строка {i}: суммы в USD, не более двух знаков после точки.")
+        amount, net = Decimal(stake), Decimal(profit)
+        if amount <= 0 or not -amount <= net <= amount:
+            raise ValueError(f"Строка {i}: ставка должна быть положительной, результат в пределах ставки.")
+        if not re.fullmatch(r"\d{1,5}", duration) or not 1 <= int(duration) <= 86400:
+            raise ValueError(f"Строка {i}: длительность от 1 до 86400 секунд.")
+        try:
+            dt = datetime.strptime(closed, "%Y-%m-%d %H:%M:%S").replace(tzinfo=results.KYIV)
+        except ValueError as exc:
+            raise ValueError(f"Строка {i}: дата ГГГГ-ММ-ДД ЧЧ:ММ:СС (Киев).") from exc
+        aid = next((key for key, v in pairs.items() if v["symbol"] == m[1]+m[2] and v["is_otc"] == bool(m[3])), i)
+        pairs[aid] = {"id": aid, "symbol": m[1]+m[2], "is_otc": bool(m[3])}
+        end = int(dt.timestamp())
+        trades.append(Trade(i, aid, action.lower(), amount, net, end-int(duration), end, is_demo=demo))
+    trades.sort(key=lambda t: (t.close_ts, t.id))
+    first = datetime.fromtimestamp(trades[0].close_ts, results.KYIV)
+    last = datetime.fromtimestamp(trades[-1].close_ts, results.KYIV)
+    if kind == "series" and len(pairs) != 1:
+        raise ValueError("Для серии выбери одну пару; для разных пар используй таблицу.")
+    if kind in ("today", "daystats", "daytrades") and first.date() != last.date():
+        raise ValueError("Для дневного отчёта выбери один календарный день.")
+    if kind == "weekstats" and (last.date()-first.date()).days > 6:
+        raise ValueError("Для недельного отчёта выбери период до семи дней.")
+    kw = {"demo": demo}
+    if kind == "series":
+        kw["asset"] = results.pretty(trades[0].asset_id, pairs)
+    elif kind == "weekstats":
+        kw["period"] = results._week_label(first, last, lang)
+    else:
+        kw["day"] = last.strftime("%Y-%m-%d")
+    return summarize(trades, **kw), pairs
+
+
 async def _summary(kind: str, now: float, demo: bool = False):
     if kind == "series":
         return await results.series(now, demo=demo)
@@ -207,7 +262,7 @@ async def _summary(kind: str, now: float, demo: bool = False):
 
 async def build(kind: str, lang: str, sample: bool = False, now: float | None = None,
                 demo: bool = False, style: str | None = None,
-                trade_ids: list | None = None) -> tuple[bytes, str]:
+                trade_ids: list | None = None, manual: str = "") -> tuple[bytes, str]:
     """(PNG bytes, caption in Telegram HTML with ordinary emoji). ValueError → message for the owner.
 
     ``style``: desk (Broker Desk terminal) / app (binodex.app screens); None → CHANNEL_CARDS_STYLE.
@@ -218,8 +273,10 @@ async def build(kind: str, lang: str, sample: bool = False, now: float | None = 
     if kind not in KINDS or lang not in ("ru", "en"):
         raise ValueError("Выбери вид карточки и язык.")
     now = time.time() if now is None else now
+    if manual and not sample:
+        raise ValueError("Ручные данные доступны только в тестовом предпросмотре.")
     if sample:
-        s, pairs = _sample(kind, lang, now, demo)
+        s, pairs = manual_summary(kind, lang, manual, demo) if manual else _sample(kind, lang, now, demo)
     elif trade_ids is not None:
         s, pairs = await _picked(kind, lang, trade_ids, demo)
     else:
@@ -230,7 +287,7 @@ async def build(kind: str, lang: str, sample: bool = False, now: float | None = 
             raise ValueError(await _nothing(kind, now, demo))
         ids = sorted({t.asset_id for t in s.trades if t.asset_id is not None})
         pairs = await results.asset_names(ids)
-    card_lang = channel_posts.card_lang()
+    card_lang = lang if manual else channel_posts.card_lang()
     help_line = bool(channel_posts._help_url())
     with tempfile.TemporaryDirectory(prefix="mint-studio-") as tmp:
         out = Path(tmp) / "card.png"
@@ -247,6 +304,9 @@ async def build(kind: str, lang: str, sample: bool = False, now: float | None = 
         png = out.read_bytes()
     if trade_ids is not None and not sample:
         caption = await _picked_note(caption, s.trades, lang)
+    if manual:
+        caption = (f"Ручной сценарий: {s.n} позиций, итог {s.net:+,.2f} USD. Не реальные сделки." if lang == "ru" else
+                   f"Manual scenario: {s.n} entries, net {s.net:+,.2f} USD. Not actual trades.")
     if sample:
         caption = f"<b>{SAMPLE_MARK['ru' if lang == 'ru' else 'en']}</b>\n\n{caption}"
     return png, caption
@@ -257,11 +317,16 @@ SAMPLE_MARK = {"ru": "ОБРАЗЕЦ · не настоящие сделки", "
 
 async def build_variants(kind: str, lang: str, sample: bool = False, now: float | None = None,
                          demo: bool = False, style: str | None = None, trade_ids: list | None = None,
-                         n: int = 3, keep_base: bool = True, avoid: tuple[str, ...] = ()) -> tuple[bytes, list[str]]:
+                         n: int = 3, keep_base: bool = True, avoid: tuple[str, ...] = (),
+                         manual: str = "") -> tuple[bytes, list[str]]:
     """``build`` + up to ``n`` caption wordings (hook and call to try the bot change, the figures don't).
-    A sample keeps its «ОБРАЗЕЦ» line on top of every variant."""
+    A sample keeps its «ОБРАЗЕЦ» line on top of every variant. A manual scenario keeps its one
+    fixed «не реальные сделки» caption: no other wording is offered for it."""
     from bot.services import caption_variants
-    png, caption = await build(kind, lang, sample, now=now, demo=demo, style=style, trade_ids=trade_ids)
+    png, caption = await build(kind, lang, sample, now=now, demo=demo, style=style, trade_ids=trade_ids,
+                               manual=manual)
+    if manual:
+        return png, [caption]
     head = f"<b>{SAMPLE_MARK['ru' if lang == 'ru' else 'en']}</b>\n\n" if sample else ""
     base = caption[len(head):] if head and caption.startswith(head) else caption
     bare_avoid = tuple(a[len(head):] if head and a.startswith(head) else a for a in avoid)

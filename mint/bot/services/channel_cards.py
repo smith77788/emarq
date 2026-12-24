@@ -15,7 +15,7 @@ Every figure comes from ``result_model.Summary`` / ``Trade``, i.e. from closed t
 Broker API. Nothing is generated here: a loss is drawn red with its real minus, a refund
 grey. A demo account is always marked «Demo Account» on the card, the way the platform
 marks it (the post text has no demo words, so the badge is big and mint, like the switch), and the series card states how many trades the series really had and its net. ``sample=True`` stamps a
-"SAMPLE" watermark and banner for previews built from a fixture.
+compact readable "SAMPLE" header for previews built from a fixture or a manual scenario.
 
 Public API (paths in, path out; pure, safe to call from ``asyncio.to_thread``):
 ``render_series``, ``render_day`` (statistics), ``render_table``.
@@ -415,18 +415,12 @@ def _source_lines(s: Summary, lang: str, sample: bool) -> list[tuple[str, tuple 
 
 
 def _sample_marks(c: Canvas, lang: str) -> None:
-    """Visible on every sample preview: red banner on top + diagonal watermark."""
+    """Compact, readable test-data label without covering the interface."""
     tx = _t(lang)
-    c.rect(0, 0, c.w_pt, 20, fill=SAMPLE_RED)
-    c.text(c.w_pt / 2, 10.5, tx["sample_bar"], 700, 11, WHITE, "mm")
-    layer = Image.new("L", (_p(c.w_pt * 1.3), _p(90)), 0)
-    ImageDraw.Draw(layer).text((layer.size[0] // 2, layer.size[1] // 2), tx["sample"],
-                               font=_font(800, 74, tx["sample"]), fill=58, anchor="mm")
-    layer = layer.rotate(28, expand=True, resample=Image.BICUBIC)
-    for cy in (0.33, 0.72):
-        x = (c.im.size[0] - layer.size[0]) // 2
-        y = round(c.im.size[1] * cy - layer.size[1] / 2)
-        c.im.paste(Image.new("RGB", layer.size, (255, 255, 255)), (x, y), layer)
+    c.rect(0, 0, c.w_pt, 20, fill=(35, 42, 59))
+    c.line([(0, 19), (c.w_pt, 19)], (148, 171, 206), 0.5)
+    size = c.fit(tx["sample_bar"], 600, 10.5, c.w_pt - 24)
+    c.text(c.w_pt / 2, 10, tx["sample_bar"], 600, size, (255, 255, 255), "mm")
 
 
 def _modal_header(c: Canvas, top: float, sub: str, demo: bool, lang: str) -> None:
