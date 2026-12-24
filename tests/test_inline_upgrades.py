@@ -209,8 +209,13 @@ class Upgrades(unittest.IsolatedAsyncioTestCase):
 
     async def test_league_and_personal_cards(self):                             # 15–20
         now = time.time()
+        # «Люди … сегодня» counts the Kyiv day: near Kyiv midnight now-120 was yesterday.
+        from datetime import datetime as _dt
+        from zoneinfo import ZoneInfo as _Zone
+        midnight = _dt.fromtimestamp(now, _Zone("Europe/Kyiv")).replace(hour=0, minute=0, second=0, microsecond=0)
+        placed = max(now - 120, midnight.timestamp() + 1)
         await lg.remember_player(42, "Ann")
-        pid = await lg.place(42, "7", "EUR/USD", "up", "1.1", now=now - 120)
+        pid = await lg.place(42, "7", "EUR/USD", "up", "1.1", now=placed)
         await lg.settle(pid, "win", "1.2")
         await ensure_lead(42, "ru"); await ensure_lead(500, "ru"); await set_ref_by(500, 42)
         texts = {}

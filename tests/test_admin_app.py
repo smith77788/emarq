@@ -273,10 +273,19 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
         settings.channel_results_buids = '138307'
         await trade_sync.ensure_table()
         now = int(_t.time())
+        # All six trades on one Kyiv day, listed by that day: a run near Kyiv midnight used to
+        # put them in «yesterday» and the «today» list came back empty.
+        from datetime import datetime as _dt
+        from zoneinfo import ZoneInfo as _Zone
+        kyiv = _Zone('Europe/Kyiv')
+        base = now - 1800
+        if _dt.fromtimestamp(base, kyiv).date() != _dt.fromtimestamp(base + 600, kyiv).date():
+            base -= 900
+        day = _dt.fromtimestamp(base, kyiv).strftime('%Y-%m-%d')
         asset = next(iter(SAMPLE_PAIRS))
         async with aiosqlite.connect(_db_file()) as db:
             for i in range(6):
-                c = now - 1800 + i * 120
+                c = base + i * 120
                 await db.execute("INSERT INTO trades (id,buid,is_demo,amount,profit,payout,asset_id,action,open_ts,close_ts) "
                                  "VALUES (?,?,?,?,?,?,?,?,?,?)",
                                  (7000 + i, 138307, 1, 100.0, -100.0 if i == 2 else 85.0, 85, asset, 'up', c - 60, c))
@@ -294,10 +303,10 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
             st,d=await self.call('owner','profit_generate',mode='binodex',kind='series',language='ru',account='real')
             self.assertIn('демо счёте за это время сделок: 6',d['error'])
             # the trade list and a card from exactly the ticked trades
-            st,lst=await self.call('owner','profit_bx_trades',account='demo',range='today')
+            st,lst=await self.call('owner','profit_bx_trades',account='demo',range='period',**{'from':day,'to':day})
             self.assertEqual([x['id'] for x in lst['items']],[str(7005-i) for i in range(6)])
             self.assertEqual(lst['items'][3]['profit'],'-$100.00')
-            st,lst=await self.call('owner','profit_bx_trades',account='real',range='today')
+            st,lst=await self.call('owner','profit_bx_trades',account='real',range='period',**{'from':day,'to':day})
             self.assertEqual(lst['items'],[])
             self.assertIn('демо счёте за это время сделок: 6',lst['empty'])
             st,d=await self.call('owner','profit_generate',mode='binodex',kind='daystats',language='ru',account='demo',
