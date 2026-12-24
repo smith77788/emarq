@@ -182,10 +182,13 @@ async def handle(action, uid, body):
                 demo=_binodex_demo(body)
                 fresh=body.get("fresh") is True            # «Другой вариант текста»: only new wordings
                 avoid=tuple(c for c in body.get("avoid",[]) if isinstance(c,str))[:12] if fresh and isinstance(body.get("avoid"),list) else ()
+                manual=body.get("manual","")
+                if not isinstance(manual,str):
+                    raise ValueError("Некорректные ручные данные.")
                 async with _render_slots:
                     png,captions=await binodex_studio.build_variants(kind,language,sample,demo=demo,style=style,
                                                                      trade_ids=trade_ids,keep_base=not fresh,
-                                                                     avoid=avoid)
+                                                                     avoid=avoid,manual=manual)
             except ValueError as exc:
                 return fail(str(exc))
             except Exception:
