@@ -131,7 +131,7 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_cancel_survives_seed_and_restore_stays_draft(self):
         from bot.editor import service
-        await store.attach(-100123,100,'BLACKBOX')
+        await store.attach(-100123,100,'BinoDex App')
         await service.seed()
         post=(await store.posts(-100123,100))[0]
         cb=SimpleNamespace(from_user=SimpleNamespace(id=100),data='ad:cancel:'+str(post['id']),answer=AsyncMock(),message=SimpleNamespace(answer=AsyncMock()))
@@ -148,7 +148,7 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
     async def test_reschedule_leaves_original_slot_suppressed(self):
         from bot.editor import service
         from bot.admin_console import get_post
-        await store.attach(-100123,100,'BLACKBOX')
+        await store.attach(-100123,100,'BinoDex App')
         await service.seed()
         post=(await store.posts(-100123,100))[0]
         cb=SimpleNamespace(from_user=SimpleNamespace(id=100),data='ad:tomorrow:'+str(post['id']),answer=AsyncMock(),message=SimpleNamespace(answer=AsyncMock()))

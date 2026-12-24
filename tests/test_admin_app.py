@@ -288,7 +288,8 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn('error',d)
             self.assertTrue(d['image'])
             self.assertEqual(d['mode'],'binodex:series:ru:demo:app')
-            self.assertIn('демо',d['captions'][0])
+            # owner 17.12 (#186): the card's «Демо-счёт» badge is the one demo mark, captions carry none
+            self.assertNotIn('демо',d['captions'][0].lower())
             # the real account has no trades: the owner is told the demo account has some
             st,d=await self.call('owner','profit_generate',mode='binodex',kind='series',language='ru',account='real')
             self.assertIn('демо счёте за это время сделок: 6',d['error'])
@@ -552,7 +553,9 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(await ca.generate_due(policy,now))
         st,auto=await self.call('owner','profit_open',id=first)
         self.assertEqual(auto['button_text'],'Learn')
-        self.assertIn('🧭',auto['captions'][0])
+        # livelier autopilot texts (4938b88): hook emoji on the title, call to action at the end
+        self.assertTrue(auto['captions'][0].startswith('⚡ '))
+        self.assertIn('👇',auto['captions'][0])
         bot=SimpleNamespace(session=SimpleNamespace(close=AsyncMock()),send_photo=AsyncMock(return_value=SimpleNamespace(message_id=99)))
         with patch.object(admin_ops,'_bot',return_value=bot):
             st,p=await self.call('owner','profit_prepare',id=first,target='self')
@@ -576,7 +579,14 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
         for who in ('editor', 'lead', 'forged'):
             self.assertEqual((await self.call(who, 'notify_result_preview'))[0], 403)
         before = (await self.call('owner', 'flags'))[1]
+        # The live campaign fonts (mint/bot/assets/binfonts) were uploaded by the owner on 17.12; the preview must
+        # report them missing on an install without them, so the first check runs against an empty assets dir.
+        from pathlib import Path
+        from bot.services import result_shot_mobile
+        no_fonts = Path(settings.db_path).parent / 'preview-assets-empty'
+        no_fonts.mkdir(parents=True, exist_ok=True)
         with patch.object(push_dispatch, 'enabled', return_value=True), \
+             patch.object(result_shot_mobile, 'ASSETS', no_fonts), \
              patch.object(admin_ops, '_bot', side_effect=AssertionError('bot constructed')), \
              patch.object(result_push, 'broadcast_once', side_effect=AssertionError('broadcast called')), \
              patch.object(notify_test, 'send', side_effect=AssertionError('delivery called')):
@@ -597,8 +607,6 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
             st, bad = await self.call('owner', 'notify_result_preview', slot='promo')
             self.assertEqual(st, 200)
             self.assertIn('error', bad)
-        from pathlib import Path
-        from bot.services import result_shot_mobile
         font_fixture = Path(settings.db_path).parent / 'preview-assets' / 'binfonts'
         font_fixture.mkdir(parents=True)
         (font_fixture / 'Gilroy-Regular.woff2').write_bytes(b'synthetic fixture')

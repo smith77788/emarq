@@ -41,6 +41,33 @@ jobs:
           pip install "$(grep '^ruff==' requirements-ci.txt)"
           ruff check .
 
+  check:
+    # Same script as the Stop hook and people run (scripts/check.sh). No `if:` on purpose: a skipped job counts
+    # as passed, so this job always runs and can be required by name in branch protection.
+    name: check (scripts/check.sh)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CI: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-ci.txt
+      - name: Fetch the PR base so check.sh can find changed files
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: git fetch --no-tags --depth=1 origin "$BASE_REF"
+      - name: scripts/check.sh
+        env:
+          CHECK_BASE: origin/${{ github.base_ref || 'railway' }}
+        run: bash scripts/check.sh
+
   release-gate:
     name: release gate (invariants, security, full tests)
     runs-on: ubuntu-latest
@@ -88,4 +115,7 @@ jobs:
           python-version-file: .python-version
       - run: pip install "$(grep '^pip-audit==' requirements-ci.txt)"
       - name: Known vulnerabilities in pinned runtime deps
-        run: pip-audit -r requirements.txt --progress-spinner off
+        # GHSA-rr9w-vmjp-9cg9: Pillow 13.0.0 is the newest release on 24.12.2026 and has no fixed version yet.
+        # The flaw is in ImageMath, which this code never imports (only Image, ImageChops, ImageDraw,
+        # ImageFilter, ImageFont). Drop the ignore as soon as a Pillow release with the fix is out.
+        run: pip-audit -r requirements.txt --progress-spinner off --ignore-vuln GHSA-rr9w-vmjp-9cg9

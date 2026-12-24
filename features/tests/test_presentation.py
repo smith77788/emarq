@@ -13,7 +13,7 @@ from features.battle_leagues import service as league_service, store as league_s
 import sqlite3
 
 
-BLACKBOX = Brand(name="BLACKBOX", slogan="Записывает всё. Не врёт никогда.",
+BRAND = Brand(name="BinoDex App", slogan="Записывает всё. Не врёт никогда.",
                  unit_emoji="🟠", risk_note="Торговля с плечом рискованна: возможны убытки.")
 
 
@@ -40,8 +40,8 @@ def test_neutral_brand_adds_nothing():
 
 
 def test_brand_footer_and_slogan():
-    foot = BLACKBOX.footer_html()
-    assert "BLACKBOX" in foot and "Не врёт никогда" in foot and "<i>" in foot
+    foot = BRAND.footer_html()
+    assert "BinoDex App" in foot and "Не врёт никогда" in foot and "<i>" in foot
 
 
 def _digest():
@@ -52,14 +52,14 @@ def _digest():
 
 def test_digest_is_brand_neutral_by_default():
     html = _digest().to_telegram_html()
-    assert "BLACKBOX" not in html                      # features/ не содержит бренда
+    assert "BinoDex App" not in html                      # features/ не содержит бренда
     assert p.DOWN in html                              # индикатор убытка есть
     assert "<code>" in html                            # приборная метка
 
 
 def test_digest_accepts_injected_brand_footer():
-    html = _digest().to_telegram_html(BLACKBOX)
-    assert "BLACKBOX" in html and "Не врёт никогда" in html
+    html = _digest().to_telegram_html(BRAND)
+    assert "BinoDex App" in html and "Не врёт никогда" in html
 
 
 def test_losses_shown_as_prominently_as_profit():
@@ -72,8 +72,8 @@ def test_losses_shown_as_prominently_as_profit():
 def test_demo_summary_brand_injection_and_badge():
     rows = [ShadowTradeRow("BTC/USDT", "BUY", "tp", 5.0, "taken"),
             ShadowTradeRow("ETH/USDT", "SELL", "sl", -8.0, "skipped")]
-    html = build_summary(rows).to_telegram_html(BLACKBOX)
-    assert "BLACKBOX" in html and "виртуальная торговля" in html.lower()
+    html = build_summary(rows).to_telegram_html(BRAND)
+    assert "BinoDex App" in html and "виртуальная торговля" in html.lower()
 
 
 def test_demo_api_summary_has_semantic_cells_and_virtual_badge():

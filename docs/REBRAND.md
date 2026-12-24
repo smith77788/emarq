@@ -1,4 +1,4 @@
-# Переименование MINT AUTOBOT → BLACKBOX, Минты → Orbis
+# Переименование MINT AUTOBOT → BinoDex App, Минты → Orbis
 
 Айдентика и правила текстов: [BRAND.md](BRAND.md).
 
@@ -11,7 +11,7 @@
 Пользовательское название единицы живёт в одном месте — `config.py`:
 
 ```python
-BRAND = "BLACKBOX"
+BRAND = "BinoDex App"
 SLOGAN = "Записывает всё. Не врёт никогда."
 UNIT_NAME = "Orbis"          # не склоняется: "1 Orbis", "23 Orbis"
 UNIT_EMOJI = "🟠"
@@ -28,9 +28,9 @@ def units(n) -> "23 Orbis"
 | `config.py` | `BRAND`, `SLOGAN`, палитра `COLORS` (accent/up/red), `UNIT_*`, `units()`, `NO_UNITS_TEXT` |
 | Бот (`bot/handlers.py`, `bot/keyboards.py`) | приветствие, FAQ, экран Orbis, пакеты Stars, колесо, итог сессии, шаринг реферальной ссылки |
 | Движок (`services/autotrader.py`, `database/db.py`) | уведомления и ошибки «Нет Orbis»; детектор «нет единиц» теперь сравнивает с `config.NO_UNITS_TEXT`, а не ищет подстроку «Минт» |
-| PNG-карточки (`services/chart_generator.py`) | знак-«короб» `_logo()`, `BLACKBOX`, слоган в подвале; оранжевый только для бренда, PnL зелёный/красный |
+| PNG-карточки (`services/chart_generator.py`) | знак-«короб» `_logo()`, `BinoDex App`, слоган в подвале; оранжевый только для бренда, PnL зелёный/красный |
 | Mini App (`webapp/static/*`) | токены `--accent` / `--up` вместо `--mint`, новая палитра для тёмной/OLED/светлой тем, знак, тексты Orbis, маскот «Штурман» вместо «Минти», `PriceChart` вместо `MintChart` |
-| Логи / API | логгер `blackbox`, `FastAPI(title="BLACKBOX API")` |
+| Логи / API | логгер `binodex`, `FastAPI(title="BinoDex App API")` |
 | README | шапка со слоганом, Orbis, ссылки на BRAND.md и этот план |
 
 ## Что сознательно оставлено
@@ -51,11 +51,11 @@ def units(n) -> "23 Orbis"
 Фичи-ветки (PR #4 и #5) ещё не слиты и содержат старое имя. Править их отсюда не стал, чтобы не конфликтовать
 с тредами, которые их ведут. При слиянии в `railway` нужно заменить:
 
-- `docs/ROADMAP.md` — заголовок и вступление «MINT AUTOBOT» → BLACKBOX; «Страховой пул на Mint-токенах» → «на Orbis».
+- `docs/ROADMAP.md` — заголовок и вступление «MINT AUTOBOT» → BinoDex App; «Страховой пул на Mint-токенах» → «на Orbis».
 - `docs/specs/05-insurance-pool.md` — «Mint-токены», «Минты» → Orbis. **Не называть Orbis токенами**
   (см. BRAND.md §3): это внутренняя единица, а не криптоактив; для страхового пула это ещё и юридически важно.
 - `docs/specs/04-battle-leagues.md` — «бейджи и Минты» → «бейджи и Orbis».
-- `features/README.md`, `features/__init__.py` — «Фичи-дифференциаторы MINT AUTOBOT» → BLACKBOX.
+- `features/README.md`, `features/__init__.py` — «Фичи-дифференциаторы MINT AUTOBOT» → BinoDex App.
 - Пакет `features/` не импортирует базу (только stdlib), поэтому его тексты остаются брендо-нейтральными.
   Бренд и название единицы передаёт база через адаптер при подключении хуков (`config.BRAND`, `config.units()`).
 - Трек-рекорд (#8) — главный носитель бренда: экран проверки цепочки стоит подписать слоганом

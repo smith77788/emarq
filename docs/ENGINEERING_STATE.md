@@ -6,7 +6,7 @@ replace stale lines instead of appending history).
 ## Snapshot (2026-11-30, branch `railway`)
 
 - Owner source cutover: uploaded MINT/Binodex runtime in `mint/`, default via `start.py`.
-  Rollback: `BLACKBOX_RUNTIME=legacy`; see `docs/MINT_CUTOVER.md`. Separate volume DB/key,
+  Rollback: `BINODEX_RUNTIME=legacy`; see `docs/MINT_CUTOVER.md`. Separate volume DB/key,
   read-only cutover barrier for open legacy positions/sessions, actual Telegram identity reused.
 - MINT local entrypoint smoke: fake Telegram `/start`, premium text/button payloads, web/3D assets,
   fresh initData vs expired/future/duplicate rejection, postback auth and clean SIGTERM.
@@ -23,6 +23,8 @@ replace stale lines instead of appending history).
 - Release tests include actual dispatcher admin screens/callbacks before broker registration,
   concurrent enrollment/reuse/expiry, immediate revocation and post cancellation persistence.
 - GitHub Actions previously failed before any job steps; local release gate is required independently.
+- 24.12: railway CI was red since 17.12 on three stale tests (demo wording, autopilot emoji, live binfonts) and on
+  Pillow 13.0.0 GHSA-rr9w-vmjp-9cg9 (no fixed release; ImageMath unused) — tests updated, audit ignore with reason in tests.yml.
 - Money: exact Decimal settlement and new controls; legacy REAL trade columns remain. Ratchet: 348 usages / 28 files.
 - Layers: clean except reviewed exceptions (`features/integration.py`, `webapp/api.py -> bot`).
 - Audit verdict (`docs/AUDIT.md`): not ready for real user money. Open P0: P0-5, P0-10, P0-12.
@@ -57,10 +59,21 @@ replace stale lines instead of appending history).
 | Demo balance conservation | `demo_ledger`, `services/invariants.py`, `tests/test_money_invariants.py` (all exit paths, randomized) | enforced (CI) |
 | Exactly-once crediting (close, tier/referral bonus) | `tests/test_money_invariants.py` (concurrent `gather`) | enforced (CI) |
 | Coverage of money-critical modules never drops | `tools/coverage_floor.py` ratchet | enforced (CI, release gate) |
-| Branch protection on `railway` | GitHub settings | **unenforced** (owner action) |
+| Agent finishes only with passing checks | `scripts/check.sh` via Stop hook (cloud) + `check` CI job | enforced (CI); hook not loaded in Projects threads |
+| Branch protection on `railway` | GitHub settings (`docs/DEVOPS.md`) | **unenforced** (owner action) |
 
 ## Decisions log (latest first)
 
+- 2026-12-22: lead pushes went quiet because the dispatcher paused itself: the promo video note `note_1.mp4`
+  was never in the repo (the uploaded MINT had no media), every promo raised FileNotFoundError, the lead stayed at
+  the head of the queue and 5 such errors tripped the 10-min "Telegram is down" breaker. Now a missing video sends
+  the text, only network errors trip the breaker, a failed result-card render pauses results 30 min, and `/pushdiag`
+  (owner, read-only) shows flags, each scheduler's last tick/error, push_log for 24 h and Chromium/media checks.
+  Chromium on Railway is UNVERIFIED: nixpacks installs none; result cards need it (`/pushdiag` says).
+- 2026-12-18: agent setup per Claude Code best practices: short `CLAUDE.md` (only what code can't tell),
+  `scripts/check.sh`, `verify` skill, Stop hook, deny rules, `REVIEW.md`, `.github/CODEOWNERS`, `check` CI job.
+  Known red on `railway` at that date: `tests/test_mint_result_preview_ui.py` (binfonts present) and a Gilroy
+  woff2 preview-font check (`'Gilroy-Regular.woff2' not found in []`).
 - 2026-12-16: channel result cards and captions (`docs/RESULT_CARDS.md`): real Broker API trades only
   (Decimal, demo rows refused in real mode, pending ≠ loss), platform-style cards (series, statistics, trade
   table, en/ru), reference-form captions without earning promises/invented counters/timers, promo posts only

@@ -1,6 +1,6 @@
 # Owner source cutover (2026-11-30)
 
-The owner requested replacing the BLACKBOX bot with the uploaded `mint_code.tar.gz`.
+The owner requested replacing the BinoDex App bot with the uploaded `mint_code.tar.gz`.
 The upload is MINT/Binodex, not a newer version of the Bybit trading engine.
 `mint/UPSTREAM.json` records the archive hash and original runtime file hashes.
 Only runtime code/assets and the voice transcription helper were imported; previous
@@ -9,10 +9,10 @@ are not deployment inputs.
 
 ## Launch and rollback
 
-Railway and Procfile start `python start.py`. Default `BLACKBOX_RUNTIME=mint` runs
+Railway and Procfile start `python start.py`. Default `BINODEX_RUNTIME=mint` runs
 `mint/serve.py`: the uploaded aiogram dispatcher and aiohttp OAuth/payment/wheel web
 app share one loop and `$PORT`. The legacy bot is never polled alongside it.
-`BLACKBOX_RUNTIME=legacy` immediately restores the existing `run.py` entrypoint.
+`BINODEX_RUNTIME=legacy` immediately restores the existing `run.py` entrypoint.
 Neither launch path deletes the other runtime's database.
 
 - The existing `BOT_TOKEN` is reused as `TELEGRAM_BOT_TOKEN`; conflicting tokens are
@@ -26,7 +26,7 @@ Neither launch path deletes the other runtime's database.
   it reports broker configuration separately. Worker failure exits the process.
 - The source's custom emoji registry and keyboard icons remain intact. Code blocks
   in training/session messages were replaced with quotes to avoid copy-code controls.
-- Banners omitted from the upload fall back to the existing BLACKBOX artwork. The
+- Banners omitted from the upload fall back to the existing BinoDex App artwork. The
   optional local Whisper/Claude integrations require their own installations; they
   are not configured as hidden remote services.
 
@@ -45,7 +45,7 @@ a consistent, integrity-checked pre-migration backup under `backups/`.
 MINT must never share `DATABASE_PATH` with the Bybit database. Before switching,
 the launcher checks that database read-only and refuses cutover if any Bybit
 position or running session remains. Stop sessions and let positions close while
-`BLACKBOX_RUNTIME=legacy` is active, then switch. No migration, forced close or
+`BINODEX_RUNTIME=legacy` is active, then switch. No migration, forced close or
 balance conversion is performed on Bybit accounts.
 
 ## Broker activation and verification limits

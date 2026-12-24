@@ -89,7 +89,7 @@ KEY_RECHECK_GRACE = _env_int("KEY_RECHECK_GRACE", 24 * 3600)
 TRUST_FORWARDED_FOR = _env_bool("TRUST_FORWARDED_FOR", ON_RAILWAY)
 
 # ----------------------------------------------------------------------- brand
-BRAND = "BLACKBOX"
+BRAND = "BinoDex App"
 SLOGAN = "Записывает всё. Не врёт никогда."
 COLORS = {  # mint theme per docs/DESIGN-SPEC.md §5; "accent" is the brand mint, "up"/"red" are PnL
     "bg": "#0b0e13",        # deep near-black with a green undertone

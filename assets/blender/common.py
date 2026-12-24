@@ -1,4 +1,4 @@
-"""Shared Blender rig for every BLACKBOX illustration.
+"""Shared Blender rig for every BinoDex App illustration.
 
 One render setup, one camera language, one light rig and one material library,
 so the whole set reads as a single series. Scenes import this module and only

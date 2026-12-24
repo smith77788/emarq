@@ -28,7 +28,14 @@ async def test_owner_checks_result_preview_without_test_recipient_or_delivery(wi
     if _FONT_DIR.is_dir():
         fonts = {w: base64.b64encode((_FONT_DIR / f"Gilroy-{n}.woff2").read_bytes()).decode("ascii")
                  for w, n in (("400", "Regular"), ("500", "Medium"), ("600", "SemiBold"), ("700", "Bold"))}
-        assert not (_ROOT / "mint/bot/assets/binfonts").exists(), "preview must not repair a live campaign"
+    # The owner uploaded the live campaign fonts to binfonts on 17.12; the preview must leave them as they are.
+    live_fonts = _ROOT / "mint/bot/assets/binfonts"
+
+    def _snapshot():
+        return sorted((f.name, f.stat().st_size, f.stat().st_mtime_ns) for f in live_fonts.iterdir()) \
+            if live_fonts.is_dir() else None
+
+    live_before = _snapshot()
     async with async_playwright() as pw:
         browser = await pw.chromium.launch(executable_path=chrome)
         try:
@@ -80,5 +87,6 @@ async def test_owner_checks_result_preview_without_test_recipient_or_delivery(wi
             assert actions[-1] == ("notify_result_preview", {"tgdata": "synthetic-owner", "slot": "evening"})
             assert not any("send" in action or "flag_set" == action for action, _ in actions)
             assert not errors
+            assert _snapshot() == live_before, "preview must not repair a live campaign"
         finally:
             await browser.close()

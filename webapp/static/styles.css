@@ -5,7 +5,7 @@
 @font-face { font-family: "Onest"; font-weight: 700; font-display: swap; src: url("/static/fonts/Onest-700.woff2") format("woff2"); }
 @font-face { font-family: "JetBrains Mono"; font-weight: 500; font-display: swap; src: url("/static/fonts/JetBrainsMono-Medium.woff2") format("woff2"); }
 @font-face { font-family: "JetBrains Mono"; font-weight: 700; font-display: swap; src: url("/static/fonts/JetBrainsMono-Bold.woff2") format("woff2"); }
-/* BLACKBOX — Mini App styles. Graphite palette per docs/DESIGN-SPEC.md (owner decision 29.11:
+/* BinoDex App — Mini App styles. Graphite palette per docs/DESIGN-SPEC.md (owner decision 29.11:
    graphite like the reference, not brand-book black — black stays in bot cards, logo, OLED). */
 :root {
   /* surfaces — dark blue-graphite, measured from MINT AUTOBOT reference (owner target 29.11) */

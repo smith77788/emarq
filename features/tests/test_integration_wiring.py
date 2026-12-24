@@ -41,8 +41,8 @@ def test_guard_config_follows_saved_profile():
 
 def test_brand_from_config_is_populated():
     brand = integration.brand_from_config()
-    assert brand.name == "BLACKBOX" and "Не врёт" in brand.slogan
-    assert "BLACKBOX" in brand.footer_html()
+    assert brand.name == "BinoDex App" and "Не врёт" in brand.slogan
+    assert "BinoDex App" in brand.footer_html()
 
 
 def test_notify_routes_critical_through_quiet_mode():

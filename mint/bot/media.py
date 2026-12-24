@@ -1,4 +1,4 @@
-"""Use the uploaded artwork first, then existing BLACKBOX cards omitted from the archive."""
+"""Use the uploaded artwork first, then existing BinoDex App cards omitted from the archive."""
 from pathlib import Path
 
 

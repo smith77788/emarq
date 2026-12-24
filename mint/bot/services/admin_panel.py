@@ -109,7 +109,7 @@ HINTS = {
     "platform_deposit_url": "Кнопка «Пополнить на платформе»",
     "community_url": "Публичный канал/сообщество",
     "channel_id": "Канал для автопостов MINT (-100… или @username)",
-    "editor_posts_enabled": "Посты редакции BLACKBOX в канал",
+    "editor_posts_enabled": "Посты редакции BinoDex App в канал",
     "mint_extras_enabled": "Надстройки поверх MINT (автопилот, зал, inline-меню)",
     "tgads_buyers": "Метки TG-Ads → баеры: «label:@buyer,…»",
     "manager_username": "Менеджер: оплата и кнопка «Написать нам» в постах канала (можно переопределить в «Ссылках»)",
