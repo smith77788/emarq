@@ -23,6 +23,8 @@ replace stale lines instead of appending history).
 - Release tests include actual dispatcher admin screens/callbacks before broker registration,
   concurrent enrollment/reuse/expiry, immediate revocation and post cancellation persistence.
 - GitHub Actions previously failed before any job steps; local release gate is required independently.
+- 24.12: railway CI was red since 17.12 on three stale tests (demo wording, autopilot emoji, live binfonts) and on
+  Pillow 13.0.0 GHSA-rr9w-vmjp-9cg9 (no fixed release; ImageMath unused) — tests updated, audit ignore with reason in tests.yml.
 - Money: exact Decimal settlement and new controls; legacy REAL trade columns remain. Ratchet: 348 usages / 28 files.
 - Layers: clean except reviewed exceptions (`features/integration.py`, `webapp/api.py -> bot`).
 - Audit verdict (`docs/AUDIT.md`): not ready for real user money. Open P0: P0-5, P0-10, P0-12.
