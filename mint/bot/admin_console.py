@@ -1,4 +1,4 @@
-"""Visible BLACKBOX operations console. No balance edits or real-money actions."""
+"""Visible BinoDex App operations console. No balance edits or real-money actions."""
 import html
 import json
 import os
@@ -20,7 +20,7 @@ from bot.editor import store, service
 from bot.editor.content import ARTICLES, render
 from bot.services import bot_links as links
 
-router = Router(name='blackbox_administration')
+router = Router(name='binodex_administration')
 router.message.filter(F.chat.type == 'private')
 router.callback_query.filter(F.message.chat.type == 'private')
 TITLE = 'Администрирование'
@@ -44,9 +44,10 @@ def kb(rows, back=True):
 
 
 async def commands(bot, uid):
-    await bot.set_my_commands([BotCommand(command='admin', description='Администрирование BLACKBOX'),
+    await bot.set_my_commands([BotCommand(command='admin', description='Администрирование BinoDex App'),
                               BotCommand(command='channel', description='Канал и редактор'),
                               BotCommand(command='profit', description='AI Profit Studio'),
+                              BotCommand(command='pushdiag', description='Диагностика рассылок'),
                               BotCommand(command='start', description='Приложение')], scope=BotCommandScopeChat(chat_id=uid))
 
 
@@ -60,7 +61,7 @@ async def home(message, uid):
     channel = html.escape(cfg['title']) if cfg else 'не подключён'
     from bot.services.bot_links import manager_url
     warn = '' if manager_url() else '\n⚠️ Менеджер не задан: «Помощь с оплатой» скрыта. Задай в «Ссылки и менеджер».'
-    await message.answer(f'<b>BLACKBOX · Администрирование</b>\nРоль: {role}\n'
+    await message.answer(f'<b>BinoDex App · Администрирование</b>\nРоль: {role}\n'
                          f'Канал: {channel}\nПубликации: {"работают" if cfg and cfg["enabled"] else "пауза"}\n'
                          f'В очереди: {queued} · требуют внимания: {review}\nПользователей: {count}{warn}', reply_markup=keyboard())
     rows = [[('Канал', 'ad:channel'), ('Публикации', 'ad:queue:0')],

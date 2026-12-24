@@ -208,7 +208,7 @@ async def on_error(event: ErrorEvent) -> bool:
 
 # ----------------------------------------------------------------- texts
 WELCOME = (
-    "◼ <b>BLACKBOX</b>\n<i>Записывает всё. Не врёт никогда.</i>\n\n"
+    "◼ <b>BinoDex App</b>\n<i>Записывает всё. Не врёт никогда.</i>\n\n"
     "Бот сам сканирует рынок Bybit и открывает сделки со стоп-лоссом на бирже. "
     "Начни с разминки на демо-счёте: котировки реальные, деньги виртуальные.\n\n"
     "<blockquote>5 уровней разминки · по 3–5 циклов\n"
@@ -223,7 +223,7 @@ WELCOME = (
 
 FAQ: list[tuple[str, str]] = [
     ("🔹 Что такое Orbis?",
-     "Orbis — внутренняя единица BLACKBOX. <b>1 Orbis = 1 цикл автотрейда</b> (скан рынка + одна сделка "
+     "Orbis — внутренняя единица BinoDex App. <b>1 Orbis = 1 цикл автотрейда</b> (скан рынка + одна сделка "
      "с TP/SL). Нет сетапа — Orbis возвращается. Копирование одной сделки трейдера тоже стоит 1 Orbis.\n\n"
      f"Где взять: регистрация — {config.MINTS_ON_REGISTER}, Колесо Фортуны — раз в сутки, "
      f"друг по ссылке — +{config.REFERRAL_JOIN_BONUS}, друг подключил реальный счёт — "
@@ -527,7 +527,7 @@ async def cb_set_lang(cb: CallbackQuery) -> None:
 # ------------------------------------------------------------------- levels
 async def levels_text(user: dict) -> str:
     unlocked = await at.unlocked_levels(user)
-    lines = [f"{pe('trophy')} <b>УРОВНИ BLACKBOX</b>", "<i>5 риск-профилей автотрейдинга</i>\n"]
+    lines = [f"{pe('trophy')} <b>УРОВНИ BinoDex App</b>", "<i>5 риск-профилей автотрейдинга</i>\n"]
     for lv in config.LEVELS:
         state = "✅" if lv.id <= unlocked else "🔒"
         lines.append(
@@ -576,7 +576,7 @@ async def cb_mints(cb: CallbackQuery) -> None:
     await cb.answer()
     text = (
         f"{pe('coin')} <b>ORBIS — оплата циклов</b>\n\n"
-        "Orbis — внутренняя единица BLACKBOX. Каждый потраченный Orbis — запись в журнале сделок.\n"
+        "Orbis — внутренняя единица BinoDex App. Каждый потраченный Orbis — запись в журнале сделок.\n"
         "<b>1 Orbis = 1 цикл автотрейда</b> (скан 15 пар + одна сделка с TP/SL).\n\n"
         f"{pe('withdraw')} <b>Куда уходят</b>\n"
         "• 1 Orbis — один цикл автотрейда\n"

@@ -64,9 +64,19 @@ def pushes_halted() -> bool:
 
 async def guarded(tick, bot):
     """Тик планировщика пушей, если стоп-кран не опущен. Возвращает результат тика или 0."""
+    from bot.services import push_health
+    name = push_health.engine_name(tick)
     if pushes_halted():
+        push_health.note(name, "halted", "стоп-кран")
         return 0
-    return await tick(bot)
+    push_health.state(name).notes.pop("halted", None)
+    try:
+        result = await tick(bot)
+    except Exception as exc:  # планировщик сам пишет её в лог; здесь — для /pushdiag
+        push_health.note_error(name, f"{type(exc).__name__}: {exc}")
+        raise
+    push_health.note_tick(name, result)
+    return result
 
 
 async def _save(key: str, value: bool, uid: int) -> None:

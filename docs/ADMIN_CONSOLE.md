@@ -1,4 +1,4 @@
-# BLACKBOX administration
+# BinoDex App administration
 
 The previous editor was reachable only through /channel, and the upstream
 registration flow hid the bottom keyboard from unregistered users. Administration

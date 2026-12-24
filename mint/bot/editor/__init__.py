@@ -1,1 +1,1 @@
-"""BLACKBOX channel editorial desk."""
+"""BinoDex App channel editorial desk."""

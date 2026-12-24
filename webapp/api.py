@@ -41,7 +41,7 @@ from webapp import ratelimit
 log = logging.getLogger(__name__)
 STATIC_DIR = Path(__file__).parent / "static"
 
-app = FastAPI(title="BLACKBOX API", docs_url=None, redoc_url=None)
+app = FastAPI(title="BinoDex App API", docs_url=None, redoc_url=None)
 app.state.bot = None  # set by run.py
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 
@@ -500,7 +500,7 @@ async def save_keys(body: KeysIn, user: dict = Depends(limit("exchange"))):
     uid = str(info.get("uid") or "")
     owner = await db.find_key_owner(body.mode, uid) if uid else None
     if owner is not None and owner != user["id"]:
-        # one Bybit account = one BLACKBOX account: blocks tier/referral bonus farming (audit P1-3)
+        # one Bybit account = one BinoDex App account: blocks tier/referral bonus farming (audit P1-3)
         await audit(user, "keys.rejected_uid_taken", {"mode": body.mode, "uid": uid})
         raise HTTPException(409, "Этот счёт Bybit уже подключён к другому аккаунту. Для бота нужен отдельный "
                                  "субаккаунт Bybit со своим API-ключом.")

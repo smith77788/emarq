@@ -237,6 +237,8 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     dp.include_router(sources_router)  # /sources — откуда пришли игроки (только владельцам, не рассылка)
     from bot.services.channel_posts import router as channel_posts_router
     dp.include_router(channel_posts_router)  # /postpreview — пост канала владельцу в личку (в канал не идёт)
+    from bot.services.push_diag import router as push_diag_router
+    dp.include_router(push_diag_router)  # /pushdiag — владельцу: что с каждой рассылкой (только чтение)
     # ШЕФ 09.12: inline-меню остаётся всегда — в формате MINT (пары, выплаты, посты), без раундов/зала.
     from bot.inline_menu.menu import router as inline_menu_router
     dp.include_router(inline_menu_router)  # inline-меню (@бот в любом чате) + ?start=cats — ДО registration

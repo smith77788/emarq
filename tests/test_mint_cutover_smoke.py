@@ -23,7 +23,7 @@ async def test_new_entrypoint_handles_start_premium_ui_and_web(tmp_path, databas
     sent = []
     queued = []
     menus = []
-    bot_user = {"id": 123456789, "is_bot": True, "first_name": "BLACKBOX Test", "username": "blackbox_test_bot"}
+    bot_user = {"id": 123456789, "is_bot": True, "first_name": "BinoDex App Test", "username": "binodex_test_bot"}
     bot_info = {**bot_user, **dict.fromkeys((
         "can_join_groups", "can_read_all_group_messages", "supports_guest_queries", "supports_inline_queries",
         "needs_inline_query_location", "can_connect_to_business", "has_main_web_app", "has_topics_enabled",
@@ -74,7 +74,7 @@ async def test_new_entrypoint_handles_start_premium_ui_and_web(tmp_path, databas
                 "WEBAPP_URL", "OAUTH_REDIRECT_URI", "ADMIN_TG_IDS", "ADMIN_IDS", "BOT_PUBLIC_URL",
                 "ALL_PROXY", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "http_proxy", "https_proxy"):
         env.pop(key, None)
-    env.update({"BOT_TOKEN": "123456789:local-test-token-not-valid-for-telegram", "BLACKBOX_RUNTIME": "mint",
+    env.update({"BOT_TOKEN": "123456789:local-test-token-not-valid-for-telegram", "BINODEX_RUNTIME": "mint",
                 "TG_API_BASE": f"http://127.0.0.1:{api_port}", "MINT_DATA_DIR": str(tmp_path / "mint-data"),
                 "DATABASE_PATH": str(tmp_path / "legacy-does-not-exist.db"), "PORT": str(port),
                 "WEBAPP_BASE": f"http://localhost:{port}", "LIVE_TRADING_ENABLED": "false", "ADMIN_TG_IDS": str(user["id"]),
@@ -124,7 +124,7 @@ async def test_new_entrypoint_handles_start_premium_ui_and_web(tmp_path, databas
             queued.append({"update_id": 2, "message": {"message_id": 2, "date": int(time.time()),
                            "from": user, "chat": {"id": user["id"], "type": "private"}, "text": "/channel",
                            "entities": [{"type": "bot_command", "offset": 0, "length": 8}]}})
-            # MINT_EXTRAS_ENABLED off (default): the BLACKBOX editor is not part of the uploaded bot,
+            # MINT_EXTRAS_ENABLED off (default): the BinoDex App editor is not part of the uploaded bot,
             # so /channel must not open the channel picker or schedule our own channel posts.
             await asyncio.sleep(1.5)
             assert not any("request_chat" in json.dumps(data) for _, data in sent)

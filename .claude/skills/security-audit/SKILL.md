@@ -1,6 +1,6 @@
 ---
 name: security-audit
-description: Security review of BLACKBOX code or a diff - Telegram initData auth, API key storage and permissions, secrets, IDOR, rate limits, XSS/CSP, dependency risk. Use before merging auth/keys/money endpoints or on request.
+description: Security review of BinoDex App code or a diff - Telegram initData auth, API key storage and permissions, secrets, IDOR, rate limits, XSS/CSP, dependency risk. Use before merging auth/keys/money endpoints or on request.
 ---
 # Security audit
 

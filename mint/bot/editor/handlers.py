@@ -1,4 +1,4 @@
-"""Owner-only editorial controls inside the existing BLACKBOX bot."""
+"""Owner-only editorial controls inside the existing BinoDex App bot."""
 import html
 import time
 from datetime import datetime
@@ -13,7 +13,7 @@ from bot.config import settings
 from bot.editor import store, service
 from bot.editor.content import ARTICLES, render
 
-router = Router(name='blackbox_channel_editor')
+router = Router(name='binodex_channel_editor')
 from bot.admin_access import Staff, audit
 router.message.filter(F.chat.type == 'private', Staff())
 router.callback_query.filter(F.message.chat.type == 'private', Staff())
@@ -37,11 +37,11 @@ async def dashboard(message):
             can_change_info=False, can_invite_users=False, can_post_stories=False, can_edit_stories=False,
             can_delete_stories=False, can_send_welcome_messages=False, can_post_messages=True, can_edit_messages=True)
         await message.answer(
-            '<b>BLACKBOX | Trading Lab</b>\n\nСоздай канал в Telegram и выбери его кнопкой ниже. '
+            '<b>BinoDex App | Trading Lab</b>\n\nСоздай канал в Telegram и выбери его кнопкой ниже. '
             'Бот запросит права публикации и закрепления. Выбор подключает этот канал к автоматическому редактору.\n\n'
             'По умолчанию: два поста в день, 10:00 и 18:00, Europe/Kyiv. '
             'Первым выйдет приветственный пост.\n\n'
-            'Описание канала: «BLACKBOX: учебные разборы, механика торговли и проверенные обновления приложения. '
+            'Описание канала: «BinoDex App: учебные разборы, механика торговли и проверенные обновления приложения. '
             'Начать: @BLACK_ORBIS_BOT».\n\n'
             'Если кнопка недоступна: добавь бота администратором и отправь /channel_connect @имя_канала.',
             reply_markup=ReplyKeyboardMarkup(keyboard=[[KeyboardButton(text='Подключить мой канал', request_chat=KeyboardButtonRequestChat(
@@ -51,7 +51,7 @@ async def dashboard(message):
         return
     status = ('выключен: в канал идут только посты MINT (EDITOR_POSTS_ENABLED)' if not settings.editor_posts_enabled
               else 'работает' if cfg['enabled'] else 'пауза')
-    await message.answer(f'<b>Редактор BLACKBOX: {status}</b>\nКанал: {html.escape(cfg["title"])}\n'
+    await message.answer(f'<b>Редактор BinoDex App: {status}</b>\nКанал: {html.escape(cfg["title"])}\n'
                          f'Расписание: {cfg["hours"]} · {html.escape(cfg["timezone"])}\n\n'
                          '/channel_schedule Europe/Kyiv 10:00,18:00\n'
                          '/channel_post текст — добавить свой черновик\n'
@@ -78,7 +78,7 @@ async def connect(message, target):
     if old and old['chat_id'] != chat.id:
         await message.answer('Уже подключён другой канал. Смена канала требует отдельной настройки, чтобы не перенести чужую очередь.')
         return
-    await store.attach(chat.id, message.from_user.id, chat.title or 'BLACKBOX')
+    await store.attach(chat.id, message.from_user.id, chat.title or 'BinoDex App')
     if not old:
         await store.enqueue(chat.id, render(ARTICLES[0]), 'welcome', int(time.time()), 0)
     await service.seed()

@@ -200,3 +200,17 @@ Demo: the header switch, the History segment and every row badge say DEMO, and t
 - Backend for picking trades (`profit_bx_trades`, `build(..., trade_ids=...)`): the card and caption use
   exactly the ticked trades of the chosen account kind; a subset says «выбранные сделки: N из M за …»
   in the caption. The picker UI follows in the next change.
+
+## One demo mark on the card; choosing where to publish (21.12)
+
+- On top of #178: a demo card no longer has the «ДЕМО-счёт: виртуальные деньги…» footer line (app and
+  desk), and the desk style draws no DEMO badge on each trade. The one mark is the card's «Демо-счёт»
+  badge / account switch. Samples keep every «ОБРАЗЕЦ» mark and stay owner-only (server-side check).
+- Profit Studio «Получатель» lists the autopost chats (CHANNEL_POSTS_TARGETS / autopilot channel).
+  /postnow takes «себе»; under the preview it offers «Только в <чат>» per chat and «Только себе в бот».
+- Caption variants (`bot/services/caption_variants.py`): Profit Studio gives up to 3 wordings of a Binodex
+  card's caption and a «🔄 Другой вариант текста» button; /postnow has the same button under the preview.
+  Only the hook on top and the «👇 …» call to try the bot change; every figure, the picked-trades note and
+  the risk line stay. Wording comes from the AI (Profit Studio's provider) when it answers within 8 s and
+  passes `trade_posts.clean_line` (no digits, links, «гарантия», «без риска», income promises), otherwise
+  from fixed pools. A red result never gets a fire hook.

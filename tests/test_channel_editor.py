@@ -22,14 +22,14 @@ from bot.editor.handlers import dashboard, connect
 class EditorTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         settings.db_path = str(Path(settings.db_path).parent / (self._testMethodName + '.db'))
-        settings.bot_public_url = 'https://t.me/blackbox_test_bot'
+        settings.bot_public_url = 'https://t.me/binodex_test_bot'
         settings.editor_posts_enabled = True
         await store.init()
         self.bot = SimpleNamespace(send_message=AsyncMock(return_value=SimpleNamespace(message_id=42)),
                                    send_photo=AsyncMock(return_value=SimpleNamespace(message_id=43)),
                                    send_video=AsyncMock(return_value=SimpleNamespace(message_id=44)),
                                    pin_chat_message=AsyncMock())
-        await store.attach(-100123, 123, 'BLACKBOX')
+        await store.attach(-100123, 123, 'BinoDex App')
         await store.enable(True)
 
     async def test_editor_posts_off_by_default_only_mint(self):

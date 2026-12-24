@@ -236,7 +236,7 @@ async def _attach_reply_kb(bot, chat_id: int, tg_id: int) -> None:
     if not (lead and lead.get("access_token_enc")):
         if administrator:
             from bot.admin_console import keyboard
-            await bot.send_message(chat_id, "Управление BLACKBOX", reply_markup=keyboard())
+            await bot.send_message(chat_id, "Управление BinoDex App", reply_markup=keyboard())
         return
     await set_platform_menu(bot, chat_id)
     mode_demo = (lead or {}).get("mode", "demo") != "real"
