@@ -1,5 +1,8 @@
 """Durable editorial queue. Uncertain deliveries require review, never blind retry."""
 import time
+import json
+import re
+from sqlite3 import OperationalError
 import hashlib
 import hmac
 from contextlib import asynccontextmanager
@@ -21,10 +24,23 @@ CREATE TABLE IF NOT EXISTS editor_post (
  created_at INTEGER NOT NULL, sent_at INTEGER, UNIQUE(chat_id,due_at)
 );
 CREATE INDEX IF NOT EXISTS editor_post_due ON editor_post(status,due_at);
+CREATE TABLE IF NOT EXISTS editor_funnel_policy (
+ chat_id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL,
+ enabled INTEGER NOT NULL DEFAULT 0, language TEXT NOT NULL DEFAULT 'ru'
+);
+CREATE TABLE IF NOT EXISTS editor_funnel_retry (
+ post_id INTEGER PRIMARY KEY, retry_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS editor_funnel_offer (
+ chat_id INTEGER NOT NULL, offer_key TEXT NOT NULL, post_id INTEGER NOT NULL,
+ PRIMARY KEY(chat_id,offer_key)
+);
 CREATE TABLE IF NOT EXISTS editor_visit (
  post_id INTEGER NOT NULL, tg_id INTEGER NOT NULL, first_at INTEGER NOT NULL,
+ mode TEXT,
  PRIMARY KEY(post_id,tg_id)
 );
+CREATE INDEX IF NOT EXISTS editor_visit_lead ON editor_visit(tg_id,first_at);
 """
 
 
@@ -43,6 +59,9 @@ async def init():
             await db.execute("ALTER TABLE editor_post ADD COLUMN media_type TEXT")
         if 'media_id' not in columns:
             await db.execute("ALTER TABLE editor_post ADD COLUMN media_id TEXT")
+        visit_columns = {r[1] for r in await (await db.execute("PRAGMA table_info(editor_visit)")).fetchall()}
+        if "mode" not in visit_columns:
+            await db.execute("ALTER TABLE editor_visit ADD COLUMN mode TEXT")
         await db.execute("UPDATE editor_post SET status='uncertain',error='restart during delivery' WHERE status='sending'")
         await db.execute("UPDATE editor_channel SET enabled=0 WHERE EXISTS(SELECT 1 FROM editor_post WHERE status='uncertain')")
         await db.commit()
@@ -87,6 +106,81 @@ async def enqueue(chat_id, body, category, due_at, template_id=None, status='que
         return cur.lastrowid if cur.rowcount else None
 
 
+async def configure_funnel(chat_id, owner, enabled, language):
+    async with connection() as db:
+        cur = await db.execute(
+            "INSERT INTO editor_funnel_policy(chat_id,owner_id,enabled,language) "
+            "SELECT chat_id,owner_id,?,? FROM editor_channel WHERE id=1 AND chat_id=? AND owner_id=? "
+            "ON CONFLICT(chat_id) DO UPDATE SET owner_id=excluded.owner_id,enabled=excluded.enabled,"
+            "language=excluded.language", (int(enabled), language, chat_id, owner),
+        )
+        await db.commit()
+        return bool(cur.rowcount)
+
+
+async def funnel_policy(cfg):
+    async with connection() as db:
+        row = await (await db.execute(
+            "SELECT * FROM editor_funnel_policy WHERE chat_id=? AND owner_id=?",
+            (cfg["chat_id"], cfg["owner_id"]),
+        )).fetchone()
+        return dict(row) if row else None
+
+
+async def enqueue_funnel(cfg, due_at, body, media, *, offer=None, manual=False):
+    async with connection() as db:
+        await db.execute("BEGIN IMMEDIATE")
+        active = await (await db.execute(
+            "SELECT 1 FROM editor_channel c LEFT JOIN editor_funnel_policy f USING(chat_id,owner_id) "
+            "WHERE c.id=1 AND c.enabled=1 AND (? OR f.enabled=1) AND c.chat_id=? AND c.owner_id=? "
+            "AND c.timezone=? AND c.hours=?",
+            (manual, cfg["chat_id"], cfg["owner_id"], cfg["timezone"], cfg["hours"]),
+        )).fetchone()
+        if not active:
+            return None
+        used = None
+        if offer:
+            used = await (await db.execute(
+                "SELECT 1 FROM editor_funnel_offer WHERE chat_id=? AND offer_key=?",
+                (cfg["chat_id"], offer[0]),
+            )).fetchone()
+        selected = offer if offer and not used else None
+        if selected:
+            _, body, media = selected
+        cur = await db.execute(
+            "INSERT INTO editor_post(chat_id,body,category,due_at,status,created_at,media_type,media_id)"
+            " VALUES(?,?,?,?,'queued',?,'funnel',?) ON CONFLICT(chat_id,due_at) DO UPDATE SET "
+            "body=excluded.body,category=excluded.category,media_type='funnel',media_id=excluded.media_id,"
+            "template_id=NULL WHERE editor_post.status='queued' AND editor_post.template_id IS NOT NULL",
+            (cfg["chat_id"], body, "funnel_bonus" if selected else "funnel", due_at, int(time.time()), media),
+        )
+        if not cur.rowcount:
+            if not manual:
+                return None
+            queued = await (await db.execute(
+                "SELECT id FROM editor_post WHERE chat_id=? AND due_at=? AND status='queued' AND media_type='funnel'",
+                (cfg["chat_id"], due_at),
+            )).fetchone()
+            return queued["id"] if queued else None
+        row = await (await db.execute("SELECT id FROM editor_post WHERE chat_id=? AND due_at=?",
+                                      (cfg["chat_id"], due_at))).fetchone()
+        if selected:
+            await db.execute("INSERT INTO editor_funnel_offer VALUES(?,?,?)", (cfg["chat_id"], selected[0], row["id"]))
+        await db.commit()
+        return row["id"]
+
+
+async def funnel_slot_statuses(chat_id, since):
+    """Slots already used, with only replaceable template rows and queued funnel posts eligible."""
+    async with connection() as db:
+        rows = await (await db.execute(
+            "SELECT due_at,status,template_id,media_type FROM editor_post WHERE chat_id=? AND due_at>=?",
+            (chat_id, since),
+        )).fetchall()
+    return {row["due_at"]: row["status"] == "queued" and
+            (row["media_type"] == "funnel" or row["template_id"] is not None) for row in rows}
+
+
 async def posts(chat_id, limit=12):
     async with connection() as db:
         rows = await (await db.execute("SELECT * FROM editor_post WHERE chat_id=? AND status IN ('queued','draft','uncertain','failed') "
@@ -94,7 +188,8 @@ async def posts(chat_id, limit=12):
         return [dict(r) for r in rows]
 
 
-async def claim(post_id=None, now=None, *, profit_revision=None, profit_owner=None):
+async def claim(post_id=None, now=None, *, profit_revision=None, profit_owner=None,
+                allow_legacy=True, allow_funnel=False, manual_owner=None):
     now = int(time.time()) if now is None else now
     async with connection() as db:
         await db.execute("BEGIN IMMEDIATE")
@@ -104,12 +199,40 @@ async def claim(post_id=None, now=None, *, profit_revision=None, profit_owner=No
         unresolved = await (await db.execute("SELECT 1 FROM editor_post WHERE chat_id=? AND status IN ('sending','uncertain') LIMIT 1", (cfg['chat_id'],))).fetchone()
         if unresolved:
             return None
+        if allow_funnel:
+            policy = await (await db.execute(
+                "SELECT enabled FROM editor_funnel_policy WHERE chat_id=? AND owner_id=?",
+                (cfg["chat_id"], cfg["owner_id"]),
+            )).fetchone()
+            allow_funnel = bool(policy and policy["enabled"])
         if post_id is None:
             # Do not dump missed posts after downtime.
-            await db.execute("UPDATE editor_post SET status='missed' WHERE status='queued' AND due_at<?", (now - 7200,))
-            row = await (await db.execute("SELECT * FROM editor_post WHERE chat_id=? AND status='queued' AND category<>'profit' AND due_at<=? ORDER BY due_at LIMIT 1", (cfg['chat_id'], now))).fetchone()
+            await db.execute(
+                "UPDATE editor_post SET status='missed' WHERE status='queued' AND "
+                "((media_type='funnel' AND due_at<?) OR due_at<?)", (now - 600, now - 7200),
+            )
+            row = await (await db.execute(
+                "SELECT * FROM editor_post WHERE chat_id=? AND status='queued' AND category<>'profit' "
+                "AND due_at<=? AND ((media_type='funnel' AND ? AND due_at>=? AND "
+                "COALESCE((SELECT retry_at FROM editor_funnel_retry WHERE post_id=editor_post.id),0)<=?) OR "
+                "(COALESCE(media_type,'')<>'funnel' AND ? AND (template_id IS NULL OR NOT ?))) "
+                "ORDER BY due_at LIMIT 1", (cfg['chat_id'], now, allow_funnel, now-600, now, allow_legacy, allow_funnel)
+            )).fetchone()
         else:
             row = await (await db.execute("SELECT * FROM editor_post WHERE id=? AND chat_id=? AND status IN ('queued','draft','failed')", (post_id, cfg['chat_id']))).fetchone()
+        if manual_owner is not None:
+            if (post_id is None or cfg["owner_id"] != manual_owner or not row
+                    or row["media_type"] != "funnel" or row["status"] != "queued"):
+                return None
+            retry = await (await db.execute(
+                "SELECT retry_at FROM editor_funnel_retry WHERE post_id=?", (post_id,),
+            )).fetchone()
+            if retry and retry["retry_at"] > now:
+                return None
+            allow_funnel = True
+        if row and ((row["media_type"] == "funnel" and not allow_funnel)
+                    or (row["media_type"] != "funnel" and not allow_legacy)):
+            return None
         if row and row["category"] == "profit":
             # Generic editor routes must not bypass the studio's exact-preview approval.
             expected = hashlib.sha256((row["body"] + (row["media_id"] or "")).encode()).hexdigest()[:16]
@@ -122,6 +245,18 @@ async def claim(post_id=None, now=None, *, profit_revision=None, profit_owner=No
         return dict(row) if row else None
 
 
+async def retry_funnel(post_id, retry_at):
+    """An explicit rate limit permits retrying the same slot without a new post."""
+    async with connection() as db:
+        await db.execute("BEGIN IMMEDIATE")
+        await db.execute(
+            "INSERT INTO editor_funnel_retry VALUES(?,?) ON CONFLICT(post_id) "
+            "DO UPDATE SET retry_at=excluded.retry_at", (post_id, retry_at),
+        )
+        await db.execute("UPDATE editor_post SET status='queued' WHERE id=? AND status='sending'", (post_id,))
+        await db.commit()
+
+
 async def finish(post_id, status, message_id=None, error=None):
     async with connection() as db:
         await db.execute("UPDATE editor_post SET status=?,message_id=?,error=?,sent_at=? WHERE id=? AND status='sending'",
@@ -129,19 +264,99 @@ async def finish(post_id, status, message_id=None, error=None):
         await db.commit()
 
 
+def _entry_action(row, now, mode=None):
+    if row["category"] not in {"funnel_bonus", "funnel"}:
+        return None
+    spec = json.loads(row["media_id"])
+    if mode:
+        from bot.editor.product_story import allowed_destinations
+
+        if mode in allowed_destinations(spec["kind"]):
+            return mode
+    if row["category"] == "funnel_bonus" and spec["expires"] > now:
+        return "deposit"
+    if row["category"] == "funnel" and spec["kind"] == "referral":
+        return "referral"
+    return None
+
+
+def campaign_payload(payload):
+    match = re.fullmatch(r"bbch_([0-9]{1,19})(?:_([a-z]+))?", payload)
+    if not match:
+        return None
+    post_id = int(match[1])
+    return (post_id, match[2]) if 0 < post_id <= 2**63 - 1 else None
+
+
 async def visit(payload, tg_id):
-    if not payload.startswith('bbch_') or not payload[5:].isdigit():
-        return
+    parsed = campaign_payload(payload)
+    if not parsed:
+        return None
+    post_id, mode = parsed
     async with connection() as db:
-        await db.execute("INSERT OR IGNORE INTO editor_visit(post_id,tg_id,first_at) SELECT id,?,? FROM editor_post WHERE id=? AND status='sent'", (tg_id, int(time.time()), int(payload[5:])))
+        row = await (await db.execute(
+            "SELECT category,media_id FROM editor_post WHERE id=? AND status='sent'", (post_id,)
+        )).fetchone()
+        if not row:
+            return None
+        now = int(time.time())
+        action = _entry_action(row, now, mode)
+        if mode and mode != action:
+            return None
+        await db.execute(
+            "INSERT INTO editor_visit(post_id,tg_id,first_at,mode) VALUES(?,?,?,?) "
+            "ON CONFLICT(post_id,tg_id) DO UPDATE SET mode=excluded.mode "
+            "WHERE excluded.mode IS NOT NULL", (post_id, tg_id, now, mode),
+        )
         await db.commit()
+        return action
 
 
-async def metrics(chat_id):
+async def followup(tg_id):
+    """Resume a recently opened campaign after successful email verification."""
+    now = int(time.time())
     async with connection() as db:
-        rows = await (await db.execute("SELECT p.id,p.status,p.category,p.message_id,COUNT(v.tg_id) AS visitors FROM editor_post p "
-                                      "LEFT JOIN editor_visit v ON v.post_id=p.id WHERE p.chat_id=? GROUP BY p.id ORDER BY p.id DESC LIMIT 50", (chat_id,))).fetchall()
-        return [dict(r) for r in rows]
+        try:
+            row = await (await db.execute(
+                "SELECT p.category,p.media_id,v.mode FROM editor_visit v JOIN editor_post p ON p.id=v.post_id "
+                "WHERE v.tg_id=? AND v.first_at>=? AND p.status='sent' AND p.media_type='funnel' "
+                "ORDER BY v.first_at DESC,p.id DESC LIMIT 1", (tg_id, now-3*86400),
+            )).fetchone()
+        except OperationalError as exc:
+            if "no such table" not in str(exc) and "no such column" not in str(exc):
+                raise
+            return None
+    return _entry_action(row, now, row["mode"]) if row else None
+
+
+async def metrics(chat_id, *, include_conversions=False):
+    async with connection() as db:
+        rows = await (await db.execute(
+            "SELECT p.id,p.status,p.category,p.message_id,COUNT(v.tg_id) AS visitors FROM editor_post p "
+            "LEFT JOIN editor_visit v ON v.post_id=p.id WHERE p.chat_id=? "
+            "GROUP BY p.id ORDER BY p.id DESC LIMIT 50", (chat_id,),
+        )).fetchall()
+        stats = [dict(row) for row in rows]
+        if not stats or not include_conversions:
+            return stats
+        ids = [row["id"] for row in stats]
+        marks = ",".join("?" for _ in ids)
+        conversions = await (await db.execute(
+            "SELECT v.post_id,"
+            "SUM(CASE WHEN EXISTS(SELECT 1 FROM postbacks r WHERE r.tg_id=l.tg_id "
+            "AND r.event='register' AND r.created_at>=v.first_at) THEN 1 ELSE 0 END) AS registrations,"
+            "SUM(CASE WHEN EXISTS(SELECT 1 FROM postbacks b WHERE b.tg_id=l.tg_id "
+            "AND b.event IN ('ftd','first_deposit','first-deposit') AND b.created_at>=v.first_at) "
+            "THEN 1 ELSE 0 END) AS first_deposits FROM editor_visit v "
+            "JOIN leads l ON l.tg_id=v.tg_id AND l.src=('bbch_'||v.post_id) "
+            f"WHERE v.post_id IN ({marks}) GROUP BY v.post_id", ids,
+        )).fetchall()
+        by_id = {row["post_id"]: row for row in conversions}
+        for row in stats:
+            counted = by_id.get(row["id"])
+            row.update(registrations=counted["registrations"] if counted else 0,
+                       first_deposits=counted["first_deposits"] if counted else 0)
+        return stats
 
 
 async def resolve(post_id, chat_id):

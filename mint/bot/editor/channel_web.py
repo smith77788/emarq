@@ -1,10 +1,10 @@
 """Owner-only channel controls for the visual admin panel."""
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from bot import admin_access
-from bot.editor import store, service
+from bot.editor import channel_funnel, store, service
 from bot.services import admin_ops, runtime_flags
 
 
@@ -35,8 +35,44 @@ async def handle(action, uid, body):
                 await bot.session.close()
         if not cfg or cfg["owner_id"]!=uid:
             raise ValueError("Подключи собственный канал.")
+        if action=="channel_funnel":
+            enabled, language = body.get("enabled"), body.get("language")
+            if type(enabled) is not bool or language not in {"ru", "en"}:
+                raise ValueError("Выбери режим и язык автопубликации.")
+            if not await store.configure_funnel(cfg["chat_id"], uid, enabled, language):
+                raise ValueError("Подключённый канал изменился.")
+            await admin_access.audit(uid, "channel_funnel_on" if enabled else "channel_funnel_off")
+            return {"ok":True}
+        if action == "channel_funnel_next":
+            if not cfg["enabled"] or runtime_flags.pushes_halted():
+                raise ValueError("Канал на паузе или включён стоп-кран рассылок.")
+            now = datetime.now(timezone.utc)
+            slot = await channel_funnel.next_manual_slot(cfg, now)
+            if slot is None:
+                raise ValueError("В расписании нет свободного слота.")
+            at, _ = slot
+            stamp = int(at.timestamp())
+            if body.get("preview") is True:
+                return {"slot": stamp, "when": at.strftime("%d.%m.%Y %H:%M"), "channel": cfg["title"],
+                        "zone": cfg["timezone"]}
+            expected = body.get("slot")
+            if type(expected) is not int or expected != stamp:
+                raise ValueError("Очередь уже изменилась. Проверь следующий слот ещё раз.")
+            policy = await store.funnel_policy(cfg)
+            pid = await channel_funnel.enqueue_slot(cfg, (policy or {}).get("language", "ru"), now, slot, manual=True)
+            if pid is None:
+                raise ValueError("Слот уже обработан или настройки канала изменились.")
+            bot = admin_ops._bot()
+            try:
+                ok = await service.deliver(bot, pid, allow_legacy=False, manual_owner=uid)
+            finally:
+                await bot.session.close()
+            await admin_access.audit(uid, "channel_funnel_send_now", pid)
+            if not ok:
+                raise ValueError("Очередь не подтвердила публикацию. Проверь текущий статус поста.")
+            return {"ok": True, "id": pid}
         if action=="channel_metrics":
-            rows=await store.metrics(cfg["chat_id"])
+            rows=await store.metrics(cfg["chat_id"], include_conversions=True)
             return {"items":rows}
         if action=="channel_schedule":
             zone=str(body.get("zone",""))

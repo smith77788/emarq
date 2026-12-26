@@ -1,0 +1,80 @@
+"""Product facts behind MINT channel stories and their authorized entry points."""
+from dataclasses import replace
+
+from bot.editor.campaign_posts import Campaign
+
+# Mirrors the four native trading modes in cabinet_ui, without advertising
+# account terms, payouts or leverage unsupported by the signed-in account.
+MARKETS = {
+    "options": ("Digital Options", "Выбор направления и срока сделки.", "Choose direction and expiry."),
+    "forex": ("Forex", "Валютные пары и условия маржи.", "Currency pairs and margin terms."),
+    "futures": ("Futures", "Позиции на рост или снижение цены.", "Take long or short positions."),
+    "predict": ("Predictions", "Рынки исходов событий.", "Markets for event outcomes."),
+}
+COPY_STEPS = {
+    "ru": (
+        ("Открой копитрейдинг", "В кабинете MINT открой раздел торговли и выбери «Копитрейдинг»."),
+        ("Проверь трейдера", "Посмотри его историю и условия копирования. Учти периоды с убытками."),
+        ("Настрой размер позиции", "Выбери пропорцию, фиксированную сумму или процент от баланса, если это доступно."),
+        ("Проверь перед подтверждением", "Копитрейдинг использует реальный счёт. Проверь сумму, инструменты и ограничения."),
+    ),
+    "en": (
+        ("Open Copy Trading", "In the MINT cabinet, open Trading and select Copy Trading."),
+        ("Review the trader", "Read the trading record and copy terms. Include periods with losses."),
+        ("Set the position size", "Choose proportional, fixed or balance-based sizing if available."),
+        ("Review before confirming", "Copy trading uses a real account. Check size, instruments and limits."),
+    ),
+}
+MODES = frozenset((*MARKETS, "copy"))
+
+
+def mode_label(mode, language):
+    if mode == "copy":
+        return "Копитрейдинг" if language == "ru" else "Copy Trading"
+    return MARKETS[mode][0]
+
+
+def allowed_destinations(kind):
+    if kind == "market_grid":
+        return tuple(MARKETS)
+    if kind == "copy_guide":
+        return ("copy",)
+    return ()
+
+
+def market_story(language):
+    ru = language == "ru"
+    headline = "Четыре рынка в MINT" if ru else "Four markets in MINT"
+    lines = [f"{label} · {description_ru if ru else description_en}"
+             for label, description_ru, description_en in MARKETS.values()]
+    terms = ("Доступность инструментов и условия зависят от счёта." if ru
+             else "Instruments and trading terms depend on the account.")
+    return Campaign("market_grid", language, headline, headline, "MINT MARKETS",
+                    "\n\n".join((headline, "\n".join(lines), terms)), headline, None)
+
+
+def copy_story(campaign):
+    language = campaign.language
+    steps = COPY_STEPS[language]
+    lines = "\n".join(f"{i}. {head}" for i, (head, _) in enumerate(steps, 1))
+    footer = ("Копитрейдинг в MINT использует реальный счёт. Торговля связана с риском убытков."
+              if language == "ru" else "Copy trading in MINT uses a real account. Trading involves risk of loss.")
+    return replace(campaign, caption="\n\n".join((campaign.headline, lines, footer)),
+                   button=mode_label("copy", language))
+
+
+def slides(campaign):
+    """Cover and one illustrated card per real mode or step."""
+    ru = campaign.language == "ru"
+    if campaign.kind == "market_grid":
+        entries = [(label, r if ru else e) for label, r, e in MARKETS.values()]
+    elif campaign.kind == "copy_guide":
+        entries = COPY_STEPS[campaign.language]
+    else:
+        return ()
+    total = len(entries) + 1
+    cover = replace(campaign, badge=f"01/{total:02d} · MINT")
+    return [(cover, "")] + [
+        (replace(campaign, badge=f"{number:02d}/{total:02d} · MINT", headline=title, highlight=title), subtitle)
+        for number, (title, subtitle) in enumerate(entries, 2)
+    ]
