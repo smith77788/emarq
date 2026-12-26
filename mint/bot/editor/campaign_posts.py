@@ -29,6 +29,8 @@ REMINDER_MODE = MODE + "_reminder"
 REMINDER_SECONDS = 3 * 3600
 ART_DIR = Path(__file__).resolve().parents[1] / "assets" / "campaigns"
 FONT_DIR = Path(__file__).resolve().parents[3] / "assets" / "fonts"
+REFERENCE_FONTS = ART_DIR / "fonts"
+REFERENCE_FACES = {"Bold", "BoldItalic", "Black"}
 SCENES = {
     "deposit": "bonus",
     "promo_bonus": "bonus", "promo_reminder": "reminder", "contest": "contest",
@@ -198,7 +200,8 @@ def telegram_caption(text, *, code=""):
 
 @lru_cache(maxsize=128)
 def _font(size, weight="Bold"):
-    return ImageFont.truetype(str(FONT_DIR / f"Gilroy-{weight}.ttf"), size)
+    folder = REFERENCE_FONTS if weight in REFERENCE_FACES else FONT_DIR
+    return ImageFont.truetype(str(folder / f"Gilroy-{weight}.ttf"), size)
 
 
 def _fit(draw, text, width, size, weight="Bold"):
@@ -234,7 +237,7 @@ def artwork(campaign, theme, *, creative=None, subtitle=''):
     draw.text((x + 22, 53), "MINT TRADE", font=_font(25, "Medium"), fill=white, anchor="lt")
     en = campaign.language == "en"
     if campaign.kind in OFFERS:
-        highlight = _fit(draw, campaign.highlight, 535, 132)
+        highlight = _fit(draw, campaign.highlight, 535, 132, "Black")
         draw.text((x - 4, 170), campaign.highlight, font=highlight, fill=accent, anchor="lt")
         draw.text((x, 310), campaign.headline, font=_fit(draw, campaign.headline, 535, 56, "Medium"), fill=white, anchor="lt")
         if campaign.badge:
@@ -263,7 +266,8 @@ def artwork(campaign, theme, *, creative=None, subtitle=''):
         top = (210 if subtitle else 285) - (len(lines) - 2) * 44
         for i, line in enumerate(lines):
             is_accent = i == len(lines) - 1 and len(lines) > 1
-            draw.text((x, top + i * (title_size - 4)), line, font=_fit(draw, line, 532, title_size, title_weight),
+            face = "BoldItalic" if is_accent and campaign.kind in {"feature", "mini_app", "copy_guide"} else title_weight
+            draw.text((x, top + i * (title_size - 4)), line, font=_fit(draw, line, 532, title_size, face),
                       fill=accent if is_accent else white, anchor="lt")
         if subtitle:
             size = 36
