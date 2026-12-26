@@ -174,7 +174,7 @@ async def test_manual_next_requires_owner_confirmation_on_mobile():
         pytest.skip("Chromium required for channel controls")
     markup = (_UI / "index.html").read_text().replace("/*__CSS__*/", (_UI / "admin.css").read_text())
     markup = markup.replace("/*__JS__*/", (_UI / "admin.js").read_text())
-    requested = []
+    requested, quick = [], []
     full_caption = "Бонус к депозиту. " + "Проверка полного текста. " * 9 + "Последнее предложение."
     buffer = BytesIO()
     Image.new("RGB", (8, 4), "#195842").save(buffer, "JPEG")
@@ -206,6 +206,15 @@ async def test_manual_next_requires_owner_confirmation_on_mobile():
                 }
                 if action in fixed:
                     return await route.fulfill(json=fixed[action])
+                if action == "channel_quick":
+                    body = route.request.post_data_json
+                    quick.append(body)
+                    return await route.fulfill(json=(
+                        {"request_id": "a"*32, "revision": "c"*64, "channel": "Fixture channel",
+                         "post": {"images": [picture], "caption": body.get("caption", "Пополнение счёта"),
+                                  "buttons": ["💰 Внести депозит"]}}
+                        if body["op"] == "preview" else {"ok": True, "id": 91}
+                    ))
                 if action == "channel_funnel_next":
                     body = route.request.post_data_json
                     requested.append(body)
@@ -225,6 +234,23 @@ async def test_manual_next_requires_owner_confirmation_on_mobile():
             await page.locator("#sec").click()
             await page.get_by_role("button", name="Канал Очередь публикаций").click()
             await expect(page.locator(".ch-status")).to_contain_text("Ручной режим")
+            await page.get_by_role("button", name="Пост о пополнении").click()
+            await expect(page.locator("#chQuickPreview")).to_contain_text("Внести депозит")
+            assert [body["op"] for body in quick] == ["preview"]
+            await page.get_by_text("Изменить текст", exact=True).click()
+            await page.locator("#chQuickCaption").fill("Новый заголовок")
+            await expect(page.locator("#chQuickSend")).to_be_disabled()
+            await page.locator("#chQuickApprove").click()
+            await expect(page.locator("#chQuickPreview")).to_contain_text("Новый заголовок")
+            await page.locator("#chQuickSend").click()
+            assert "Fixture channel" in await page.evaluate("window.confirmText")
+            assert [body["op"] for body in quick] == ["preview", "preview"]
+            await page.evaluate("window.confirmSend=true")
+            await page.locator("#chQuickSend").click()
+            await expect(page.locator("#toast")).to_have_text("Публикация отправлена")
+            assert quick[-1]["op"] == "send" and quick[-1]["caption"] == "Новый заголовок"
+            await page.evaluate("window.confirmSend=false;window.confirmText=null")
+            await page.get_by_text("Следующий пост по расписанию", exact=True).click()
             button = page.locator("#chPublishNext")
             await expect(button).to_be_hidden()
             await page.locator("#chPreviewNext").click()

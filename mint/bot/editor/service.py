@@ -199,7 +199,8 @@ async def deliver(bot, post_id=None, *, profit_revision=None, profit_owner=None,
                 sent = await bot.send_message(post['chat_id'], post['body'], parse_mode='HTML', reply_markup=kb)
         except TelegramRetryAfter as exc:
             if post.get("media_type") == "funnel":
-                await store.retry_funnel(post["id"], int(time.time()) + exc.retry_after + 2)
+                status = "draft" if post["status"] == "draft" else "queued"
+                await store.retry_funnel(post["id"], int(time.time()) + exc.retry_after + 2, status=status)
                 return False
             # Telegram explicitly rejected this request; no message was accepted.
             async with store.connection() as db:

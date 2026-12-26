@@ -454,6 +454,62 @@ async def test_connected_channel_uses_verified_publishing_rights_and_full_previe
 
 
 @pytest.mark.asyncio
+async def test_quick_deposit_reuses_draft_and_keeps_autopilot_slot(request, monkeypatch, tmp_path):
+    mint = request.getfixturevalue("oauth")
+    from bot import admin_access
+    from bot.editor import channel_funnel, channel_web, store
+    from bot.services import admin_ops, runtime_flags
+
+    now = datetime(2027, 1, 5, 10, tzinfo=timezone.utc)
+    monkeypatch.setattr(channel_web, "datetime", SimpleNamespace(now=lambda tz: now.astimezone(tz)))
+    monkeypatch.setattr(store, "time", SimpleNamespace(time=now.timestamp))
+    monkeypatch.setattr(store, "_db_file", lambda: str(tmp_path / "quick.db"))
+    monkeypatch.setattr(mint.settings, "bot_public_url", "https://t.me/FixtureMINTBot")
+    monkeypatch.setattr(admin_access, "allowed", AsyncMock(return_value=True))
+    monkeypatch.setattr(admin_access, "audit", AsyncMock())
+    monkeypatch.setattr(runtime_flags, "pushes_halted", lambda: False)
+    bot = SimpleNamespace(send_photo=AsyncMock(return_value=SimpleNamespace(message_id=91)),
+                          session=SimpleNamespace(close=AsyncMock()))
+    monkeypatch.setattr(admin_ops, "_bot", lambda: bot)
+    owner, chat = 42, -10042
+    await store.init()
+    await store.attach(chat, owner, "Fixture")
+    await store.schedule("UTC", "10:00")
+    await store.enable(True)
+    before = await channel_funnel.next_manual_slot(await store.channel(), now)
+
+    async def action(op, **data):
+        return await channel_web.handle("channel_quick", owner, {"op": op, "kind": "deposit", **data})
+
+    preview = await action("preview")
+    assert preview["post"]["buttons"] == ["💰 Внести депозит"]
+    assert not await store.posts(chat)
+    bot.send_photo.assert_not_awaited()
+    other = await action("preview", previous_request_id=preview["request_id"])
+    assert other["post"]["caption"] != preview["post"]["caption"]
+    text = "Пополнение счёта\n\nГотовый текст владельца."
+    edited = await action("preview", request_id=preview["request_id"], caption=text)
+    assert edited["post"]["caption"] == text
+    args = {"request_id": edited["request_id"], "revision": edited["revision"], "caption": text}
+    assert "error" in await action("send", **(args | {"revision": preview["revision"]}))
+    await store.enable(False)
+    assert "error" in await action("send", **args)
+    draft = await action("save", **args)
+    assert draft["status"] == "draft"
+    bot.send_photo.assert_not_awaited()
+    await store.enable(True)
+    assert (await action("send", **args))["id"] == draft["id"]
+    assert (await action("send", **args))["id"] == draft["id"]
+    bot.send_photo.assert_awaited_once()
+    sent = bot.send_photo.await_args.kwargs
+    assert sent["chat_id"] == chat
+    assert sent["caption"].endswith("Готовый текст владельца.")
+    payload = sent["reply_markup"].inline_keyboard[0][0].url.split("start=")[1]
+    assert await store.visit(payload, 555) == "deposit"
+    assert await channel_funnel.next_manual_slot(await store.channel(), now) == before
+
+
+@pytest.mark.asyncio
 async def test_queue_pages_edit_and_keep_cancelled_autopilot_slots(request, monkeypatch, tmp_path):
     request.getfixturevalue("oauth")
     from bot import admin_access

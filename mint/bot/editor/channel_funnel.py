@@ -130,15 +130,32 @@ def current_slot(cfg, now):
     return None
 
 
+def deposit_campaign(language, edition):
+    variants = DEPOSIT_ANGLES[language]
+    angle = variants[edition % len(variants)]
+    return campaign_posts.build("deposit", language, {"title": angle.title, "terms": angle.detail})
+
+
+def quick_campaign(kind, language, edition):
+    if kind == "deposit":
+        return deposit_campaign(language, edition)
+    if kind == "markets":
+        return product_story.market_story(language)
+    if kind == "copy":
+        angles = next(angles for name, angles in ANGLES[language] if name == "copy_guide")
+        angle = angles[edition % len(angles)]
+        return product_story.copy_story(
+            campaign_posts.build("copy_guide", language, {"title": angle.title, "terms": angle.detail}),
+        )
+    raise ValueError("Выбери формат публикации.")
+
+
 def editorial(language, at, index, slot_count):
     rotation = at.date().toordinal() * slot_count + index
     weekday = at.weekday()
     if weekday in DEPOSIT_DAYS and index == slot_count - 1:
-        variants = DEPOSIT_ANGLES[language]
         edition = at.date().toordinal() // 7 * len(DEPOSIT_DAYS) + DEPOSIT_DAYS.index(weekday)
-        angle = variants[edition % len(variants)]
-        campaign = campaign_posts.build("deposit", language, {"title": angle.title, "terms": angle.detail})
-        return campaign, edition
+        return deposit_campaign(language, edition), edition
     stages = ANGLES[language]
     kind, angles = stages[rotation % len(stages)]
     angle_index = (rotation // len(stages)) % len(angles)

@@ -1,6 +1,8 @@
 """Owner-only channel controls for the visual admin panel."""
 import asyncio
 import base64
+import re
+from secrets import token_hex
 from dataclasses import replace
 from io import BytesIO
 import time
@@ -154,6 +156,58 @@ async def _future_queue(cfg, body):
     return {"ok": True}
 
 
+async def _quick_publish(cfg, uid, body):
+    op = body.get("op")
+    if op not in ("preview", "save", "send"):
+        raise ValueError("Выбери действие с публикацией.")
+    policy = await store.funnel_policy(cfg)
+    language = (policy or {}).get("language", "ru")
+    request_id = body.get("request_id")
+    if request_id is None and op == "preview":
+        request_id = token_hex(16)
+        previous = body.get("previous_request_id")
+        if isinstance(previous, str) and re.fullmatch(r"[0-9a-f]{32}", previous):
+            next_rotation = (int(previous[-7:], 16) + 1) % (2**28)
+            request_id = f"{request_id[:-7]}{next_rotation:07x}"
+    if not isinstance(request_id, str) or not re.fullmatch(r"[0-9a-f]{32}", request_id):
+        raise ValueError("Открой новый предпросмотр.")
+    rotation = int(request_id[-7:], 16)
+    campaign = channel_funnel.quick_campaign(body.get("kind"), language, rotation)
+    text, media = campaign.caption, channel_funnel.packed(campaign, rotation)
+    if "caption" in body:
+        if campaign.kind != "deposit":
+            raise ValueError("Текст этого формата можно изменить в черновике.")
+        text, media = _edited_content({"body": text, "media_id": media, "media_type": "funnel"}, body)
+    revision = store.funnel_revision(cfg["chat_id"], 0, text, media)
+    if op == "preview":
+        return {"request_id": request_id, "revision": revision, "channel": cfg["title"],
+                "post": await asyncio.to_thread(_publication_preview, {"body": text, "media_id": media})}
+    if body.get("revision") != revision:
+        raise ValueError("Пост изменился. Обнови предпросмотр.")
+    if op == "send" and (not cfg["enabled"] or runtime_flags.pushes_halted()):
+        raise ValueError("Отправка приостановлена. Публикацию можно сохранить как черновик.")
+    row = await store.quick_draft(cfg, request_id, text, media)
+    if not row:
+        raise ValueError("Черновик или канал изменились. Открой новый предпросмотр.")
+    pid = row["id"]
+    if op == "save":
+        return {"ok": True, "id": pid, "status": row["status"]}
+    if row["status"] == "sent":
+        return {"ok": True, "id": pid}
+    if row["status"] != "draft":
+        raise ValueError("Публикация уже обрабатывается. Проверь её в очереди.")
+    bot = admin_ops._bot()
+    try:
+        sent = await service.deliver(bot, pid, allow_legacy=False,
+                                     manual_binding_owner=cfg["owner_id"], manual_revision=_queue_revision(row))
+    finally:
+        await bot.session.close()
+    await admin_access.audit(uid, "channel_quick_send", pid)
+    if not sent:
+        raise ValueError(f"Отправка не подтверждена. Проверь пост #{pid} в очереди.")
+    return {"ok": True, "id": pid}
+
+
 async def handle(action, uid, body):
     if not await admin_access.allowed(uid,"owner"):
         return {"error":"Только владелец."}
@@ -183,6 +237,8 @@ async def handle(action, uid, body):
             raise ValueError("Канал ещё не подключён в разделе «Канал».")
         if cfg["owner_id"] != uid:
             await _verify_connected_publisher(cfg["chat_id"], uid)
+        if action == "channel_quick":
+            return await _quick_publish(cfg, uid, body)
         if action=="channel_funnel":
             enabled, language = body.get("enabled"), body.get("language")
             if type(enabled) is not bool or language not in {"ru", "en"}:
