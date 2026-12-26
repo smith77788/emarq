@@ -379,6 +379,7 @@ async def cmd_start(message: Message, state: FSMContext, command: CommandObject)
     if want_deposit:
         payload = ""
         logger.info("start tg=%s deposit deep-link", message.from_user.id)
+    campaign_action = None
     if payload.startswith("ref_"):
         try:
             ref = int(payload[4:])
@@ -389,9 +390,15 @@ async def cmd_start(message: Message, state: FSMContext, command: CommandObject)
     elif payload:
         # Any non-referral start payload is a traffic tag (buyer / campaign from
         # the ad deep-link) → store first-touch for the Events-feed attribution.
-        await set_src(message.from_user.id, payload)
-        from bot.editor.store import visit as editor_visit
-        await editor_visit(payload, message.from_user.id)
+        from bot.editor.store import campaign_payload, visit as editor_visit
+        from bot.editor.product_story import MODES
+
+        campaign_action = await editor_visit(payload, message.from_user.id)
+        parsed = campaign_payload(payload)
+        if not parsed or not parsed[1] or campaign_action in MODES:
+            source = f"bbch_{parsed[0]}" if parsed else payload
+            await set_src(message.from_user.id, source)
+        want_deposit = want_deposit or campaign_action == "deposit"
     if geo_cc:
         # Precise geo from the /go click-redirector (lead's ad-click IP) — overrides.
         await set_country_ip(message.from_user.id, geo_cc)
@@ -434,7 +441,15 @@ async def cmd_start(message: Message, state: FSMContext, command: CommandObject)
             logger.warning("deposit deep-link failed tg=%s: %s", message.from_user.id, exc)
     # Welcome-Минты выдаём за РЕГУ (создание аккаунта), а не за голый /start —
     # popup'ом на первом «Начать торговлю» (см. cb_trade_start).
-    if not opened_pay:
+    if (campaign_action and campaign_action not in {"deposit", "referral"} and settings.webapp_base
+            and _prior and _prior.get("access_token_enc")):
+        button = cabinet_mode_button(campaign_action)
+        await deliver_entry(message.bot, message.chat.id, message.from_user.id,
+                            message.from_user.first_name or t("default_name"))
+        await message.answer(button.text, reply_markup=InlineKeyboardMarkup(inline_keyboard=[[button]]))
+    elif campaign_action == "referral" and _prior and _prior.get("access_token_enc"):
+        await _show_invite(message.bot, message.chat.id, message.from_user.id)
+    elif not opened_pay:
         await deliver_entry(message.bot, message.chat.id, message.from_user.id,
                             message.from_user.first_name or t("default_name"))
     await _attach_reply_kb(message.bot, message.chat.id, message.from_user.id)
@@ -1247,6 +1262,18 @@ def _account_text(lead: dict, mode: str, real: float, demo: float,
 def cabinet_url(lang: str | None = None) -> str:
     """Кабинет MINT (мини-апп): профиль, балансы, пополнение/вывод, поддержка через Broker API."""
     return f"{settings.webapp_base.rstrip('/')}/cabinet?lang={lang or get_current_lang()}"
+
+
+def cabinet_mode_button(mode: str, lang: str | None = None) -> InlineKeyboardButton:
+    from bot.editor.product_story import MODES, mode_label
+
+    if mode not in MODES:
+        raise ValueError("Unknown cabinet mode")
+    language = lang or get_current_lang()
+    label = mode_label(mode, language)
+    return InlineKeyboardButton(text=label, style="success", web_app=WebAppInfo(
+        url=f"{cabinet_url(language)}&tab=trade&mode={mode}",
+    ))
 
 
 def sections_app_url(lang: str | None = None) -> str:

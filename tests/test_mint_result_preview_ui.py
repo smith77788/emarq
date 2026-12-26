@@ -160,3 +160,65 @@ async def test_phone_campaign_form_opens_generated_draft_with_cta():
             assert not errors
         finally:
             await browser.close()
+
+
+@pytest.mark.asyncio
+async def test_manual_next_requires_owner_confirmation_on_mobile():
+    from playwright.async_api import async_playwright, expect
+
+    chrome = shutil.which("chromium") or shutil.which("google-chrome")
+    if not chrome:
+        pytest.skip("Chromium required for channel controls")
+    markup = (_UI / "index.html").read_text().replace("/*__CSS__*/", (_UI / "admin.css").read_text())
+    markup = markup.replace("/*__JS__*/", (_UI / "admin.js").read_text())
+    requested = []
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch(executable_path=chrome)
+        try:
+            page = await browser.new_page(viewport={"width": 390, "height": 760}, is_mobile=True)
+            await page.add_init_script("""window.confirmSend=false;
+                window.Telegram={WebApp:{initData:"owner-fixture",
+                showConfirm(text, done){window.confirmText=text;done(window.confirmSend)}}};""")
+
+            async def route_action(route):
+                u = urlsplit(route.request.url)
+                if u.hostname != "mint.fixture.invalid":
+                    return await route.abort()
+                if u.path == "/admin-app":
+                    return await route.fulfill(body=markup, content_type="text/html")
+                action = u.path.rsplit("/", 1)[-1]
+                fixed = {
+                    "me": {"role": "owner", "uid": 42},
+                    "overview": {"macro": {"total": 0}, "new_24h": 0},
+                    "attention": {"items": [], "counts": {}, "complete": True},
+                    "channel": {"connected": True, "enabled": True, "title": "Fixture channel",
+                                "hours": "10:00,18:00", "timezone": "UTC", "posts": [],
+                                "funnel": {"enabled": False, "language": "ru"}},
+                    "channel_metrics": {"items": []},
+                }
+                if action in fixed:
+                    return await route.fulfill(json=fixed[action])
+                if action == "channel_funnel_next":
+                    body = route.request.post_data_json
+                    requested.append(body)
+                    return await route.fulfill(json=(
+                        {"slot": 1800000000, "channel": "Fixture channel", "when": "15.01.2027 10:00",
+                         "zone": "UTC"} if body.get("preview") else {"ok": True, "id": 77}
+                    ))
+                await route.abort()
+
+            await page.route("**/*", route_action)
+            await page.goto("https://mint.fixture.invalid/admin-app")
+            await page.locator("#sec").click()
+            await page.get_by_role("button", name="Канал Очередь публикаций").click()
+            button = page.locator("#chPublishNext")
+            await button.click()
+            await page.wait_for_function("Boolean(window.confirmText)")
+            assert "Fixture channel" in await page.evaluate("window.confirmText")
+            assert len(requested) == 1 and requested[0]["preview"] is True
+            await page.evaluate("window.confirmSend=true")
+            await button.click()
+            await expect(page.locator("#toast")).to_have_text("Публикация отправлена")
+            assert [body["slot"] for body in requested if "slot" in body] == [1800000000]
+        finally:
+            await browser.close()

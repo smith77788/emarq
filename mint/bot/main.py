@@ -318,9 +318,9 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     background_before = set(asyncio.all_tasks())
     from bot.command_menu import ensure_public_commands
     asyncio.create_task(ensure_public_commands(bot), name="public-slash-commands")
-    if extras:  # без надстроек: никаких своих постов в канал и «поводов» лидам — только пуши MINT
-        from bot.editor.service import scheduler as editor_scheduler
-        asyncio.create_task(editor_scheduler(bot))
+    from bot.editor.service import scheduler as editor_scheduler
+    asyncio.create_task(editor_scheduler(bot, legacy_enabled=extras), name="channel_editor")
+    if extras:
         # Автопилот держит вирусный слой сам: сторожевой таймер перезапускает упавшие/зависшие сервисы.
         from bot.league.service import scheduler as league_scheduler
         from bot.floor.engine import loop as hall_loop

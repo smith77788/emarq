@@ -2405,10 +2405,28 @@ async def reg_login(request: web.Request) -> web.Response:
     # the in-chat path (→ cb_trade_start grants the welcome Mints popup), so the
     # lead who returns from the mini-app continues the flow 1:1.
     from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
-    from bot.premium_emoji import ROCKET
-    kb = InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text=t("btn_start_trading", lang=lang), callback_data="trade:start",
-                             style="success", icon_custom_emoji_id=ROCKET)]])
+    from bot.premium_emoji import GIFT, MONEY, ROCKET
+    from bot.editor.store import followup
+
+    rows = [[InlineKeyboardButton(text=t("btn_start_trading", lang=lang), callback_data="trade:start",
+                                  style="success", icon_custom_emoji_id=ROCKET)]]
+    try:
+        action = await asyncio.wait_for(followup(tg_id), timeout=0.5)
+    except Exception:
+        # The registration has already succeeded. Channel context is optional.
+        logger.warning("Could not load channel continuation for successful login")
+        action = None
+    if action == "deposit":
+        rows.append([InlineKeyboardButton(text=t("btn_topup", lang=lang), callback_data="real:start",
+                                         icon_custom_emoji_id=MONEY)])
+    elif action == "referral":
+        rows.append([InlineKeyboardButton(text=t("btn_invite", lang=lang), callback_data="demo:invite",
+                                         icon_custom_emoji_id=GIFT)])
+    elif action and settings.webapp_base:
+        from bot.registration import cabinet_mode_button
+
+        rows.append([cabinet_mode_button(action, lang)])
+    kb = InlineKeyboardMarkup(inline_keyboard=rows)
     from bot import warmup  # лид из разминки → мостик «то же самое на демо $10 000» + снять закреп
     from bot.registration import _attach_reply_kb
 
