@@ -7,7 +7,11 @@
   var tabsEl = document.getElementById("tabs");
   var refreshBtn = document.getElementById("refresh");
   document.getElementById("custody").textContent = T.custody || "";
-  var state = { tab: /[?&]tab=trade\b/.test(location.search) ? "trade" : "profile", data: null };
+  var entry = new URLSearchParams(location.search);
+  var state = { tab: entry.get("tab") === "trade" ? "trade" : "profile", data: null };
+  var requestedMode = entry.get("mode");
+  var initialMode = state.tab === "trade" && ["options", "forex", "futures", "predict", "copy"].includes(requestedMode)
+    ? requestedMode : "options";
 
   function el(tag, cls, text) {
     var n = document.createElement(tag);
@@ -118,7 +122,7 @@
 
 
   // ───────────── Trading mode: digital options (Broker API REST) ─────────────
-  var TR = { acc: "demo", mode: "options", pairs: null, asset: null, duration: null,
+  var TR = { acc: "demo", mode: initialMode, pairs: null, asset: null, duration: null,
              open: [], hist: [], histOffset: 0, histMore: false, timers: [], busy: false };
   var DURATIONS = [15, 30, 60, 120, 180, 300, 600, 900, 1800, 3600];
 

@@ -96,3 +96,23 @@ deposits confirmed by provider postbacks after a start. It does not count
 channel impressions. Uncertain deliveries pause the queue instead of
 resending a potentially published message. An explicit Telegram rate limit
 retries the same slot within its normal publication window.
+
+### Posts grounded in the MINT cabinet
+
+The automatic sequence can send a five-image overview of Digital Options,
+Forex, Futures and Predictions, or a five-image guide to copy trading. The
+guides use the actual cabinet modes and copy sizing choices. Copy trading
+content explicitly describes the real account requirement. Referral content
+uses MINT's reward event, a confirmed first deposit by a referred user.
+References to broker features, for example MT5 or a particular leverage or
+payout, need verified material for a separate announcement.
+
+The album is followed by a reply with tracked buttons because Telegram's
+album method accepts no keyboard. Each market button opens the bot, which
+presents a private Mini App button for the selected mode. The destination
+survives an intervening verified registration. Visits still count once per
+post and lead. Opening a mode never submits a trade.
+
+If an album is accepted but its button message fails, treat the slot as
+uncertain and review the channel. Telegram can accept one part independently,
+so retrying the whole post can publish a duplicate album.

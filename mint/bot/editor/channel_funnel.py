@@ -5,7 +5,7 @@ import json
 import re
 from zoneinfo import ZoneInfo
 
-from bot.editor import campaign_posts, store
+from bot.editor import campaign_posts, product_story, store
 
 
 @dataclass(frozen=True)
@@ -34,7 +34,7 @@ ANGLES = {
             Angle("Копитрейдинг по шагам", "Открой копитрейдинг.\nИзучи историю трейдера.\nПроверь множитель и лимит риска."),
             Angle("Перед первой копией", "Выбери трейдера по истории за период.\nПосмотри на убыточные сделки.\nПроверь доступные настройки риска."),
             Angle("Что меняет множитель", "Проверь размер исходной позиции.\nПосмотри, каким будет размер копии.\nСравни сумму с допустимым для тебя убытком."),
-            Angle("Проверка перед запуском", "Уточни, какие позиции будут копироваться.\nПроверь комиссии и порядок остановки.\nПроверь параметры на учебном счёте, если этот режим доступен."),
+            Angle("Проверка перед запуском", "Уточни, какие позиции будут копироваться.\nПроверь комиссии и порядок остановки.\nПроверь размер позиции на реальном счёте перед подтверждением."),
         )),
         ("referral", (
             Angle("Как пригласить друга", "Скопируй личную ссылку в реферальном разделе. Условия программы можно посмотреть там же."),
@@ -60,7 +60,7 @@ ANGLES = {
             Angle("Copy trading, step by step", "Open copy trading.\nReview the trader’s record.\nCheck the multiplier and risk limits."),
             Angle("Before your first copy", "Review a trader’s record for a period.\nLook at the losing trades.\nCheck the available risk settings."),
             Angle("What the multiplier changes", "Find the source position size.\nCheck the size of the copy.\nCompare that amount with your loss limit."),
-            Angle("Checks before starting", "Confirm which positions will be copied.\nReview fees and stopping rules.\nTest in practice mode when available."),
+            Angle("Checks before starting", "Confirm which positions will be copied.\nReview fees and stopping rules.\nReview size on the real account before confirming."),
         )),
         ("referral", (
             Angle("Invite a friend", "Copy your personal link from the referral section. The program terms are available there."),
@@ -109,6 +109,14 @@ def editorial(language, at, index, slot_count):
     kind, angles = stages[rotation % len(stages)]
     angle = angles[(rotation // len(stages)) % len(angles)]
     campaign = campaign_posts.build(kind, language, {"title": angle.title, "terms": angle.detail})
+    if kind == "feature" and (rotation // len(stages)) % 2 == 0:
+        return product_story.market_story(language), rotation
+    if kind == "copy_guide":
+        return product_story.copy_story(campaign), rotation
+    if kind == "referral":
+        terms = ("Если друг пришёл по твоей ссылке, награда в Минтах начисляется после его первого подтверждённого пополнения. Условия смотри в разделе приглашений."
+                 if language == "ru" else "If a friend joins with your link, the Mints reward follows their first confirmed deposit. See the referral section for terms.")
+        return replace(campaign, caption=f"{campaign.headline}\n\n{terms}"), rotation
     variations = FOLLOW_UP[language]
     lesson_turn = rotation // (len(stages) * len(angles))
     note = variations[(lesson_turn + rotation % len(stages)) % len(variations)]
@@ -168,7 +176,7 @@ async def enqueue_due(cfg, language, now):
     label = "Запись" if language == "ru" else "Edition"
     campaign = replace(campaign, caption=f"{campaign.caption}\n\n{label} {date}")
     # A bonus gets one slot per configured offer, with editorial fallback.
-    offer = live_offer(at, language) if campaign.kind == "feature" else None
+    offer = live_offer(at, language) if campaign.kind in {"feature", "market_grid"} else None
     alternative = None
     if offer:
         promo, key = offer
