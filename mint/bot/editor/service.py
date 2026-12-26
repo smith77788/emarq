@@ -8,8 +8,11 @@ from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 from aiogram.exceptions import TelegramForbiddenError, TelegramBadRequest, TelegramRetryAfter
-from aiogram.types import (BufferedInputFile, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup,
-                           InputMediaPhoto, ReplyParameters)
+from aiogram.types import (
+    BufferedInputFile, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto,
+    InputRichBlockBlockQuotation, InputRichBlockButtons, InputRichBlockParagraph, InputRichBlockPhoto,
+    InputRichBlockSectionHeading, InputRichBlockSlideshow, InputRichMessage, RichMessageButton,
+)
 
 from bot.config import settings
 from bot.editor import campaign_posts, channel_funnel, product_story, store
@@ -82,7 +85,7 @@ def campaign_images(campaign, rotation):
 
 
 def campaign_buttons(post_id, campaign):
-    if not product_story.slides(campaign):
+    if not product_story.sections(campaign):
         return keyboard(post_id, campaign.button)
     default = keyboard(post_id, "Открыть MINT" if campaign.language == "ru" else "Open MINT")
     modes = product_story.allowed_destinations(campaign.kind) if settings.webapp_base else ()
@@ -95,33 +98,43 @@ def campaign_buttons(post_id, campaign):
     ])
 
 
-async def send_story(bot, post, campaign, pictures):
-    """Publish a Telegram album, followed by a linked message with its buttons."""
-    media = [
-        InputMediaPhoto(
-            media=BufferedInputFile(picture, filename=f"mint-story-{i+1}.png"),
-            caption=campaign_posts.telegram_caption(campaign.caption) if i == 0 else None,
-            parse_mode="HTML",
-        )
-        for i, picture in enumerate(pictures)
+def _rich_button(button):
+    return InputRichBlockButtons(
+        buttons=[RichMessageButton(text=button.text, url=button.url, style="success")],
+    )
+
+
+def story_message(post_id, campaign, pictures):
+    """Build the single rich channel message and its native attachments."""
+    photos = [
+        InputRichBlockPhoto(photo=InputMediaPhoto(media=BufferedInputFile(picture, filename=f"mint-{i}.png")))
+        for i, picture in enumerate(pictures, 1)
     ]
-    chat_id = post["chat_id"]
-    buttons = campaign_buttons(post["id"], campaign)
-    sent = await bot.send_media_group(chat_id=chat_id, media=media)
-    if not sent:
-        raise RuntimeError("Telegram did not return album receipts")
-    try:
-        await bot.send_message(
-            chat_id=chat_id,
-            text="Открой нужный раздел в MINT" if campaign.language == "ru" else "Open the right section in MINT",
-            reply_parameters=ReplyParameters(message_id=sent[-1].message_id, allow_sending_without_reply=True),
-            reply_markup=buttons,
-        )
-    except Exception as exc:
-        # The album is already public. Even an explicit rate limit on its
-        # companion must not put the entire publication back in the queue.
-        raise RuntimeError("Album published; companion message unconfirmed") from exc
-    return sent[0]
+    buttons = [row[0] for row in campaign_buttons(post_id, campaign).inline_keyboard]
+    sections = product_story.sections(campaign)
+    blocks = [InputRichBlockSectionHeading(text=campaign.headline, size=2)]
+    intro = InputRichBlockParagraph(text=product_story.introduction(campaign))
+    footer = InputRichBlockBlockQuotation(blocks=[InputRichBlockParagraph(text=product_story.footer(campaign))])
+
+    if campaign.kind == "market_grid":
+        blocks.extend((intro, InputRichBlockSlideshow(blocks=photos)))
+        if len(buttons) == len(sections):
+            for (_, detail), button in zip(sections, buttons, strict=True):
+                blocks.extend((_rich_button(button),
+                               InputRichBlockBlockQuotation(blocks=[InputRichBlockParagraph(text=detail)])))
+        else:
+            blocks.append(_rich_button(buttons[0]))
+        blocks.append(footer)
+    else:
+        blocks.extend((photos[0], intro))
+        for i, ((title, detail), photo) in enumerate(zip(sections, photos[1:], strict=True), 1):
+            blocks.extend((
+                InputRichBlockSectionHeading(text=f"{i:02d}. {title}", size=4),
+                photo,
+                InputRichBlockParagraph(text=detail),
+            ))
+        blocks.extend((footer, _rich_button(buttons[0])))
+    return InputRichMessage(blocks=blocks)
 
 
 async def notify_owner(bot, text):
@@ -157,7 +170,9 @@ async def deliver(bot, post_id=None, *, profit_revision=None, profit_owner=None,
                     return False
                 pictures = await asyncio.to_thread(campaign_images, campaign, rotation)
                 if len(pictures) > 1:
-                    sent = await send_story(bot, post, campaign, pictures)
+                    sent = await bot.send_rich_message(
+                        chat_id=post["chat_id"], rich_message=story_message(post["id"], campaign, pictures),
+                    )
                 else:
                     picture = pictures[0]
                     # Recheck after rendering, so a delayed offer is never sent.

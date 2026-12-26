@@ -63,14 +63,32 @@ def copy_story(campaign):
                    button=mode_label("copy", language))
 
 
+def introduction(campaign):
+    if campaign.kind == "market_grid":
+        return ("Four markets in one account. Choose the one you want to explore."
+                if campaign.language == "en" else "Четыре рынка в одном аккаунте. Выбери, с какого начать.")
+    return ("From choosing a trader to setting your position size. A guide in four steps."
+            if campaign.language == "en" else "От выбора трейдера до настройки размера позиции. Гид в четырёх шагах.")
+
+
+def footer(campaign):
+    return campaign.caption.rsplit("\n\n", 1)[-1]
+
+
+def sections(campaign):
+    if campaign.kind == "market_grid":
+        ru = campaign.language == "ru"
+        return tuple((label, description_ru if ru else description_en)
+                     for label, description_ru, description_en in MARKETS.values())
+    if campaign.kind == "copy_guide":
+        return COPY_STEPS[campaign.language]
+    return ()
+
+
 def slides(campaign):
     """Cover and one illustrated card per real mode or step."""
-    ru = campaign.language == "ru"
-    if campaign.kind == "market_grid":
-        entries = [(label, r if ru else e) for label, r, e in MARKETS.values()]
-    elif campaign.kind == "copy_guide":
-        entries = COPY_STEPS[campaign.language]
-    else:
+    entries = sections(campaign)
+    if not entries:
         return ()
     total = len(entries) + 1
     cover = replace(campaign, badge=f"01/{total:02d} · MINT")

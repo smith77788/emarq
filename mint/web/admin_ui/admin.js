@@ -309,8 +309,21 @@ async function chan(v,active=()=>true){
  };
  function showChannelPost(out,post){
   if(!post)return;
-  const album=post.images.length>1;
-  out.innerHTML=`${album?`<div class="mut">Листай карточки · ${post.images.length}</div>`:""}<div class="ch-preview-images ${album?"ch-preview-album":""}" ${album?'tabindex="0" role="region" aria-label="Альбом публикации"':""}>${post.images.map((png,index)=>`<img alt="Карточка ${index+1}" src="data:image/jpeg;base64,${esc(png)}">`).join("")}</div><div class="ps-body">${esc(post.caption)}</div><div class="ch-preview-actions">${post.buttons.map(text=>`<span>${esc(text)}</span>`).join("")}</div>`;
+  const picture=(png,index)=>`<img alt="Карточка ${index+1}" src="data:image/jpeg;base64,${esc(png)}">`;
+  const actions=labels=>`<div class="ch-preview-actions">${labels.map(text=>`<span>${esc(text)}</span>`).join("")}</div>`;
+  const cover=`<div class="ch-preview-images">${picture(post.images[0],0)}</div>`;
+  const heading=`<h3>${esc(post.title)}</h3>`, intro=`<p>${esc(post.intro)}</p>`, footer=`<blockquote>${esc(post.footer)}</blockquote>`;
+  if(post.format==="copy_guide"){
+   const steps=post.sections.map(([title,detail],i)=>`<section><h4>${String(i+1).padStart(2,"0")}. ${esc(title)}</h4>${picture(post.images[i+1],i+1)}<p>${esc(detail)}</p></section>`).join("");
+   out.innerHTML=`<div class="ch-rich-preview">${heading}${cover}${intro}${steps}${footer}${actions(post.buttons)}</div>`;
+  }else if(post.format==="market_grid"){
+   const slides=`<div class="ch-preview-images ch-preview-slideshow" tabindex="0" role="region" aria-label="Карточки рынков">${post.images.map(picture).join("")}</div>`;
+   const markets=post.buttons.length===post.sections.length?post.sections.map(([,detail],i)=>
+    `${actions([post.buttons[i]])}<blockquote>${esc(detail)}</blockquote>`).join(""):actions(post.buttons);
+   out.innerHTML=`<div class="ch-rich-preview">${heading}${intro}${slides}${markets}${footer}</div>`;
+  }else{
+   out.innerHTML=`${cover}<div class="ps-body">${esc(post.caption)}</div>${actions(post.buttons)}`;
+  }
   out.hidden=false;
  }
  const panel=v.querySelector("#chNextPanel"), send=v.querySelector("#chPublishNext");

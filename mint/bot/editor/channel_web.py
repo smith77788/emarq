@@ -10,7 +10,7 @@ from aiogram.exceptions import TelegramAPIError
 from PIL import Image
 
 from bot import admin_access
-from bot.editor import channel_funnel, store, service
+from bot.editor import channel_funnel, product_story, store, service
 from bot.services import admin_ops, runtime_flags
 
 
@@ -47,8 +47,13 @@ def _publication_preview(post):
             image.save(buffer, "JPEG", quality=87, optimize=True)
         pictures.append(base64.b64encode(buffer.getvalue()).decode("ascii"))
     keyboard = service.campaign_buttons(0, campaign)
-    return {"images": pictures, "caption": campaign.caption,
-            "buttons": [button.text for row in keyboard.inline_keyboard for button in row]}
+    sections = product_story.sections(campaign)
+    preview = {"images": pictures, "caption": campaign.caption,
+               "buttons": [button.text for row in keyboard.inline_keyboard for button in row]}
+    if sections:
+        preview.update(format=campaign.kind, title=campaign.headline, intro=product_story.introduction(campaign),
+                       footer=product_story.footer(campaign), sections=sections)
+    return preview
 
 
 async def handle(action, uid, body):

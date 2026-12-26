@@ -212,7 +212,10 @@ async def test_manual_next_requires_owner_confirmation_on_mobile():
                     return await route.fulfill(json=(
                         {"slot": 1800000000, "channel": "Fixture channel", "when": "15.01.2027 10:00",
                          "zone": "UTC", "revision": "a" * 64,
-                         "post": {"images": [picture, picture], "caption": full_caption, "buttons": ["Открыть MINT"]}}
+                         "post": {"format": "copy_guide", "title": "Копитрейдинг", "intro": full_caption,
+                                  "footer": "Торговля связана с риском.", "images": [picture, picture, picture],
+                                  "sections": [["Открой меню", "Выбери копитрейдинг."], ["Проверь трейдера", "Открой историю."]],
+                                  "buttons": ["Открыть MINT"]}}
                         if body.get("preview") else {"ok": True, "id": 77}
                     ))
                 await route.abort()
@@ -228,10 +231,13 @@ async def test_manual_next_requires_owner_confirmation_on_mobile():
             await expect(button).to_be_visible()
             assert not await page.evaluate("Boolean(window.confirmText)")
             assert len(requested) == 1 and requested[0]["preview"] is True
-            album = page.locator(".ch-preview-album")
-            await expect(album.locator("img")).to_have_count(2)
-            assert await album.evaluate("el => el.scrollWidth > el.clientWidth")
-            await expect(page.locator("#chNextPreview .ps-body")).to_have_text(full_caption)
+            preview = page.locator("#chNextPreview .ch-rich-preview")
+            await expect(preview.locator("img")).to_have_count(3)
+            await expect(preview.locator("section h4")).to_have_text(["01. Открой меню", "02. Проверь трейдера"])
+            assert await preview.locator("section img").evaluate_all(
+                "images => images[1].getBoundingClientRect().top > images[0].getBoundingClientRect().bottom"
+            )
+            await expect(preview.locator("p").first).to_have_text(full_caption)
             await expect(page.locator("#chNextPreview .ch-preview-actions")).to_have_text("Открыть MINT")
             await button.click()
             assert "Fixture channel" in await page.evaluate("window.confirmText")
