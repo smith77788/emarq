@@ -58,8 +58,8 @@ def copy_story(campaign, *, mirror=False):
     language = campaign.language
     steps = COPY_STEPS[language]
     lines = "\n".join(f"{i}. {head}" for i, (head, _) in enumerate(steps, 1))
-    footer = ("Хочешь повторить настройки? Открой копитрейдинг и пройди шаги выше 👇"
-              if language == "ru" else "Want to copy the setup? Open Copy Trading and follow the steps above 👇")
+    footer = ("Копитрейдинг использует реальный счёт. Хочешь повторить настройки? Открой раздел и пройди шаги выше 👇"
+              if language == "ru" else "Copy trading uses a real account. Want to copy the setup? Open the section and follow the steps above 👇")
     button = COMMUNITY_CTA[language]["mirror" if mirror else "copy"]
     return replace(campaign, caption="\n\n".join((campaign.headline, lines, footer)), button=button)
 

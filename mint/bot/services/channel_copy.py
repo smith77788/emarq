@@ -130,7 +130,9 @@ def series_caption(s: Summary, lang: str = "en", shown: int = 3, *, demo_note: b
         lines.append(f"Серия бота{acc} — от входа до закрытия"
                      + (", минусы тоже на картинке." if whole and s.losses else "."))
         lines += _demo_note(s, lang, demo_note)
-        lines += ["", "👇 Хочешь попробовать? Запусти автотрейд на демо. Готов к реальному счёту — внеси депозит."]
+        cta = ("👇 Хочешь попробовать? Запускай бота и смотри свою статистику." if s.demo
+               else "👇 Хочешь попробовать? Запусти автотрейд на демо. Готов к реальному счёту — внеси депозит.")
+        lines += ["", cta]
     else:
         tail = "Zero losses." if not s.losses else f"{s.losses} lost."
         lines = [f"{_head(s)}<b>{net}. {trades_word(s.n, lang).capitalize()}. {tail}</b>",
@@ -143,7 +145,8 @@ def series_caption(s: Summary, lang: str = "en", shown: int = 3, *, demo_note: b
         lines.append(f"The bot's series{acc}, entry to close"
                      + (", losses on the card too." if whole and s.losses else "."))
         lines += _demo_note(s, lang, demo_note)
-        lines += ["", "Want in? Start with the demo 👇"]
+        cta = "Want in? Open MINT and try the setup 👇" if s.demo else "Want in? Start with the demo 👇"
+        lines += ["", cta]
     return _with_risk(lines, lang)
 
 

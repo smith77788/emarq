@@ -79,7 +79,10 @@ class Autoposts(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(args[0], CH)
         urls = [b.url for row in kw["reply_markup"].inline_keyboard for b in row]
         self.assertEqual(urls, ["https://t.me/our_bot?start=channel", "https://bdclick.app/smart/OURS"])
-        self.assertIn("risk", args[1].lower())
+        self.assertIn("demo", args[1].lower())
+        labels = [b.text for row in kw["reply_markup"].inline_keyboard for b in row]
+        self.assertTrue(labels[0].endswith("LET'S GO"))
+        self.assertTrue(labels[1].endswith("SIGN ME UP"))
         self.assertEqual(await cp.tick(self.bot, kyiv(2026, 12, 10, 13, 0)), [])   # outside every window
 
     async def test_one_rhythm_with_the_autopilot(self):
@@ -243,8 +246,9 @@ class Autoposts(unittest.IsolatedAsyncioTestCase):
         args, kw = self.bot.send_message.await_args
         self.assertIn('<tg-emoji emoji-id="', args[1])
         btn = kw["reply_markup"].inline_keyboard[0][0]
-        self.assertEqual(btn.icon_custom_emoji_id, "5445284980978621387")   # the product's one rocket
-        self.assertFalse(btn.text.startswith("🚀"), btn.text)
+        from bot import premium_emoji as pe
+        self.assertEqual(btn.icon_custom_emoji_id, pe.GREEN)
+        self.assertEqual(btn.text, "LET'S GO")
 
     async def test_premium_refused_falls_back_to_plain(self):
         from aiogram.exceptions import TelegramBadRequest
@@ -257,7 +261,7 @@ class Autoposts(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("tg-emoji", args[1])
         btn = kw["reply_markup"].inline_keyboard[0][0]
         self.assertIsNone(btn.icon_custom_emoji_id)
-        self.assertTrue(btn.text.startswith("🚀"), btn.text)
+        self.assertEqual(btn.text, "🟢 LET'S GO")
 
     async def test_several_targets_each_once_in_own_language(self):
         settings.channel_posts_targets = "-1003000000001:ru, @our_channel_en:en, junk"
@@ -265,8 +269,8 @@ class Autoposts(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await cp.tick(self.bot, now), [("morning", "posted"), ("morning", "posted")])
         sent = {c.args[0]: c.args[1] for c in self.bot.send_message.await_args_list}
         self.assertEqual(set(sent), {-1003000000001, "@our_channel_en"})
-        self.assertIn("риск", sent[-1003000000001].lower())
-        self.assertIn("risk", sent["@our_channel_en"].lower())
+        self.assertIn("демо", sent[-1003000000001].lower())
+        self.assertIn("demo", sent["@our_channel_en"].lower())
         self.assertEqual(await cp.tick(self.bot, now + 60), [("morning", "duplicate"), ("morning", "duplicate")])
 
     async def test_one_target_failing_does_not_block_another(self):
