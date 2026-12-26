@@ -138,3 +138,16 @@ svg text{fill:var(--mut);font-size:9px}
 .ch-queue-schedule{margin-top:8px}
 .ch-queue-post textarea{min-height:86px}
 .ch-queue-post [hidden]{display:none!important}
+
+.ch-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:10px 0;border:1px solid var(--line);border-radius:12px;padding:4px;background:var(--card)}
+.ch-tabs button{border:0;padding:9px 4px}
+.ch-tabs button[aria-pressed="true"]{background:#21443a;color:#a6f3cd}
+[data-channel-panel][hidden]{display:none!important}
+.ch-quick{margin-bottom:10px}
+.ch-quick h2{margin:0;color:#e2fff1}
+.ch-quick-primary{display:grid;gap:4px;text-align:left;min-height:70px;background:#246348;color:#f3fff7;border:1px solid #408b68}
+.ch-quick-primary span{font-size:.85rem;font-weight:400;color:#dcf6ea}
+.ch-quick-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.ch-quick details summary,.ch-secondary summary{cursor:pointer;color:var(--mut)}
+.ch-quick [role="status"]:empty{display:none}
+.ch-secondary{margin-bottom:10px}

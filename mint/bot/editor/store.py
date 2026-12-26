@@ -28,6 +28,10 @@ CREATE TABLE IF NOT EXISTS editor_funnel_policy (
  chat_id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL,
  enabled INTEGER NOT NULL DEFAULT 0, language TEXT NOT NULL DEFAULT 'ru'
 );
+CREATE TABLE IF NOT EXISTS editor_quick_draft (
+ chat_id INTEGER NOT NULL, request_id TEXT NOT NULL, post_id INTEGER NOT NULL,
+ PRIMARY KEY(chat_id, request_id)
+);
 CREATE TABLE IF NOT EXISTS editor_funnel_retry (
  post_id INTEGER PRIMARY KEY, retry_at INTEGER NOT NULL
 );
@@ -130,6 +134,38 @@ async def funnel_policy(cfg):
 def funnel_revision(chat_id, due_at, body, media):
     content = json.dumps([chat_id, due_at, body, media], ensure_ascii=False)
     return hashlib.sha256(content.encode()).hexdigest()
+
+
+async def quick_draft(cfg, request_id, body, media):
+    """Persist one manual draft per preview, without occupying an auto slot."""
+    async with connection() as db:
+        await db.execute("BEGIN IMMEDIATE")
+        current = await (await db.execute(
+            "SELECT 1 FROM editor_channel WHERE id=1 AND chat_id=? AND owner_id=?",
+            (cfg["chat_id"], cfg["owner_id"]),
+        )).fetchone()
+        if not current:
+            return None
+        existing = await (await db.execute(
+            "SELECT p.* FROM editor_quick_draft q JOIN editor_post p ON p.id=q.post_id "
+            "WHERE q.chat_id=? AND q.request_id=?", (cfg["chat_id"], request_id),
+        )).fetchone()
+        if existing:
+            return dict(existing) if (existing["body"], existing["media_id"]) == (body, media) else None
+        now = int(time.time())
+        due_at = now
+        while due_at % 60 == 0 or await (await db.execute(
+            "SELECT 1 FROM editor_post WHERE chat_id=? AND due_at=?", (cfg["chat_id"], due_at),
+        )).fetchone():
+            due_at += 1
+        cursor = await db.execute(
+            "INSERT INTO editor_post(chat_id,body,category,due_at,created_at,status,media_type,media_id) "
+            "VALUES(?,?,'funnel',?,?,'draft','funnel',?)", (cfg["chat_id"], body, due_at, now, media),
+        )
+        row = await (await db.execute("SELECT * FROM editor_post WHERE id=?", (cursor.lastrowid,))).fetchone()
+        await db.execute("INSERT INTO editor_quick_draft VALUES(?,?,?)", (cfg["chat_id"], request_id, row["id"]))
+        await db.commit()
+        return dict(row)
 
 
 async def enqueue_funnel(cfg, due_at, body, media, *, offer=None, manual=False, expected_revision=None):
@@ -248,7 +284,7 @@ async def claim(post_id=None, now=None, *, profit_revision=None, profit_owner=No
             allow_funnel = True
         if manual_binding_owner is not None:
             if (post_id is None or cfg["owner_id"] != manual_binding_owner or not row
-                    or row["media_type"] != "funnel" or row["status"] != "queued"):
+                    or row["media_type"] != "funnel" or row["status"] not in {"queued", "draft"}):
                 return None
             if manual_revision is not None:
                 revision = funnel_revision(row["chat_id"], row["due_at"], row["body"], row["media_id"])
@@ -276,7 +312,7 @@ async def claim(post_id=None, now=None, *, profit_revision=None, profit_owner=No
         return dict(row) if row else None
 
 
-async def retry_funnel(post_id, retry_at):
+async def retry_funnel(post_id, retry_at, *, status="queued"):
     """An explicit rate limit permits retrying the same slot without a new post."""
     async with connection() as db:
         await db.execute("BEGIN IMMEDIATE")
@@ -284,7 +320,7 @@ async def retry_funnel(post_id, retry_at):
             "INSERT INTO editor_funnel_retry VALUES(?,?) ON CONFLICT(post_id) "
             "DO UPDATE SET retry_at=excluded.retry_at", (post_id, retry_at),
         )
-        await db.execute("UPDATE editor_post SET status='queued' WHERE id=? AND status='sending'", (post_id,))
+        await db.execute("UPDATE editor_post SET status=? WHERE id=? AND status='sending'", (status, post_id))
         await db.commit()
 
 
