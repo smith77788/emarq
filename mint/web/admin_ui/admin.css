@@ -113,3 +113,9 @@ svg text{fill:var(--mut);font-size:9px}
 .ps-trade .sd.up{color:var(--ok)}.ps-trade .sd.dn{color:var(--bad)}
 
 .ps-campaign-cta:not([hidden]){background:#246c48;color:#f3fff8;border-color:#3a8a60;font-weight:700}
+
+.ch-post-preview{display:grid;gap:10px;border-radius:14px;overflow:hidden;background:#1b2532;padding:10px}
+.ch-preview-images{display:grid;gap:6px}
+.ch-preview-images img{display:block;width:100%;height:auto;border-radius:8px}
+.ch-preview-actions{display:grid;gap:6px}
+.ch-preview-actions span{padding:9px;border-radius:8px;background:#246c48;color:#f3fff8;text-align:center;font-weight:700}

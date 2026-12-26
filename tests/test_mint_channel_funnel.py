@@ -265,6 +265,7 @@ async def test_owner_can_send_next_slot_early_even_when_automation_is_off(reques
     monkeypatch.setattr(admin_access, "audit", AsyncMock())
     bot = SimpleNamespace(
         send_photo=AsyncMock(return_value=SimpleNamespace(message_id=100)),
+        get_chat_member=AsyncMock(return_value=SimpleNamespace(status="member")),
         session=SimpleNamespace(close=AsyncMock()),
     )
     monkeypatch.setattr(admin_ops, "_bot", lambda: bot)
@@ -297,3 +298,84 @@ async def test_owner_can_send_next_slot_early_even_when_automation_is_off(reques
     await store.enable(False)
     assert "error" in await channel_web.handle("channel_funnel_next", owner, {"slot": next_preview["slot"]})
     bot.send_photo.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_connected_channel_uses_verified_publishing_rights_and_full_preview(request, monkeypatch, tmp_path):
+    from base64 import b64decode
+    from io import BytesIO
+    from PIL import Image
+
+    mint = request.getfixturevalue("oauth")
+    from bot import admin_access
+    from bot.editor import channel_web, service, store
+    from bot.services import admin_data, admin_ops, channel_posts, runtime_flags
+
+    saved_owner, publisher, chat_id, bot_id = 42, 43, -10042, 99
+    moment = datetime(2027, 1, 7, 9, tzinfo=timezone.utc)
+    clock = SimpleNamespace(time=moment.timestamp)
+    monkeypatch.setattr(channel_web, "datetime", SimpleNamespace(now=lambda tz: moment.astimezone(tz)))
+    monkeypatch.setattr(service, "time", clock)
+    monkeypatch.setattr(store, "time", clock)
+    monkeypatch.setattr(store, "_db_file", lambda: str(tmp_path / "channel-access.db"))
+    monkeypatch.setattr(mint.settings, "bot_public_url", "https://t.me/FixtureMINTBot")
+    monkeypatch.setattr(runtime_flags, "pushes_halted", lambda: False)
+    monkeypatch.setattr(channel_posts, "promo", lambda: None)
+    monkeypatch.setattr(admin_access, "allowed", AsyncMock(return_value=True))
+    monkeypatch.setattr(admin_access, "audit", AsyncMock())
+
+    rights = {publisher: True, bot_id: True}
+
+    async def member(channel, uid):
+        assert channel == chat_id
+        return SimpleNamespace(status="administrator", can_post_messages=rights.get(uid, False))
+
+    bot = SimpleNamespace(
+        get_chat_member=AsyncMock(side_effect=member),
+        get_me=AsyncMock(return_value=SimpleNamespace(id=bot_id)),
+        send_photo=AsyncMock(return_value=SimpleNamespace(message_id=711)),
+        session=SimpleNamespace(close=AsyncMock()),
+    )
+    monkeypatch.setattr(admin_ops, "_bot", lambda: bot)
+
+    await store.init()
+    await store.attach(chat_id, saved_owner, "Existing channel")
+    await store.enable(True)
+    await store.schedule("UTC", "10:00,18:00")
+    assert (await channel_web.handle("channel_funnel", publisher, {"enabled": True, "language": "ru"}))["ok"]
+    assert (await store.channel())["owner_id"] == saved_owner
+
+    # A previously seeded template stays in the database, while active views
+    # contain the full text of usable owner drafts and the actual next creative.
+    at = int(datetime(2027, 1, 7, 10, tzinfo=timezone.utc).timestamp())
+    await store.enqueue(chat_id, "old template", "education", at, template_id=9)
+    body = "Сохранённый " + "длинный текст. " * 26 + "Конец."
+    await store.enqueue(chat_id, f"<b>{body}</b>", "custom", at+180, status="draft")
+    dashboard = await admin_data.channel()
+    assert [post["preview"] for post in dashboard["posts"]] == [body]
+
+    preview = await channel_web.handle("channel_funnel_next", publisher, {"preview": True, "render": True})
+    assert preview["channel"] == "Existing channel"
+    assert preview["post"]["caption"].endswith("07.01.2027 · 09:00")
+    assert preview["post"]["buttons"] == ["Открыть MINT"]
+    with Image.open(BytesIO(b64decode(preview["post"]["images"][0]))) as image:
+        assert image.size == (800, 450)
+    bot.send_photo.assert_not_awaited()
+
+    rights[bot_id] = False
+    denied = await channel_web.handle("channel_funnel_next", publisher, {"slot": preview["slot"]})
+    assert "Дай боту право" in denied["error"]
+    rights[bot_id] = True
+    rights[publisher] = False
+    denied = await channel_web.handle("channel_funnel_next", publisher, {"slot": preview["slot"]})
+    assert "этому аккаунту нужно право" in denied["error"]
+    bot.send_photo.assert_not_awaited()
+
+    rights[publisher] = True
+    result = await channel_web.handle("channel_funnel_next", publisher, {"slot": preview["slot"]})
+    assert result["ok"]
+    bot.send_photo.assert_awaited_once()
+    assert bot.send_photo.await_args.kwargs["chat_id"] == chat_id
+    assert preview["post"]["caption"].splitlines()[-1] in bot.send_photo.await_args.kwargs["caption"]
+    assert (await store.channel())["owner_id"] == saved_owner
+    admin_access.audit.assert_any_await(publisher, "channel_funnel_send_now", result["id"])

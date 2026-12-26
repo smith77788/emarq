@@ -70,15 +70,33 @@ def keyboard(post_id, caption=None):
     ])
 
 
-async def send_story(bot, post, campaign, rotation, edition, theme, slides):
-    """Publish a Telegram album, followed by a linked message with its buttons."""
-    def render_slides():
-        return [
-            campaign_posts.artwork(slide, theme, edition=edition, creative=rotation + i, subtitle=subtitle)
-            for i, (slide, subtitle) in enumerate(slides)
-        ]
+def campaign_images(campaign, rotation, edition):
+    """Used by the Telegram sender and the owner preview."""
+    themes = ("premium", "neon", "terminal", "gold", "minimal")
+    theme = themes[rotation % len(themes)]
+    slides = product_story.slides(campaign) or [(campaign, "")]
+    return [
+        campaign_posts.artwork(slide, theme, edition=edition, creative=rotation + i, subtitle=subtitle)
+        for i, (slide, subtitle) in enumerate(slides)
+    ]
 
-    pictures = await asyncio.to_thread(render_slides)
+
+def campaign_buttons(post_id, campaign):
+    if not product_story.slides(campaign):
+        return keyboard(post_id, campaign.button)
+    default = keyboard(post_id, "Открыть MINT" if campaign.language == "ru" else "Open MINT")
+    modes = product_story.allowed_destinations(campaign.kind) if settings.webapp_base else ()
+    if not modes:
+        return default
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text=product_story.mode_label(mode, campaign.language), style="success",
+                             url=f"{default.inline_keyboard[0][0].url}_{mode}")]
+        for mode in modes
+    ])
+
+
+async def send_story(bot, post, campaign, pictures):
+    """Publish a Telegram album, followed by a linked message with its buttons."""
     media = [
         InputMediaPhoto(
             media=BufferedInputFile(picture, filename=f"mint-story-{i+1}.png"),
@@ -88,13 +106,7 @@ async def send_story(bot, post, campaign, rotation, edition, theme, slides):
         for i, picture in enumerate(pictures)
     ]
     chat_id = post["chat_id"]
-    default = keyboard(post["id"], "Открыть MINT" if campaign.language == "ru" else "Open MINT")
-    modes = product_story.allowed_destinations(campaign.kind) if settings.webapp_base else ()
-    buttons = InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text=product_story.mode_label(mode, campaign.language), style="success",
-                             url=f"{default.inline_keyboard[0][0].url}_{mode}")]
-        for mode in modes
-    ]) if modes else default
+    buttons = campaign_buttons(post["id"], campaign)
     sent = await bot.send_media_group(chat_id=chat_id, media=media)
     if not sent:
         raise RuntimeError("Telegram did not return album receipts")
@@ -121,7 +133,7 @@ async def notify_owner(bot, text):
             log.warning('Could not notify channel owner')
 
 
-async def deliver(bot, post_id=None, *, profit_revision=None, profit_owner=None, allow_legacy=None, manual_owner=None):
+async def deliver(bot, post_id=None, *, profit_revision=None, profit_owner=None, allow_legacy=None, manual_binding_owner=None):
     from bot.services.runtime_flags import pushes_halted
 
     if pushes_halted():
@@ -129,7 +141,7 @@ async def deliver(bot, post_id=None, *, profit_revision=None, profit_owner=None,
     allow_legacy = settings.editor_posts_enabled if allow_legacy is None else allow_legacy
     async with _publish_lock:
         post = await store.claim(post_id, profit_revision=profit_revision, profit_owner=profit_owner,
-                                 allow_legacy=allow_legacy, allow_funnel=True, manual_owner=manual_owner)
+                                 allow_legacy=allow_legacy, allow_funnel=True, manual_binding_owner=manual_binding_owner)
         if post is None:
             return False
         try:
@@ -141,14 +153,11 @@ async def deliver(bot, post_id=None, *, profit_revision=None, profit_owner=None,
                 if campaign.expires and campaign.expires <= time.time():
                     await store.finish(post["id"], "missed", error="offer expired")
                     return False
-                themes = ("premium", "neon", "terminal", "gold", "minimal")
-                theme = themes[rotation % len(themes)]
-                slides = product_story.slides(campaign)
-                if slides:
-                    sent = await send_story(bot, post, campaign, rotation, edition, theme, slides)
+                pictures = await asyncio.to_thread(campaign_images, campaign, rotation, edition)
+                if len(pictures) > 1:
+                    sent = await send_story(bot, post, campaign, pictures)
                 else:
-                    picture = await asyncio.to_thread(campaign_posts.artwork, campaign, theme,
-                                                      edition=edition, creative=rotation)
+                    picture = pictures[0]
                     # Recheck after rendering, so a delayed offer is never sent.
                     if campaign.expires and campaign.expires <= time.time():
                         await store.finish(post["id"], "missed", error="offer expired")
@@ -158,7 +167,7 @@ async def deliver(bot, post_id=None, *, profit_revision=None, profit_owner=None,
                         caption=campaign_posts.telegram_caption(
                             campaign.caption, code=campaign.badge if campaign.expires else "",
                         ), parse_mode="HTML",
-                        reply_markup=keyboard(post["id"], campaign.button),
+                        reply_markup=campaign_buttons(post["id"], campaign),
                     )
             elif post.get('media_type') == 'photo':
                 sent = await bot.send_photo(post['chat_id'], post['media_id'], caption=post['body'], parse_mode='HTML', reply_markup=kb)

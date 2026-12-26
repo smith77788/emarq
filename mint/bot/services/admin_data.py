@@ -172,12 +172,18 @@ async def channel() -> dict:
     cfg = await store.channel()
     if not cfg:
         return {"connected": False}
+    from bot.services.post_edit import plain
+
+    policy = await store.funnel_policy(cfg)
+    funnel_enabled = bool(policy and policy["enabled"])
     async with connection() as db:
         rows = await (await db.execute(
-            "SELECT id,status,due_at,substr(body,1,160) AS preview FROM editor_post WHERE chat_id=? "
-            "AND status IN ('queued','draft','failed','uncertain') ORDER BY due_at,id LIMIT 30",
-            (cfg["chat_id"],))).fetchall()
-    policy = await store.funnel_policy(cfg)
+            "SELECT id,status,due_at,body,media_type FROM editor_post WHERE chat_id=? "
+            "AND status IN ('queued','draft','failed','uncertain') "
+            "AND NOT (? AND status='queued' AND template_id IS NOT NULL) ORDER BY due_at,id LIMIT 30",
+            (cfg["chat_id"], funnel_enabled))).fetchall()
+    posts = [{"id": r["id"], "status": r["status"], "due_at": r["due_at"], "media_type": r["media_type"],
+              "preview": r["body"] if r["media_type"] == "funnel" else plain(r["body"])} for r in rows]
     return {"connected": True, "title": cfg["title"], "enabled": bool(cfg["enabled"]),
             "funnel": {"enabled": bool(policy and policy["enabled"]), "language": policy["language"] if policy else "ru"},
-            "timezone": cfg["timezone"], "hours": cfg["hours"], "posts": [dict(r) for r in rows]}
+            "timezone": cfg["timezone"], "hours": cfg["hours"], "posts": posts}
