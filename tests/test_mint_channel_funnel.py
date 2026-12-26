@@ -30,7 +30,7 @@ async def test_channel_funnel_claim_rotation_pause_and_attribution(request, monk
         await db.executescript(LEADS_SCHEMA)
 
     # Use a fixed day and align the editor, SQLite and rate-limit clock.
-    now = datetime(2027, 1, 5, 10, 1, tzinfo=timezone.utc)
+    now = datetime(2027, 1, 6, 10, 1, tzinfo=timezone.utc)
     clock = SimpleNamespace(time=lambda: now.timestamp())
     monkeypatch.setattr(store, "time", clock)
     monkeypatch.setattr(service, "time", clock)
@@ -124,3 +124,119 @@ async def test_bonus_requires_live_terms_and_is_reserved_once(request, monkeypat
     assert await store.followup(999) is None
     assert channel_funnel.live_offer(now + timedelta(days=30), "en") is None
     assert await channel_funnel.enqueue_due(cfg, "en", now) is None
+
+
+@pytest.mark.asyncio
+async def test_market_album_publishes_four_tracked_routes(request, monkeypatch, tmp_path):
+    mint = request.getfixturevalue("oauth")
+    from bot.editor import channel_funnel, product_story, service, store
+    from bot.registration import cabinet_mode_button
+    from bot.services import runtime_flags
+
+    moment = int(datetime(2027, 1, 7, 10, 0, tzinfo=timezone.utc).timestamp())
+    clock = SimpleNamespace(time=lambda: moment)
+    monkeypatch.setattr(store, "_db_file", lambda: str(tmp_path / "album.db"))
+    monkeypatch.setattr(store, "time", clock)
+    monkeypatch.setattr(service, "time", clock)
+    monkeypatch.setattr(runtime_flags, "pushes_halted", lambda: False)
+    monkeypatch.setattr(mint.settings, "bot_public_url", "https://t.me/FixtureMINTBot")
+    monkeypatch.setattr(mint.settings, "webapp_base", "https://mint.fixture.invalid")
+
+    await store.init()
+    await store.attach(-10042, 42, "Fixture")
+    await store.enable(True)
+    await store.configure_funnel(-10042, 42, True, "ru")
+    cfg = await store.channel()
+    campaign = product_story.market_story("ru")
+    data = channel_funnel.packed(campaign, 41, "07.01.2027 · 10:00")
+    post_id = await store.enqueue_funnel(cfg, moment, campaign.caption, data)
+    receipts = [SimpleNamespace(message_id=10+i) for i in range(5)]
+    bot = SimpleNamespace(send_media_group=AsyncMock(return_value=receipts), send_message=AsyncMock())
+    assert await service.deliver(bot, allow_legacy=False)
+    assert await store.enqueue_funnel(cfg, moment, campaign.caption, data) is None
+    media = bot.send_media_group.await_args.kwargs["media"]
+    assert len(media) == 5 and len({entry.media.data for entry in media}) == 5
+    assert "Digital Options" in media[0].caption
+    actions = bot.send_message.await_args.kwargs["reply_markup"].inline_keyboard
+    assert [row[0].text for row in actions] == ["Digital Options", "Forex", "Futures", "Predictions"]
+    for mode, row in zip(product_story.MARKETS, actions, strict=True):
+        payload = row[0].url.split("start=")[1]
+        assert payload == f"bbch_{post_id}_{mode}"
+        assert await store.visit(payload, 123) == mode
+        assert await store.followup(123) == mode
+        assert cabinet_mode_button(mode, "ru").web_app.url.endswith(f"&tab=trade&mode={mode}")
+    assert (await store.metrics(-10042))[0]["visitors"] == 1
+    assert await store.visit(f"bbch_{post_id}_copy", 123) is None
+    assert await store.followup(123) == "predict"
+
+    # A rejection of the companion cannot send the album a second time.
+    second = await store.enqueue_funnel(cfg, moment-20, campaign.caption, data)
+    from aiogram.methods import SendMessage
+    bot.send_message.side_effect = TelegramRetryAfter(
+        method=SendMessage(chat_id=-10042, text="fixture"), message="rate limit", retry_after=5)
+    assert not await service.deliver(bot, allow_legacy=False)
+    assert not await service.deliver(bot, allow_legacy=False)
+    assert bot.send_media_group.await_count == 2
+    posts = {x["id"]: x for x in await store.metrics(-10042)}
+    assert posts[second]["status"] == "uncertain"
+    assert not (await store.channel())["enabled"]
+
+
+def test_copy_story_uses_real_cabinet_terms(request):
+    request.getfixturevalue("oauth")
+    from bot.editor import campaign_posts, product_story
+
+    for lang, title, text in (("ru", "Перед запуском", "Реально поддерживаемые настройки."),
+                              ("en", "Before starting", "Supported settings.")):
+        post = campaign_posts.Campaign("copy_guide", lang, title, title, "", text, "Open", None)
+        story = product_story.copy_story(post)
+        cards = product_story.slides(story)
+        assert len(cards) == 5 and product_story.allowed_destinations(story.kind) == ("copy",)
+        assert ("реальный счёт" if lang == "ru" else "real account") in story.caption
+        assert all(card.headline and card.badge for card, _ in cards)
+        assert all(detail for _, detail in cards[1:])
+
+
+@pytest.mark.asyncio
+async def test_market_link_selects_cabinet_mode_without_submitting_order(request):
+    import shutil
+    from urllib.parse import urlsplit
+
+    from playwright.async_api import async_playwright, expect
+
+    request.getfixturevalue("oauth")
+    from web import cabinet_app
+
+    browser_path = shutil.which("chromium") or shutil.which("google-chrome")
+    if not browser_path:
+        pytest.skip("Chromium required for channel entry check")
+    markup = cabinet_app.render_page("en")
+    labels = cabinet_app.texts("en")
+    async with async_playwright() as driver:
+        browser = await driver.chromium.launch(executable_path=browser_path)
+        try:
+            page = await browser.new_page(viewport={"width": 390, "height": 760}, is_mobile=True)
+            await page.add_init_script('window.Telegram={WebApp:{initData:"synthetic",ready(){},expand(){}}}')
+            calls = []
+
+            async def route_request(route):
+                url = urlsplit(route.request.url)
+                if url.hostname != "mint.fixture.invalid":
+                    return await route.abort()
+                if url.path == "/cabinet":
+                    return await route.fulfill(body=markup, content_type="text/html")
+                action = url.path.rsplit("/", 1)[-1]
+                calls.append(action)
+                return await route.fulfill(json={"ok": True, "account": {}, "pairs": [], "leaders": [],
+                                                "events": [], "items": [], "trades": []})
+
+            await page.route("**/*", route_request)
+            for value, label in (("forex", "mode_forex"), ("futures", "mode_futures"),
+                                 ("predict", "mode_predict"), ("copy", "mode_copy"),
+                                 ("unknown", "mode_options")):
+                await page.goto(f"https://mint.fixture.invalid/cabinet?tab=trade&mode={value}")
+                chosen = page.locator(".modes [aria-pressed=true]")
+                await expect(chosen).to_have_text(labels[label])
+            assert not {"open", "fx_order", "fu_open", "pr_order", "copy_start"}.intersection(calls)
+        finally:
+            await browser.close()

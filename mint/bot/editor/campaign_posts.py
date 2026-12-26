@@ -29,6 +29,7 @@ ART_DIR = Path(__file__).resolve().parents[1] / "assets" / "campaigns"
 SCENES = {
     "promo_bonus": "bonus", "promo_reminder": "reminder", "contest": "contest",
     "feature": "feature", "mini_app": "platform", "referral": "referral", "copy_guide": "copy_guide",
+    "market_grid": "feature",
 }
 COLORS = {
     "premium": "#77F6C3", "neon": "#62F5DF", "minimal": "#E6F2EE",
@@ -168,7 +169,7 @@ def telegram_caption(text, *, code=""):
     return f"<b>{escape(headline, quote=False)}</b>{newline}{escaped}"
 
 
-def artwork(campaign, theme, *, edition='', creative=0):
+def artwork(campaign, theme, *, edition='', creative=0, subtitle=''):
     """Overlay exact campaign text on an original 16:9 MINT scene."""
     scene = SCENES[campaign.kind]
     with Image.open(ART_DIR / f"{scene}.jpg") as source:
@@ -222,6 +223,12 @@ def artwork(campaign, theme, *, edition='', creative=0):
             draw.text((60 + x_offset, baseline), line, font=fit(draw, line, 545, title_size),
                       fill=accent if i == len(lines) - 1 else white)
             baseline += title_size + 12
+    if subtitle:
+        size = 28
+        while size > 20 and len(wrap(draw, subtitle, 520, font(size))) > 2:
+            size -= 2
+        for index, line in enumerate(wrap(draw, subtitle, 520, font(size))):
+            draw.text((60 + x_offset, 510 + 32 * index), line, font=font(size), fill=muted)
     if edition:
         draw.rounded_rectangle((58 + x_offset, 604, 375 + x_offset, 646), radius=10, fill="#092520", outline="#285b4c")
         draw.text((75 + x_offset, 614), edition, font=font(18, True), fill=muted)

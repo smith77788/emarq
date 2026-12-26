@@ -1,6 +1,7 @@
 """Durable editorial queue. Uncertain deliveries require review, never blind retry."""
 import time
 import json
+import re
 from sqlite3 import OperationalError
 import hashlib
 import hmac
@@ -36,6 +37,7 @@ CREATE TABLE IF NOT EXISTS editor_funnel_offer (
 );
 CREATE TABLE IF NOT EXISTS editor_visit (
  post_id INTEGER NOT NULL, tg_id INTEGER NOT NULL, first_at INTEGER NOT NULL,
+ mode TEXT,
  PRIMARY KEY(post_id,tg_id)
 );
 CREATE INDEX IF NOT EXISTS editor_visit_lead ON editor_visit(tg_id,first_at);
@@ -57,6 +59,9 @@ async def init():
             await db.execute("ALTER TABLE editor_post ADD COLUMN media_type TEXT")
         if 'media_id' not in columns:
             await db.execute("ALTER TABLE editor_post ADD COLUMN media_id TEXT")
+        visit_columns = {r[1] for r in await (await db.execute("PRAGMA table_info(editor_visit)")).fetchall()}
+        if "mode" not in visit_columns:
+            await db.execute("ALTER TABLE editor_visit ADD COLUMN mode TEXT")
         await db.execute("UPDATE editor_post SET status='uncertain',error='restart during delivery' WHERE status='sending'")
         await db.execute("UPDATE editor_channel SET enabled=0 WHERE EXISTS(SELECT 1 FROM editor_post WHERE status='uncertain')")
         await db.commit()
@@ -231,10 +236,15 @@ async def finish(post_id, status, message_id=None, error=None):
         await db.commit()
 
 
-def _entry_action(row, now):
+def _entry_action(row, now, mode=None):
     if row["category"] not in {"funnel_bonus", "funnel"}:
         return None
     spec = json.loads(row["media_id"])
+    if mode:
+        from bot.editor.product_story import allowed_destinations
+
+        if mode in allowed_destinations(spec["kind"]):
+            return mode
     if row["category"] == "funnel_bonus" and spec["expires"] > now:
         return "deposit"
     if row["category"] == "funnel" and spec["kind"] == "referral":
@@ -242,14 +252,19 @@ def _entry_action(row, now):
     return None
 
 
+def campaign_payload(payload):
+    match = re.fullmatch(r"bbch_([0-9]{1,19})(?:_([a-z]+))?", payload)
+    if not match:
+        return None
+    post_id = int(match[1])
+    return (post_id, match[2]) if 0 < post_id <= 2**63 - 1 else None
+
+
 async def visit(payload, tg_id):
-    if not payload.startswith('bbch_') or not payload[5:].isascii() or not payload[5:].isdigit():
+    parsed = campaign_payload(payload)
+    if not parsed:
         return None
-    if len(payload) > 23:
-        return None
-    post_id = int(payload[5:])
-    if not 0 < post_id <= 2**63 - 1:
-        return None
+    post_id, mode = parsed
     async with connection() as db:
         row = await (await db.execute(
             "SELECT category,media_id FROM editor_post WHERE id=? AND status='sent'", (post_id,)
@@ -257,10 +272,16 @@ async def visit(payload, tg_id):
         if not row:
             return None
         now = int(time.time())
-        await db.execute("INSERT OR IGNORE INTO editor_visit(post_id,tg_id,first_at) VALUES(?,?,?)",
-                         (post_id, tg_id, now))
+        action = _entry_action(row, now, mode)
+        if mode and mode != action:
+            return None
+        await db.execute(
+            "INSERT INTO editor_visit(post_id,tg_id,first_at,mode) VALUES(?,?,?,?) "
+            "ON CONFLICT(post_id,tg_id) DO UPDATE SET mode=excluded.mode "
+            "WHERE excluded.mode IS NOT NULL", (post_id, tg_id, now, mode),
+        )
         await db.commit()
-        return _entry_action(row, now)
+        return action
 
 
 async def followup(tg_id):
@@ -269,15 +290,15 @@ async def followup(tg_id):
     async with connection() as db:
         try:
             row = await (await db.execute(
-                "SELECT p.category,p.media_id FROM editor_visit v JOIN editor_post p ON p.id=v.post_id "
+                "SELECT p.category,p.media_id,v.mode FROM editor_visit v JOIN editor_post p ON p.id=v.post_id "
                 "WHERE v.tg_id=? AND v.first_at>=? AND p.status='sent' AND p.media_type='funnel' "
                 "ORDER BY v.first_at DESC,p.id DESC LIMIT 1", (tg_id, now-3*86400),
             )).fetchone()
         except OperationalError as exc:
-            if "no such table" not in str(exc):
+            if "no such table" not in str(exc) and "no such column" not in str(exc):
                 raise
             return None
-    return _entry_action(row, now) if row else None
+    return _entry_action(row, now, row["mode"]) if row else None
 
 
 async def metrics(chat_id, *, include_conversions=False):
