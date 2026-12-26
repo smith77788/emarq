@@ -61,6 +61,7 @@ class Campaign:
     caption: str
     button: str
     expires: int | None
+    story_text: dict | None = None
 
 
 def field(body, key, limit, *, required=True):

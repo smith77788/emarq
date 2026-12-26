@@ -453,6 +453,64 @@ async def test_connected_channel_uses_verified_publishing_rights_and_full_previe
     }
 
 
+@pytest.mark.asyncio
+async def test_queue_pages_edit_and_keep_cancelled_autopilot_slots(request, monkeypatch, tmp_path):
+    request.getfixturevalue("oauth")
+    from bot import admin_access
+    from bot.editor import channel_funnel, channel_web, product_story, store
+    from bot.services import admin_data, channel_posts, runtime_flags
+
+    now = datetime(2027, 1, 5, 9, tzinfo=timezone.utc)
+    owner, chat = 42, -10042
+    actual_clock = SimpleNamespace(now=lambda tz: now.astimezone(tz), fromtimestamp=datetime.fromtimestamp)
+    monkeypatch.setattr(channel_web, "datetime", actual_clock)
+    monkeypatch.setattr(admin_data, "datetime", actual_clock)
+    monkeypatch.setattr(store, "_db_file", lambda: str(tmp_path / "full-queue.db"))
+    monkeypatch.setattr(admin_access, "allowed", AsyncMock(return_value=True))
+    monkeypatch.setattr(admin_access, "audit", AsyncMock())
+    monkeypatch.setattr(channel_posts, "promo", lambda: None)
+    monkeypatch.setattr(runtime_flags, "pushes_halted", lambda: False)
+    await store.init()
+    await store.attach(chat, owner, "Fixture")
+    await store.schedule("UTC", "10:00,18:00")
+    await store.enable(True)
+    await store.configure_funnel(chat, owner, True, "ru")
+
+    async def action(op, **kwargs):
+        return await channel_web.handle("channel_queue_action", owner, {"op": op, **kwargs})
+
+    stamp = int(now.timestamp())
+    for i in range(26):
+        await store.enqueue(chat, f"Черновик {i}", "custom", stamp + 30 * i, status="draft")
+    first, second = await admin_data.channel(), await admin_data.channel(1)
+    assert first["pagination"]["total"] == 26
+    assert len(first["posts"]) == 20 and len(second["posts"]) == 6
+    assert {p["id"] for p in first["posts"]}.isdisjoint(p["id"] for p in second["posts"])
+
+    skipped = first["upcoming"][0]["slot"]
+    assert (await action("cancel_slot", slot=skipped))["ok"]
+    assert skipped not in {row["slot"] for row in (await admin_data.channel())["upcoming"]}
+    cfg = await store.channel()
+    assert await channel_funnel.enqueue_due(cfg, "ru", datetime.fromtimestamp(skipped, timezone.utc)) is None
+
+    article = product_story.market_story("ru")
+    pid = await store.enqueue_funnel(cfg, skipped + 180, article.caption, channel_funnel.packed(article, 12))
+    edit = (await action("edit", id=pid))["edit"]
+    changed = {"title": "Новый заголовок", "intro": "Выбери рынок", "footer": "",
+               "details": ["Первый рынок", "Второй рынок", "Третий рынок", "Четвёртый рынок"]}
+    assert (await action("save", id=pid, revision=edit["revision"], **changed))["ok"]
+    conflict = await action("save", id=pid, revision=edit["revision"], **changed)
+    assert "уже изменился" in conflict["error"]
+    edited = (await action("edit", id=pid))["edit"]
+    assert edited["title"] == changed["title"]
+    assert edited["sections"][0][1] == "Первый рынок"
+    assert (await action("cancel", id=pid))["ok"]
+    assert "Статус" in (await action("edit", id=pid))["error"]
+    history = await admin_data.channel(history=True)
+    assert {row["id"] for row in history["posts"] if row["status"] == "cancelled"} >= {pid}
+    assert history["pagination"]["total"] == 2
+
+
 def test_copy_guide_serializes_vertical_photos_and_tracked_cta(request, monkeypatch):
     import json
     from aiogram.client.default import DefaultBotProperties

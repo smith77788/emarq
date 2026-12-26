@@ -64,6 +64,8 @@ def copy_story(campaign):
 
 
 def introduction(campaign):
+    if campaign.story_text:
+        return campaign.story_text["intro"]
     if campaign.kind == "market_grid":
         return ("Four markets in one account. Choose the one you want to explore."
                 if campaign.language == "en" else "Четыре рынка в одном аккаунте. Выбери, с какого начать.")
@@ -72,17 +74,23 @@ def introduction(campaign):
 
 
 def footer(campaign):
+    if campaign.story_text:
+        return campaign.story_text["footer"]
     return campaign.caption.rsplit("\n\n", 1)[-1]
 
 
 def sections(campaign):
     if campaign.kind == "market_grid":
         ru = campaign.language == "ru"
-        return tuple((label, description_ru if ru else description_en)
-                     for label, description_ru, description_en in MARKETS.values())
-    if campaign.kind == "copy_guide":
-        return COPY_STEPS[campaign.language]
-    return ()
+        entries = tuple((label, description_ru if ru else description_en)
+                        for label, description_ru, description_en in MARKETS.values())
+    elif campaign.kind == "copy_guide":
+        entries = COPY_STEPS[campaign.language]
+    else:
+        return ()
+    if campaign.story_text:
+        return tuple((title, detail) for (title, _), detail in zip(entries, campaign.story_text["details"], strict=True))
+    return entries
 
 
 def slides(campaign):

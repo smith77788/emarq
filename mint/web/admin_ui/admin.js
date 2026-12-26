@@ -260,8 +260,9 @@ async function sys(v){const s=await api("system");const up=s.uptime_s;
  v.querySelector("#bkp").onclick=async()=>{if(!await ask("Отправить копию базы тебе в личку бота? В ней email лидов."))return;const r=await api("backup");if(r.ok)toast("Копия отправлена")}}
 
 // ─────────── Канал ───────────
+let CH_QUEUE={page:0,history:false};
 async function chan(v,active=()=>true){
- const d=await api("channel"),owner=ME.role==="owner";if(!active())return;
+ const d=await api("channel",CH_QUEUE),owner=ME.role==="owner";if(!active())return;
  if(!d.connected){v.innerHTML=owner?'<div class="card ps-fields"><label>Канал<input id="chTarget" placeholder="@username или -100…"></label><div class="mut">Добавь бота администратором с правом публикации. Автопостинг при подключении не включается.</div><button id="chConnect">Подключить канал</button></div>':'<div class="card empty">Канал не подключён</div>';if(owner)v.querySelector("#chConnect").onclick=async()=>{const r=await api("channel_connect",{target:v.querySelector("#chTarget").value});if(r.ok)go("chan")};return}
  const delivery=d.delivery;
  const states={
@@ -292,10 +293,49 @@ async function chan(v,active=()=>true){
  <div class="mut">Посты о пополнении выходят во вторник и пятницу в последний слот дня. Действующий депозитный бонус публикуется один раз.</div>
  <button id="chFunnelSave">Сохранить автопубликацию</button>
 </div>`:""}
- <h2>Очередь публикаций</h2><div class="card">${d.posts.map(p=>`<div class="ps-fields" style="border-bottom:1px solid var(--line)"><div><b>#${p.id}</b> · ${esc(p.status)} · ${dt(p.due_at)}</div><div class="ps-body">${esc(p.preview)}</div>${owner&&p.media_type==="funnel"?`<button class="ghost" data-funnel-preview="${p.id}">Показать баннер и кнопки</button><div class="ch-post-preview" hidden></div>`:""}${owner?(p.status==="uncertain"?`<button data-op="resolve" data-id="${p.id}" class="ghost">Проверено, не повторять</button>`:`<div class="line"><button data-op="send" data-id="${p.id}">Отправить</button><button data-op="cancel" data-id="${p.id}" class="ghost">Отменить</button></div><input type="datetime-local" id="when-${p.id}"><button data-op="schedule" data-id="${p.id}" class="ghost">Запланировать</button>`):""}</div>`).join("")||'<div class="mut">Очередь пуста</div>'}</div><div id="chMetrics"></div>`;
+ <h2 id="chQueueHeading">Очередь публикаций</h2>
+ <div class="card ps-fields">
+  <div class="line"><button class="${d.pagination?.history?"ghost":""}" id="chQueueOpen">Активные</button><button class="${d.pagination?.history?"":"ghost"}" id="chQueueHistory">История</button></div>
+  <div id="chQueueRows"></div>
+  <div class="row" id="chPages" hidden><button id="chBack" class="ghost sm">Назад</button><span id="chPageLabel" class="mut"></span><button id="chForward" class="ghost sm">Далее</button></div>
+ </div>
+ ${owner?'<button class="ghost" id="chStudioQueue">Запланированные посты Content Studio</button>':""}
+ <div id="chUpcoming"></div><div id="chMetrics"></div>`;
+ const current=d.pagination||{page:0,total:d.posts.length,size:20,history:false};
+ const statusNames={queued:"Запланирован",draft:"Черновик",failed:"Ошибка отправки",uncertain:"Проверь доставку",sending:"Отправляется",sent:"Опубликован",cancelled:"Отменён",missed:"Пропущен",reviewed:"Доставка проверена"};
+ const editable=p=>["queued","draft","failed"].includes(p.status);
+ const when=p=>p.local?p.local.replace("T"," "):dt(p.due_at);
+ v.querySelector("#chQueueRows").innerHTML=d.posts.map(p=>`<div class="ps-fields ch-queue-post" data-post="${p.id}">
+  <div><b>#${p.id}</b> · ${esc(statusNames[p.status]||p.status)} · ${esc(when(p))}</div>
+  <div class="ps-body">${esc(p.preview||"Слот пропущен по решению редактора.")}</div>
+  ${owner&&p.media_type==="funnel"&&!current.history?`<button class="ghost" data-funnel-preview="${p.id}">Показать баннер и кнопки</button><div class="ch-post-preview" hidden></div>`:""}
+  ${owner&&editable(p)?`<div class="line"><button data-op="edit" class="ghost">Редактировать</button><button data-op="cancel" class="ghost">Отменить</button></div>
+    <details><summary>Отправка и время</summary><div class="ps-fields ch-queue-schedule">
+    <button data-op="send">Отправить сейчас</button>
+    <label>Время по ${esc(d.timezone)}<input type="datetime-local" data-when value="${esc(p.local||"")}"></label>
+    <button data-op="schedule" class="ghost">Сохранить время</button></div></details>`:""}
+  ${owner&&p.status==="uncertain"?'<button data-op="resolve" class="ghost">Проверено, убрать из очереди</button>':""}
+  <div class="ps-fields" data-editor hidden></div></div>`).join("")||'<div class="mut">Публикаций нет</div>';
+ v.querySelector("#chUpcoming").innerHTML=d.upcoming?.length?`<h2>Автоплан на 7 дней</h2><div class="card">${d.upcoming.map(p=>
+  `<div class="ps-fields ch-queue-post" data-slot="${p.slot}"><div><b>${esc(p.title)}</b><div class="mut">${esc(p.when)}</div></div>
+  ${owner?`<div class="line"><button class="ghost" data-op="preview_slot">Смотреть</button><button class="ghost" data-op="prepare_slot">Редактировать</button><button class="ghost" data-op="cancel_slot">Пропустить</button></div>
+  <div class="ch-post-preview" hidden></div><div class="ps-fields" data-editor hidden></div>`:""}</div>`).join("")}</div>`:"";
+ function reloadQueue(page=current.page,history=current.history){
+  CH_QUEUE={page,history};render();
+ }
+ v.querySelector("#chQueueOpen").onclick=()=>reloadQueue(0,false);
+ v.querySelector("#chQueueHistory").onclick=()=>reloadQueue(0,true);
+ const pages=Math.max(1,Math.ceil(current.total/current.size));
+ v.querySelector("#chPages").hidden=pages===1;
+ v.querySelector("#chPageLabel").textContent=`${current.page+1} из ${pages} · ${current.total} публикаций`;
+ const prevPage=v.querySelector("#chBack"),nextPage=v.querySelector("#chForward");
+ prevPage.disabled=current.page===0;nextPage.disabled=current.page>=pages-1;
+ prevPage.onclick=()=>reloadQueue(current.page-1);
+ nextPage.onclick=()=>reloadQueue(current.page+1);
  v.querySelector("#ce").onchange=async e=>{const r=await api("channel_toggle",{on:e.target.checked});if(r.error)e.target.checked=!e.target.checked;else if(active())go("chan");refreshAttention()};
  if(!owner)return;
  v.querySelector("#chNew").onclick=()=>go("profit");
+ v.querySelector("#chStudioQueue").onclick=()=>go("content");
  v.querySelector("#chZone").value=d.timezone;v.querySelector("#chHours").value=d.hours;
  v.querySelector("#chFunnelLang").value=d.funnel?.language||"ru";
  v.querySelector("#chFunnelSave").onclick=async e=>{
@@ -312,7 +352,7 @@ async function chan(v,active=()=>true){
   const picture=(png,index)=>`<img alt="Карточка ${index+1}" src="data:image/jpeg;base64,${esc(png)}">`;
   const actions=labels=>`<div class="ch-preview-actions">${labels.map(text=>`<span>${esc(text)}</span>`).join("")}</div>`;
   const cover=`<div class="ch-preview-images">${picture(post.images[0],0)}</div>`;
-  const heading=`<h3>${esc(post.title)}</h3>`, intro=`<p>${esc(post.intro)}</p>`, footer=`<blockquote>${esc(post.footer)}</blockquote>`;
+  const heading=`<h3>${esc(post.title)}</h3>`, intro=`<p>${esc(post.intro)}</p>`, footer=post.footer?`<blockquote>${esc(post.footer)}</blockquote>`:"";
   if(post.format==="copy_guide"){
    const steps=post.sections.map(([title,detail],i)=>`<section><h4>${String(i+1).padStart(2,"0")}. ${esc(title)}</h4>${picture(post.images[i+1],i+1)}<p>${esc(detail)}</p></section>`).join("");
    out.innerHTML=`<div class="ch-rich-preview">${heading}${cover}${intro}${steps}${footer}${actions(post.buttons)}</div>`;
@@ -365,7 +405,49 @@ async function chan(v,active=()=>true){
   }finally{send.disabled=!next||!canSend}
  };
  v.querySelector("#chSchedule").onclick=async()=>{const r=await api("channel_schedule",{zone:v.querySelector("#chZone").value,hours:v.querySelector("#chHours").value});if(r.ok)go("chan")};
- v.querySelectorAll("[data-op]").forEach(b=>b.onclick=async()=>{const op=b.dataset.op,id=Number(b.dataset.id);if(!await ask("Подтвердить действие над постом #"+id+"?"))return;const r=await api("channel_queue_action",{op,id,when:v.querySelector("#when-"+id)?.value||""});if(r.ok)go("chan");else if(!r.error)toast("Операция не выполнена")});
+ async function editPost(row,id){
+  const response=await api("channel_queue_action",{op:"edit",id});
+  if(!response.edit||!active())return;
+  const form=row.querySelector("[data-editor]"),item=response.edit;
+  form.innerHTML=item.sections?
+   `<label>Заголовок<input data-title maxlength="72"></label><label>Вступление<textarea data-intro maxlength="480"></textarea></label>
+    ${item.sections.map(([title])=>`<label>${esc(title)}<textarea data-detail maxlength="140"></textarea></label>`).join("")}
+    <label>Заключение<textarea data-footer maxlength="240"></textarea></label>`:
+   '<label>Текст публикации<textarea data-caption rows="7"></textarea></label>';
+  form.insertAdjacentHTML("beforeend",'<div class="line"><button data-save>Сохранить</button><button class="ghost" data-close>Закрыть</button></div>');
+  const field=name=>form.querySelector("[data-"+name+"]");
+  if(item.sections){
+   field("title").value=item.title;field("intro").value=item.intro;field("footer").value=item.footer;
+   form.querySelectorAll("[data-detail]").forEach((input,i)=>input.value=item.sections[i][1]);
+  }else field("caption").value=item.caption;
+  form.hidden=false;
+  field("close").onclick=()=>{if(row.dataset.slot)reloadQueue();else form.hidden=true};
+  field("save").onclick=async e=>{
+   const button=e.currentTarget;
+   const data=item.sections?{title:field("title").value,intro:field("intro").value,footer:field("footer").value,
+    details:[...form.querySelectorAll("[data-detail]")].map(input=>input.value)}:{caption:field("caption").value};
+   button.disabled=true;
+   try{
+    const r=await api("channel_queue_action",{op:"save",id,revision:item.revision,...data});
+    if(r.ok&&active()){toast("Публикация сохранена");reloadQueue()}
+   }catch(err){if(active())toast(err.message)}finally{button.disabled=false}
+  };
+ }
+ const prompts={cancel:"Убрать публикацию из очереди?",cancel_slot:"Пропустить публикацию в этом слоте?",send:"Отправить публикацию сейчас?",
+  resolve:"Убрать из очереди после проверки доставки в Telegram?"};
+ v.querySelectorAll("[data-op]").forEach(button=>button.onclick=async()=>{
+  const op=button.dataset.op,row=button.closest(".ch-queue-post"),id=Number(row.dataset.post),slot=Number(row.dataset.slot);
+  button.disabled=true;
+  try{
+   if(op==="edit"){await editPost(row,id);return}
+   if(prompts[op]&&!await ask(prompts[op]))return;
+   const r=await api("channel_queue_action",{op,id,slot,when:row.querySelector("[data-when]")?.value||""});
+   if(!active()||r.error)return;
+   if(op==="preview_slot")showChannelPost(row.querySelector(".ch-post-preview"),r.post);
+   else if(op==="prepare_slot"&&r.id)await editPost(row,r.id);
+   else if(r.ok){toast(op.startsWith("cancel")?"Публикация убрана из очереди":"Готово");reloadQueue()}
+  }catch(err){if(active())toast(err.message)}finally{button.disabled=false}
+ });
  const m=await api("channel_metrics");if(active()&&!m.error)v.querySelector("#chMetrics").innerHTML=`<h2>Запуски бота по публикациям</h2><div class="card">${m.items.map(p=>`<div class="row"><span>#${p.id} · ${esc(p.status)}</span><b>${p.visitors} запусков · ${p.registrations||0} регистраций · ${p.first_deposits||0} первых депозитов</b></div>`).join("")||"Нет данных"}</div>`;
 }
 
@@ -418,13 +500,15 @@ function canEdit(){return !!draft}
  q("#psprepare").onclick=()=>run(async()=>{invalidate();if(!draft)return;const d=await api("profit_prepare",{id:draft.id,variant:Number(val("#psvariant")),note:canEdit()?"":val("#psnote"),caption:canEdit()?val("#pscaption"):undefined,button_text:val("#psbt"),button_url:val("#psbu"),target:val("#pstarget")==="chat"?val("#pschat"):val("#pstarget")});if(!active()||d.error)return;approved=d;q("#psbody").textContent=d.text;q("#psstatus").textContent="Готово к отправке: "+d.target});
  q("#psschedule").onclick=()=>run(async()=>{if(!draft||!approved)return;const date=new Date(val("#pswhen"));if(Number.isNaN(date.getTime()))return toast("Выбери дату и время");if(!await ask("Запланировать этот пост в "+approved.target+" на "+date.toLocaleString("ru-RU")+"?"))return;const d=await api("content_schedule",{id:draft.id,revision:approved.revision,when:date.toISOString()});if(d.ok&&active()){approved=null;draft=null;q("#psstatus").textContent="Публикация запланирована";q("#pspost").hidden=true;await history()}});
  q("#pssend").onclick=()=>run(async()=>{if(!draft)return;if(selfOnly()){if(!await ask("Отправить материал себе в бот?"))return;const prep=await api("profit_prepare",{id:draft.id,variant:Number(val("#psvariant")),note:canEdit()?"":val("#psnote"),caption:canEdit()?val("#pscaption"):undefined,button_text:val("#psbt"),button_url:val("#psbu"),target:"self"});if(prep.error||!active())return;approved=prep}else{if(!approved)return;if(!await ask("Отправить именно этот пост: "+approved.target+"?"))return;}const d=await api("profit_send",{id:draft.id,revision:approved.revision});if(!active()||d.error)return;approved=null;draft=null;q("#pspost").hidden=true;q("#psstatus").textContent=d.status==="sent"?"Отправлено · сообщение "+d.message_id:d.status==="uncertain"?"Доставка не подтверждена. Проверь чат; не отправляй повторно.":"Telegram отклонил отправку.";await history()});
- async function history(){const d=await api("profit_history");if(!active()||d.error)return;const h=q("#pshistory");h.innerHTML=d.items.map(x=>`<div class="ps-fields" style="border-bottom:1px solid var(--line)"><div><b>${esc(x.mode)}</b> · ${esc(x.status)} · ${dt(x.created)}</div><div class="mut">${esc(x.preview||"Без текста")} · ${esc(x.target_name||"")}</div>${x.status==="draft"?`<div class="line"><button class="ghost" data-open="${esc(x.id)}">Открыть</button><button class="ghost" data-cancel="${esc(x.id)}">Удалить</button></div>`:""}</div>`).join("")||'<div class="mut">Пока нет публикаций</div>';h.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>run(async()=>{bxLast=null;const d=await api("profit_open",{id:b.dataset.open});if(d.error||!active())return;const bx=String(d.mode).split(":");if(bx[0]==="binodex"){q("#psmode").value="binodex";q("#psbkind").value=bx[1];q("#psblang").value=bx[2];q("#psbacct").value=bx.includes("demo")?"demo":"real";q("#psbsample").checked=bx.includes("sample");q("#psbmanual").value="";q("#psbstyle").value=bx.includes("app")?"app":"desk"}else q("#psmode").value=String(d.mode).startsWith("editorial_campaign")?"editorial":d.mode;q("#psmode").onchange();draft=d;q("#psresult").hidden=false;q("#pspost").hidden=false;q("#psvariant").innerHTML=d.captions.map((_,i)=>`<option value="${i}">Вариант ${i+1}</option>`).join("");q("#psnote").value=d.text||"";for(let i=0;i<d.captions.length;i++){const c=d.captions[i];if(c&&q("#psnote").value.endsWith(c)){q("#psvariant").value=String(i);q("#psnote").value=q("#psnote").value.slice(0,-c.length).trimEnd();break}}q("#psbt").value=d.button_text||"";q("#psbu").value=d.button_url||"";fillCaption(canEdit()&&d.text?plain(d.text):null);if(canEdit())q("#psnote").value="";q("#pstarget").value=(["example","capture"].includes(d.mode)||/^binodex:.*:sample(:|$)/.test(d.mode))?"self":d.target&&String(d.target)!==String(ME.uid)?((config.targets||[]).some(t=>t.id===String(d.target))?String(d.target):"chat"):"self";q("#pschat").value=d.target||"";q("#pschat").hidden=val("#pstarget")!=="chat";q("#psimage").hidden=!d.image;if(d.image)q("#psimage").src="data:image/png;base64,"+d.image;preview()}));h.querySelectorAll("[data-cancel]").forEach(b=>b.onclick=()=>run(async()=>{if(!await ask("Удалить черновик?"))return;const d=await api("profit_cancel",{id:b.dataset.cancel});if(d.ok){if(draft?.id===b.dataset.cancel)resetDraft();await history()}}))}
+ async function openDraft(id){bxLast=null;const d=await api("profit_open",{id});if(d.error||!active())return;const bx=String(d.mode).split(":");if(bx[0]==="binodex"){q("#psmode").value="binodex";q("#psbkind").value=bx[1];q("#psblang").value=bx[2];q("#psbacct").value=bx.includes("demo")?"demo":"real";q("#psbsample").checked=bx.includes("sample");q("#psbmanual").value="";q("#psbstyle").value=bx.includes("app")?"app":"desk"}else q("#psmode").value=String(d.mode).startsWith("editorial_campaign")?"editorial":d.mode;q("#psmode").onchange();draft=d;q("#psresult").hidden=false;q("#pspost").hidden=false;q("#psvariant").innerHTML=d.captions.map((_,i)=>`<option value="${i}">Вариант ${i+1}</option>`).join("");q("#psnote").value=d.text||"";for(let i=0;i<d.captions.length;i++){const c=d.captions[i];if(c&&q("#psnote").value.endsWith(c)){q("#psvariant").value=String(i);q("#psnote").value=q("#psnote").value.slice(0,-c.length).trimEnd();break}}q("#psbt").value=d.button_text||"";q("#psbu").value=d.button_url||"";fillCaption(canEdit()&&d.text?plain(d.text):null);if(canEdit())q("#psnote").value="";q("#pstarget").value=(["example","capture"].includes(d.mode)||/^binodex:.*:sample(:|$)/.test(d.mode))?"self":d.target&&String(d.target)!==String(ME.uid)?((config.targets||[]).some(t=>t.id===String(d.target))?String(d.target):"chat"):"self";q("#pschat").value=d.target||"";q("#pschat").hidden=val("#pstarget")!=="chat";q("#psimage").hidden=!d.image;if(d.image)q("#psimage").src="data:image/png;base64,"+d.image;preview()}
+ async function history(){const d=await api("profit_history");if(!active()||d.error)return;const h=q("#pshistory");h.innerHTML=d.items.map(x=>`<div class="ps-fields" style="border-bottom:1px solid var(--line)"><div><b>${esc(x.mode)}</b> · ${esc(x.status)} · ${dt(x.created)}</div><div class="mut">${esc(x.preview||"Без текста")} · ${esc(x.target_name||"")}</div>${x.status==="draft"?`<div class="line"><button class="ghost" data-open="${esc(x.id)}">Открыть</button><button class="ghost" data-cancel="${esc(x.id)}">Удалить</button></div>`:""}</div>`).join("")||'<div class="mut">Пока нет публикаций</div>';h.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>run(()=>openDraft(b.dataset.open)));h.querySelectorAll("[data-cancel]").forEach(b=>b.onclick=()=>run(async()=>{if(!await ask("Удалить черновик?"))return;const d=await api("profit_cancel",{id:b.dataset.cancel});if(d.ok){if(draft?.id===b.dataset.cancel)resetDraft();await history()}}))}
  q("#psmanual").value="history";q("#psshowHistory").onclick=()=>{q("#pshistoryBox").open=true;q("#pshistoryBox").scrollIntoView({block:"start",behavior:"smooth"})};q("#psfull").onclick=()=>{if(!draft?.image)return;const full=v.querySelector("#psfullDialog");full.querySelector("img").src=q("#psimage").src;full.showModal()};const dialog=document.createElement("dialog");dialog.id="psfullDialog";dialog.className="ps-full-dialog";dialog.innerHTML='<button class="ghost" type="button">Закрыть</button><img alt="Полноразмерный предпросмотр">';dialog.querySelector("button").onclick=()=>dialog.close();v.appendChild(dialog);addRow();q("#psmode").onchange();preview();await history();
- if(active()&&PS_OPEN){const id=PS_OPEN;PS_OPEN=null;const b=[...v.querySelectorAll("[data-open]")].find(el=>el.dataset.open===id);if(b)b.click()}
+ if(active()&&PS_OPEN){const id=PS_OPEN;PS_OPEN=null;await openDraft(id)}
 }
 
+let CT_QUEUE={page:0,history:false};
 async function contentStudio(v,active=()=>true){
- const data=await api("content_config");if(data.error)throw Error(data.error);const p=data.policy;
+ const data=await api("content_config",CT_QUEUE);if(data.error)throw Error(data.error);const p=data.policy;
  v.innerHTML=`<div class="ps-workspace"><div class="ps-form"><h2>Создать материал</h2><div class="card ps-fields">
  <label>Язык<select id="ctLang"><option value="ru">Русский</option><option value="en">English</option></select></label><label>Формат<select id="ctKind">${data.campaigns.map(t=>`<option value="${esc(t.id)}">${esc(t.title)}</option>`).join("")}${data.topics.map(t=>`<option value="${esc(t.id)}">${esc(t.title)}</option>`).join("")}<option value="promo">Документированное предложение</option></select></label>
  <label>Дизайн<select id="ctTheme">${data.themes.map(t=>`<option value="${esc(t.id)}">${esc(t.title)}</option>`).join("")}</select></label>
@@ -440,7 +524,14 @@ async function contentStudio(v,active=()=>true){
  <label>Кнопка по умолчанию<input id="ctBT" maxlength="64"></label><label>Ссылка<input id="ctBU" type="url"></label>
  <div class="mut">Черновики не отправляются сами. Ротация тем, максимум 12 неразобранных черновиков. Финансовые отчёты включают плюсы и минусы.</div>
  <button id="ctSave">Сохранить правила</button><div class="mut" id="ctState">${esc(p.last_error||"")}</div></div></div>
- <div class="ps-preview"><h2>Запланированные публикации</h2><div class="card ps-fields">${data.deliveries.map(x=>`<div class="row"><div class="t"><b>${dt(x.due_at)}</b><div class="mut">${esc(x.status)} ${esc(x.error||"")}</div></div>${x.status==="pending"?`<button class="ghost sm" data-stop="${esc(x.draft_id)}">Отменить</button>`:""}</div>`).join("")||'<div class="mut">Нет запланированных публикаций</div>'}<button class="ghost" id="ctDrafts">Открыть черновики и историю</button></div></div></div>`;
+ <div class="ps-preview"><h2>Запланированные публикации</h2><div class="card ps-fields">
+ <div class="line"><button class="${data.pagination?.history?"ghost":""}" id="ctQueueOpen">Активные</button><button class="${data.pagination?.history?"":"ghost"}" id="ctQueueHistory">История</button></div>
+ ${data.deliveries.map(x=>`<div class="ps-fields ch-queue-post"><div><b>${dt(x.due_at)}</b> · ${esc(x.target_name||"")}<div class="mut">${esc(x.status)} ${esc(x.error||"")}</div></div>
+ <div class="ps-body">${esc(x.text||"")}</div>
+ ${x.status==="pending"?`<div class="line"><button class="ghost sm" data-studio-edit="${esc(x.draft_id)}">Редактировать</button><button class="ghost sm" data-stop="${esc(x.draft_id)}">Отменить</button></div>`:
+ x.status==="uncertain"?`<button class="ghost sm" data-studio-review="${esc(x.draft_id)}">Проверено, убрать из очереди</button>`:""}</div>`).join("")||'<div class="mut">Нет публикаций</div>'}
+ <div class="row" id="ctPages" hidden><button class="ghost sm" id="ctBack">Назад</button><span class="mut" id="ctPageLabel"></span><button class="ghost sm" id="ctForward">Далее</button></div>
+ <button class="ghost" id="ctDrafts">Открыть черновики и историю</button></div></div></div>`;
  const q=s=>v.querySelector(s),val=s=>q(s).value;
  q("#ctAutoLang").value=p.language||"ru";q("#ctLang").value=p.language||"ru";q("#ctHours").value=p.hours;q("#ctAutoTheme").value=p.theme;q("#ctMode").value=p.results_mode;q("#ctBT").value=p.button_text;q("#ctBU").value=p.button_url;
  const campaigns=new Map(data.campaigns.map(t=>[t.id,t]));
@@ -479,5 +570,25 @@ async function contentStudio(v,active=()=>true){
   if(r.id&&active())go("profit",{draft:r.id});
  });
  q("#ctSave").onclick=()=>run(async()=>{const r=await api("content_policy",{enabled:q("#ctEnabled").checked,hours:val("#ctHours"),theme:val("#ctAutoTheme"),results_mode:val("#ctMode"),language:val("#ctAutoLang"),button_text:val("#ctBT"),button_url:val("#ctBU")});if(r.ok&&active()){q("#ctState").textContent="Правила сохранены";toast("Сохранено")}});
- v.querySelectorAll("[data-stop]").forEach(b=>b.onclick=()=>run(async()=>{if(!await ask("Отменить запланированную отправку?"))return;const r=await api("content_unschedule",{id:b.dataset.stop});if(r.ok&&active())go("content")}));
+ const current=data.pagination||{page:0,total:data.deliveries.length,size:20,history:false};
+ const pages=Math.max(1,Math.ceil(current.total/current.size));
+ function reload(page=current.page,history=current.history){CT_QUEUE={page,history};render()}
+ q("#ctQueueOpen").onclick=()=>reload(0,false);
+ q("#ctQueueHistory").onclick=()=>reload(0,true);
+ q("#ctPages").hidden=pages===1;
+ q("#ctPageLabel").textContent=`${current.page+1} из ${pages} · ${current.total} публикаций`;
+ q("#ctBack").disabled=current.page===0;q("#ctForward").disabled=current.page>=pages-1;
+ q("#ctBack").onclick=()=>reload(current.page-1);
+ q("#ctForward").onclick=()=>reload(current.page+1);
+ v.querySelectorAll("[data-stop],[data-studio-edit],[data-studio-review]").forEach(b=>b.onclick=()=>run(async()=>{
+  const edit=b.dataset.studioEdit,review=b.dataset.studioReview,id=edit||review||b.dataset.stop;
+  const prompt=edit?"Снять публикацию с расписания и открыть редактор? Сохранённый текст останется в черновике.":
+   review?"Убрать из очереди после проверки доставки в Telegram?":"Отменить запланированную отправку?";
+  if(!await ask(prompt))return;
+  const r=await api("content_unschedule",{id,reviewed:Boolean(review)});
+  if(r.ok&&active()){
+   if(edit)go("profit",{draft:id});else{toast("Публикация убрана из очереди");reload()}
+  }
+ }));
+
 }

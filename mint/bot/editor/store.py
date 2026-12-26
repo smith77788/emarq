@@ -196,6 +196,15 @@ async def funnel_slot_statuses(chat_id, since):
             (row["media_type"] == "funnel" or row["template_id"] is not None) for row in rows}
 
 
+async def funnel_queue_times(chat_id, since):
+    async with connection() as db:
+        rows = await (await db.execute(
+            "SELECT due_at FROM editor_post WHERE chat_id=? AND due_at>=? AND media_type='funnel' AND status='queued'",
+            (chat_id, since),
+        )).fetchall()
+    return {row["due_at"] for row in rows}
+
+
 async def posts(chat_id, limit=12):
     async with connection() as db:
         rows = await (await db.execute("SELECT * FROM editor_post WHERE chat_id=? AND status IN ('queued','draft','uncertain','failed') "
@@ -204,7 +213,7 @@ async def posts(chat_id, limit=12):
 
 
 async def claim(post_id=None, now=None, *, profit_revision=None, profit_owner=None,
-                allow_legacy=True, allow_funnel=False, manual_binding_owner=None, manual_revision=None):
+                allow_legacy=True, allow_funnel=False, manual_binding_owner=None, manual_revision=None, allow_queued_funnel=False):
     now = int(time.time()) if now is None else now
     async with connection() as db:
         await db.execute("BEGIN IMMEDIATE")
@@ -235,6 +244,8 @@ async def claim(post_id=None, now=None, *, profit_revision=None, profit_owner=No
             )).fetchone()
         else:
             row = await (await db.execute("SELECT * FROM editor_post WHERE id=? AND chat_id=? AND status IN ('queued','draft','failed')", (post_id, cfg['chat_id']))).fetchone()
+        if allow_queued_funnel and post_id is not None:
+            allow_funnel = True
         if manual_binding_owner is not None:
             if (post_id is None or cfg["owner_id"] != manual_binding_owner or not row
                     or row["media_type"] != "funnel" or row["status"] != "queued"):
@@ -243,12 +254,13 @@ async def claim(post_id=None, now=None, *, profit_revision=None, profit_owner=No
                 revision = funnel_revision(row["chat_id"], row["due_at"], row["body"], row["media_id"])
                 if revision != manual_revision:
                     return None
+            allow_funnel = True
+        if post_id is not None and row and row["media_type"] == "funnel" and allow_funnel:
             retry = await (await db.execute(
                 "SELECT retry_at FROM editor_funnel_retry WHERE post_id=?", (post_id,),
             )).fetchone()
             if retry and retry["retry_at"] > now:
                 return None
-            allow_funnel = True
         if row and ((row["media_type"] == "funnel" and not allow_funnel)
                     or (row["media_type"] != "funnel" and not allow_legacy)):
             return None
@@ -387,5 +399,6 @@ async def metrics(chat_id, *, include_conversions=False):
 
 async def resolve(post_id, chat_id):
     async with connection() as db:
-        await db.execute("UPDATE editor_post SET status='reviewed',error='operator reviewed; no resend' WHERE id=? AND chat_id=? AND status='uncertain'", (post_id, chat_id))
+        result = await db.execute("UPDATE editor_post SET status='reviewed',error='operator reviewed; no resend' WHERE id=? AND chat_id=? AND status='uncertain'", (post_id, chat_id))
         await db.commit()
+        return bool(result.rowcount)

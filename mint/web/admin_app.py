@@ -61,7 +61,8 @@ async def handle(action: str, uid: int, role: str, body: dict) -> dict:
             data.pop("deposits", None)
         return data
     if action == "channel":
-        return await admin_data.channel()
+        page = body.get("page", 0)
+        return await admin_data.channel(page if type(page) is int else 0, body.get("history") is True)
     if action in {"channel_connect", "channel_schedule", "channel_queue_action", "channel_metrics", "channel_funnel", "channel_funnel_next"}:
         from bot.editor import channel_web
         return await channel_web.handle(action, uid, body)

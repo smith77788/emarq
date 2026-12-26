@@ -114,7 +114,7 @@ def story_message(post_id, campaign, pictures):
     sections = product_story.sections(campaign)
     blocks = [InputRichBlockSectionHeading(text=campaign.headline, size=2)]
     intro = InputRichBlockParagraph(text=product_story.introduction(campaign))
-    footer = InputRichBlockBlockQuotation(blocks=[InputRichBlockParagraph(text=product_story.footer(campaign))])
+    footer = product_story.footer(campaign)
 
     if campaign.kind == "market_grid":
         blocks.extend((intro, InputRichBlockSlideshow(blocks=photos)))
@@ -124,7 +124,6 @@ def story_message(post_id, campaign, pictures):
                                InputRichBlockBlockQuotation(blocks=[InputRichBlockParagraph(text=detail)])))
         else:
             blocks.append(_rich_button(buttons[0]))
-        blocks.append(footer)
     else:
         blocks.extend((photos[0], intro))
         for i, ((title, detail), photo) in enumerate(zip(sections, photos[1:], strict=True), 1):
@@ -133,7 +132,10 @@ def story_message(post_id, campaign, pictures):
                 photo,
                 InputRichBlockParagraph(text=detail),
             ))
-        blocks.extend((footer, _rich_button(buttons[0])))
+    if footer:
+        blocks.append(InputRichBlockBlockQuotation(blocks=[InputRichBlockParagraph(text=footer)]))
+    if campaign.kind == "copy_guide":
+        blocks.append(_rich_button(buttons[0]))
     return InputRichMessage(blocks=blocks)
 
 
@@ -147,7 +149,7 @@ async def notify_owner(bot, text):
 
 
 async def deliver(bot, post_id=None, *, profit_revision=None, profit_owner=None, allow_legacy=None,
-                  manual_binding_owner=None, manual_revision=None):
+                  manual_binding_owner=None, manual_revision=None, allow_queued_funnel=False):
     from bot.services.runtime_flags import pushes_halted
 
     if pushes_halted():
@@ -156,7 +158,7 @@ async def deliver(bot, post_id=None, *, profit_revision=None, profit_owner=None,
     async with _publish_lock:
         post = await store.claim(post_id, profit_revision=profit_revision, profit_owner=profit_owner,
                                  allow_legacy=allow_legacy, allow_funnel=True, manual_binding_owner=manual_binding_owner,
-                                 manual_revision=manual_revision)
+                                 manual_revision=manual_revision, allow_queued_funnel=allow_queued_funnel)
         if post is None:
             return False
         try:

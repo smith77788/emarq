@@ -114,16 +114,31 @@ async def handle(action,uid,body):
                         defaults[key] = with_ref(url)
                 except ValueError:
                     continue
+            page = body.get("page", 0)
+            page = max(0, page) if type(page) is int else 0
+            history = body.get("history") is True
+            size = 20
             async with store.connection() as db:
                 await init(db)
                 p=await (await db.execute("SELECT * FROM content_policy WHERE owner=?",(uid,))).fetchone()
-                jobs=await (await db.execute("SELECT d.draft_id,d.due_at,d.status,d.error FROM content_delivery d WHERE d.owner=? ORDER BY due_at DESC LIMIT 30",(uid,))).fetchall()
+                where = (" WHERE d.owner=? AND ((? AND d.status NOT IN ('pending','running','uncertain')) "
+                         "OR (NOT ? AND d.status IN ('pending','running','uncertain')))")
+                params = (uid, history, history)
+                total = (await (await db.execute("SELECT COUNT(*) FROM content_delivery d" + where, params)).fetchone())[0]
+                page = min(page, max(0, (total - 1) // size))
+                jobs=await (await db.execute(
+                    "SELECT d.draft_id,d.due_at,d.status,d.error,p.text,p.target_name FROM content_delivery d "
+                    "LEFT JOIN profit_web_draft p ON p.id=d.draft_id" + where +
+                    " ORDER BY CASE WHEN ? THEN -d.due_at ELSE d.due_at END,d.draft_id LIMIT ? OFFSET ?",
+                    (*params, history, size, page * size),
+                )).fetchall()
             return {"campaigns":[{"id":k,"title":v,"offer":k in campaign_posts.OFFERS,"url":defaults.get(k,"")}
                                  for k,v in campaign_posts.FORMATS.items()],
                     "topics":[{"id":k,"title":v.title} for k,v in TOPICS.items()],
                     "themes":[{"id":k,"title":v[0]} for k,v in THEMES.items()],
                     "policy":dict(p) if p else {"enabled":0,"hours":"10:00,18:00","theme":"premium","results_mode":"off","language":"ru","button_text":"","button_url":"","last_error":None},
-                    "deliveries":[dict(j) for j in jobs]}
+                    "deliveries":[dict(j) for j in jobs],
+                    "pagination":{"page":page,"total":total,"size":size,"history":history}}
         if action=="content_policy":
             enabled=body.get("enabled")
             theme,mode=body.get("theme"),body.get("results_mode")
@@ -206,7 +221,10 @@ async def handle(action,uid,body):
         if action=="content_unschedule":
             async with store.connection() as db:
                 await init(db)
-                cur=await db.execute("UPDATE content_delivery SET status='cancelled' WHERE draft_id=? AND owner=? AND status='pending'",(str(body.get("id","")),uid))
+                status = "uncertain" if body.get("reviewed") is True else "pending"
+                target = "reviewed" if status == "uncertain" else "cancelled"
+                cur=await db.execute("UPDATE content_delivery SET status=? WHERE draft_id=? AND owner=? AND status=?",
+                                     (target, str(body.get("id","")), uid, status))
                 await db.commit()
             return {"ok":bool(cur.rowcount)}
     except (ValueError,TypeError,OverflowError) as exc:

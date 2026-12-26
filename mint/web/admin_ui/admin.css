@@ -132,3 +132,9 @@ svg text{fill:var(--mut);font-size:9px}
 .ch-rich-preview blockquote{margin:0;padding:8px 10px;background:#213645;border-inline-start:3px solid #8bf5c5;border-radius:6px}
 .ch-preview-slideshow{grid-auto-flow:column;grid-auto-columns:calc(100% - 20px);overflow-x:auto;scroll-snap-type:x mandatory}
 .ch-preview-slideshow img{scroll-snap-align:start}
+
+.ch-queue-post{padding:10px 0;border-top:1px solid var(--line)}
+.ch-queue-post summary{cursor:pointer;color:var(--mut)}
+.ch-queue-schedule{margin-top:8px}
+.ch-queue-post textarea{min-height:86px}
+.ch-queue-post [hidden]{display:none!important}

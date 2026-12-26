@@ -183,7 +183,8 @@ def live_offer(at, language):
 def packed(campaign, rotation):
     return json.dumps({"language": campaign.language, "kind": campaign.kind, "headline": campaign.headline,
                        "highlight": campaign.highlight, "badge": campaign.badge, "button": campaign.button,
-                       "expires": campaign.expires, "rotation": rotation}, ensure_ascii=False)
+                       "expires": campaign.expires, "rotation": rotation,
+                       **({"story_text": campaign.story_text} if campaign.story_text else {})}, ensure_ascii=False)
 
 
 def unpack(post):
@@ -221,19 +222,25 @@ def unpack(post):
     return campaign_posts.Campaign(caption=caption, **payload), rotation
 
 
-async def next_manual_slot(cfg, now):
+async def scheduled_slots(cfg, now):
     local = now.astimezone(ZoneInfo(cfg["timezone"]))
     since = int(now.timestamp()) - 599
     occupied = await store.funnel_slot_statuses(cfg["chat_id"], since)
+    slots = []
     for offset in range(7):
         day = local + timedelta(days=offset)
         for index, clock in enumerate(cfg["hours"].split(",")):
             hour, minute = map(int, clock.split(":"))
             at = day.replace(hour=hour, minute=minute, second=0, microsecond=0, fold=0)
             stamp = int(at.timestamp())
-            if stamp >= since and (stamp not in occupied or occupied[stamp]):
-                return at, index
-    return None
+            if stamp >= since:
+                slots.append(((at, index), occupied.get(stamp)))
+    return slots
+
+
+async def next_manual_slot(cfg, now):
+    slots = await scheduled_slots(cfg, now)
+    return next((slot for slot, eligible in slots if eligible is not False), None)
 
 
 async def enqueue_due(cfg, language, now):

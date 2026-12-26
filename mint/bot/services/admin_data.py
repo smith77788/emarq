@@ -167,7 +167,7 @@ async def roles() -> dict:
     return {"owners": settings.admin_ids, "items": [dict(r) for r in rows]}
 
 
-async def channel() -> dict:
+async def channel(page=0, history=False) -> dict:
     from bot.editor import channel_funnel, store
     from bot.services import runtime_flags
 
@@ -187,14 +187,37 @@ async def channel() -> dict:
             "SELECT sent_at FROM editor_post WHERE chat_id=? AND status='sent' AND sent_at IS NOT NULL "
             "ORDER BY sent_at DESC LIMIT 1", (cfg["chat_id"],),
         )).fetchone()
+        where = (" FROM editor_post WHERE chat_id=? AND category<>'profit' AND "
+                 "((? AND status NOT IN ('queued','draft','failed','uncertain','sending')) OR "
+                 "(NOT ? AND status IN ('queued','draft','failed','uncertain','sending') "
+                 "AND NOT (? AND status='queued' AND template_id IS NOT NULL)))")
+        params = (cfg["chat_id"], history, history, funnel_enabled)
+        total = (await (await db.execute("SELECT COUNT(*)" + where, params)).fetchone())[0]
+        size = 20
+        page = min(max(0, page), max(0, (total - 1) // size))
         rows = await (await db.execute(
-            "SELECT id,status,due_at,body,media_type,media_id FROM editor_post WHERE chat_id=? "
-            "AND status IN ('queued','draft','failed','uncertain') "
-            "AND NOT (? AND status='queued' AND template_id IS NOT NULL) ORDER BY due_at,id LIMIT 30",
-            (cfg["chat_id"], funnel_enabled))).fetchall()
+            "SELECT id,status,due_at,body,media_type,media_id" + where +
+            " ORDER BY CASE WHEN ? THEN -due_at END, CASE WHEN NOT ? THEN status NOT IN ('uncertain','sending') END,"
+            " due_at,id LIMIT ? OFFSET ?",
+            (*params, history, history, size, page * size),
+        )).fetchall()
+    zone = ZoneInfo(cfg["timezone"])
     posts = [{"id": r["id"], "status": r["status"], "due_at": r["due_at"], "media_type": r["media_type"],
+              "local": datetime.fromtimestamp(r["due_at"], zone).strftime("%Y-%m-%dT%H:%M"),
               "preview": channel_funnel.unpack(r)[0].caption if r["media_type"] == "funnel" else plain(r["body"])} for r in rows]
-    slot = await channel_funnel.next_manual_slot(cfg, datetime.now(timezone.utc))
+    now = datetime.now(timezone.utc)
+    slots = await channel_funnel.scheduled_slots(cfg, now)
+    slot = next((slot for slot, eligible in slots if eligible is not False), None)
+    upcoming = []
+    language = policy["language"] if policy else "ru"
+    if funnel_enabled and not history and page == 0:
+        # An eligible legacy template can still be replaced by the autopilot.
+        saved = await store.funnel_queue_times(cfg["chat_id"], int(now.timestamp()) - 599)
+        for (at, index), eligible in slots:
+            stamp = int(at.timestamp())
+            if eligible is not False and stamp not in saved:
+                campaign, _ = channel_funnel.editorial(language, at, index, len(cfg["hours"].split(",")))
+                upcoming.append({"slot": stamp, "when": at.strftime("%d.%m.%Y %H:%M"), "title": campaign.headline})
     if runtime_flags.pushes_halted():
         mode = "halted"
     elif pending:
@@ -203,7 +226,6 @@ async def channel() -> dict:
         mode = "rejected" if cfg["last_error"] == "telegram_rejected" else "paused"
     else:
         mode = "auto" if funnel_enabled else "manual"
-    zone = ZoneInfo(cfg["timezone"])
     delivery = {
         "mode": mode,
         "next": slot[0].strftime("%d.%m.%Y %H:%M") if slot else None,
@@ -211,4 +233,5 @@ async def channel() -> dict:
     }
     return {"connected": True, "title": cfg["title"], "enabled": bool(cfg["enabled"]), "delivery": delivery,
             "funnel": {"enabled": bool(policy and policy["enabled"]), "language": policy["language"] if policy else "ru"},
-            "timezone": cfg["timezone"], "hours": cfg["hours"], "posts": posts}
+            "timezone": cfg["timezone"], "hours": cfg["hours"], "posts": posts, "upcoming": upcoming,
+            "pagination": {"page": page, "total": total, "size": size, "history": history}}
