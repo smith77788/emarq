@@ -598,7 +598,25 @@ class AdminAppTests(unittest.IsolatedAsyncioTestCase):
             await ca.deliver_due(int(future.timestamp()))
             bot.send_photo.assert_called_once()
         st,latest=await self.call('owner','content_config')
-        self.assertEqual(latest['deliveries'][0]['status'],'sent')
+        self.assertEqual(latest['deliveries'],[])
+        st,history=await self.call('owner','content_config',history=True)
+        self.assertEqual(history['deliveries'][0]['status'],'sent')
+        with patch.object(admin_ops,'_bot',return_value=bot):
+            st,prepared=await self.call('owner','profit_prepare',id=d['id'],target='self')
+            st,good=await self.call('owner','content_schedule',id=d['id'],revision=prepared['revision'],when=future.isoformat())
+            self.assertTrue(good['ok'])
+        st,latest=await self.call('owner','content_config')
+        self.assertEqual([post['draft_id'] for post in latest['deliveries']],[d['id']])
+        self.assertTrue((await self.call('owner','content_unschedule',id=d['id']))[1]['ok'])
+        self.assertEqual((await self.call('owner','content_config'))[1]['deliveries'],[])
+        self.assertEqual((await self.call('owner','profit_open',id=d['id']))[1]['status'],'draft')
+        with patch.object(admin_ops,'_bot',return_value=bot):
+            st,prepared=await self.call('owner','profit_prepare',id=d['id'],target='self')
+            st,good=await self.call('owner','content_schedule',id=d['id'],revision=prepared['revision'],when=future.isoformat())
+            self.assertTrue(good['ok'])
+        self.assertTrue((await self.call('owner','profit_cancel',id=d['id']))[1]['ok'])
+        self.assertEqual((await self.call('owner','content_config'))[1]['deliveries'],[])
+
 
     async def test_result_preview_is_owner_only_and_cannot_send(self):
         from unittest.mock import patch

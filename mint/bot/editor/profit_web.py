@@ -284,7 +284,19 @@ async def handle(action, uid, body):
                     "button_text":row["button_text"],"button_url":row["button_url"],"target":row["target"]}
         if action=="profit_cancel":
             async with store.connection() as db:
+                await db.execute("BEGIN IMMEDIATE")
+                has_schedule = await (await db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='content_delivery'"
+                )).fetchone()
+                if has_schedule:
+                    delivery = await (await db.execute(
+                        "SELECT status FROM content_delivery WHERE draft_id=? AND owner=?", (did, uid),
+                    )).fetchone()
+                    if delivery and delivery["status"] in {"running", "uncertain"}:
+                        return fail("Проверь доставку публикации в Content Studio перед удалением.")
                 cur=await db.execute("UPDATE profit_web_draft SET status='cancelled',image=X'' WHERE id=? AND owner=? AND status='draft'",(did,uid))
+                if cur.rowcount and has_schedule:
+                    await db.execute("UPDATE content_delivery SET status='cancelled' WHERE draft_id=? AND owner=? AND status='pending'", (did, uid))
                 await db.commit()
             return {"ok":bool(cur.rowcount)}
         if action in {"profit_prepare","profit_send"}:

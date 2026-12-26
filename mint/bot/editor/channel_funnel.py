@@ -19,7 +19,7 @@ class Angle:
 ANGLES = {
     "ru": (
         ("mini_app", (
-            Angle("Рынки прямо в Telegram", "График и история сделок доступны в одном месте. Начни с демосчёта, чтобы освоиться с интерфейсом."),
+            Angle("Рынки прямо в Telegram", "График и история сделок доступны в одном месте. Хочешь попробовать? Запускай демо 👇"),
             Angle("Начни с демо", "Проверь навигацию и историю сделок на учебном счёте."),
             Angle("Открой MINT из чата", "Проверь доступные инструменты и начни с самых знакомых."),
             Angle("Твой первый шаг", "Посмотри, где находятся баланс, настройки и демо-режим."),
@@ -45,7 +45,7 @@ ANGLES = {
     ),
     "en": (
         ("mini_app", (
-            Angle("Markets inside Telegram", "Charts and trade history are in one place. Start with a demo account to get familiar with the app."),
+            Angle("Markets inside Telegram", "Charts and trade history are in one place. Want in? Start with the demo 👇"),
             Angle("Start with the demo", "Explore navigation and trade history in practice mode."),
             Angle("Open MINT from chat", "Review the available instruments and start with the ones you know."),
             Angle("Find your way around", "Locate your balance, settings, and practice mode."),
@@ -68,6 +68,32 @@ ANGLES = {
             Angle("Check the referral terms", "Use the referral section to see which actions qualify for a reward."),
             Angle("Find your personal link", "Open invitations in MINT and use your own link to share the app."),
         )),
+    ),
+}
+
+
+# The last scheduled edition on Tuesday and Friday is a funding post.
+DEPOSIT_DAYS = (1, 4)
+DEPOSIT_ANGLES = {
+    "ru": (
+        Angle("Пополнение счёта",
+              "Открой пополнение в боте, выбери доступный способ и укажи сумму. Перед подтверждением проверь детали платежа."),
+        Angle("Первый депозит",
+              "Войди в свой аккаунт, выбери способ оплаты и проверь сумму в форме пополнения. Статус платежа можно посмотреть в кабинете."),
+        Angle("Как пополнить баланс",
+              "В форме пополнения видны доступные способы оплаты. Выбери подходящий и сверь итоговую сумму перед оплатой."),
+        Angle("Пополнение из Telegram",
+              "Открой форму пополнения прямо из MINT. Если ещё нет аккаунта, сначала подтверди электронную почту."),
+    ),
+    "en": (
+        Angle("Fund your MINT account",
+              "Open the funding form in the bot, choose an available payment method, and enter an amount. Review the details before confirming."),
+        Angle("Your first MINT deposit",
+              "Sign in, choose a payment method, and review the amount in the deposit form. Check your payment status in the account area."),
+        Angle("Top up your balance",
+              "The funding form shows the payment methods available to you. Pick one and check your total before confirming."),
+        Angle("Deposits from Telegram",
+              "Open the deposit form from MINT. If you're new, confirm your email to set up your account first."),
     ),
 }
 
@@ -106,20 +132,27 @@ def current_slot(cfg, now):
 
 def editorial(language, at, index, slot_count):
     rotation = at.date().toordinal() * slot_count + index
+    weekday = at.weekday()
+    if weekday in DEPOSIT_DAYS and index == slot_count - 1:
+        variants = DEPOSIT_ANGLES[language]
+        edition = at.date().toordinal() // 7 * len(DEPOSIT_DAYS) + DEPOSIT_DAYS.index(weekday)
+        angle = variants[edition % len(variants)]
+        campaign = campaign_posts.build("deposit", language, {"title": angle.title, "terms": angle.detail})
+        return campaign, edition
     stages = ANGLES[language]
     kind, angles = stages[rotation % len(stages)]
-    angle = angles[(rotation // len(stages)) % len(angles)]
+    angle_index = (rotation // len(stages)) % len(angles)
+    angle = angles[angle_index]
     campaign = campaign_posts.build(kind, language, {"title": angle.title, "terms": angle.detail})
     if kind == "feature" and (rotation // len(stages)) % 2 == 0:
         return product_story.market_story(language), rotation
     if kind == "copy_guide":
-        return product_story.copy_story(campaign), rotation
+        return product_story.copy_story(campaign, mirror=angle_index >= 2), rotation
     if kind == "referral":
         terms = ("Если друг пришёл по твоей ссылке, награда в Минтах начисляется после его первого подтверждённого пополнения. Условия смотри в разделе приглашений."
                  if language == "ru" else "If a friend joins with your link, the Mints reward follows their first confirmed deposit. See the referral section for terms.")
         return replace(campaign, caption=f"{campaign.headline}\n\n{terms}"), rotation
-    action = "Открыть MINT" if language == "ru" else "Open MINT"
-    return replace(campaign, button=action), rotation
+    return campaign, rotation
 
 
 def live_offer(at, language):
@@ -138,11 +171,11 @@ def live_offer(at, language):
     percent = f"+{promo.percent}%"
     from bot.services.channel_copy import promo_caption
     from bot.services.post_edit import plain
-    text = plain(promo_caption(promo, language, style="official"))
+    text = plain(promo_caption(promo, language, style="official", include_risk=False))
     if len(text) > 920:
         return None
     title = "Deposit bonus" if language == "en" else "Бонус к депозиту"
-    button = f"Deposit with {code}" if language == "en" else f"Пополнить с {code}"
+    button = campaign_posts.promo_button(language, code, percent)
     return (campaign_posts.Campaign("promo_bonus", language, title, percent, code, text, button,
                                     int(cutoff.timestamp())), f"{code}:{promo.until.isoformat()}")
 
@@ -150,7 +183,8 @@ def live_offer(at, language):
 def packed(campaign, rotation):
     return json.dumps({"language": campaign.language, "kind": campaign.kind, "headline": campaign.headline,
                        "highlight": campaign.highlight, "badge": campaign.badge, "button": campaign.button,
-                       "expires": campaign.expires, "rotation": rotation}, ensure_ascii=False)
+                       "expires": campaign.expires, "rotation": rotation,
+                       **({"story_text": campaign.story_text} if campaign.story_text else {})}, ensure_ascii=False)
 
 
 def unpack(post):
@@ -176,22 +210,37 @@ def unpack(post):
             default = ("Введи код при пополнении счёта." if language == "ru"
                        else "Enter the code when funding the account.")
             caption = caption.removesuffix(f"\n\n{default}")
+    if payload["kind"] in {"mini_app", "feature", "deposit", "referral", "promo_bonus", "copy_guide"}:
+        risk = {
+            "ru": ("Торговля связана с риском убытков.",
+                   "Прошлые результаты не гарантируют будущих. Можно потерять депозит."),
+            "en": ("Trading involves risk of loss.",
+                   "Past results don't guarantee future ones. You can lose your deposit."),
+        }
+        for boilerplate in risk[payload["language"]]:
+            caption = caption.removesuffix(f"\n\n{boilerplate}").removesuffix(f" {boilerplate}")
     return campaign_posts.Campaign(caption=caption, **payload), rotation
 
 
-async def next_manual_slot(cfg, now):
+async def scheduled_slots(cfg, now):
     local = now.astimezone(ZoneInfo(cfg["timezone"]))
     since = int(now.timestamp()) - 599
     occupied = await store.funnel_slot_statuses(cfg["chat_id"], since)
+    slots = []
     for offset in range(7):
         day = local + timedelta(days=offset)
         for index, clock in enumerate(cfg["hours"].split(",")):
             hour, minute = map(int, clock.split(":"))
             at = day.replace(hour=hour, minute=minute, second=0, microsecond=0, fold=0)
             stamp = int(at.timestamp())
-            if stamp >= since and (stamp not in occupied or occupied[stamp]):
-                return at, index
-    return None
+            if stamp >= since:
+                slots.append(((at, index), occupied.get(stamp)))
+    return slots
+
+
+async def next_manual_slot(cfg, now):
+    slots = await scheduled_slots(cfg, now)
+    return next((slot for slot, eligible in slots if eligible is not False), None)
 
 
 async def enqueue_due(cfg, language, now):
@@ -205,7 +254,7 @@ def plan_slot(cfg, language, now, slot, *, manual=False):
     at, index = slot
     campaign, rotation = editorial(language, at, index, len(cfg["hours"].split(",")))
     # A bonus gets one slot per configured offer, with editorial fallback.
-    offer = live_offer(at, language) if campaign.kind in {"feature", "market_grid"} else None
+    offer = live_offer(at, language) if campaign.kind in {"deposit", "feature", "market_grid"} else None
     if manual and offer and not live_offer(now, language):
         offer = None
     alternative = None

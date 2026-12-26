@@ -1,6 +1,7 @@
 """Owner-only channel controls for the visual admin panel."""
 import asyncio
 import base64
+from dataclasses import replace
 from io import BytesIO
 import time
 from datetime import datetime, timezone
@@ -10,8 +11,8 @@ from aiogram.exceptions import TelegramAPIError
 from PIL import Image
 
 from bot import admin_access
-from bot.editor import channel_funnel, product_story, store, service
-from bot.services import admin_ops, runtime_flags
+from bot.editor import campaign_posts, channel_funnel, product_story, store, service
+from bot.services import admin_ops, post_edit, runtime_flags
 
 
 def _can_post(member):
@@ -54,6 +55,103 @@ def _publication_preview(post):
         preview.update(format=campaign.kind, title=campaign.headline, intro=product_story.introduction(campaign),
                        footer=product_story.footer(campaign), sections=sections)
     return preview
+
+
+_EDITABLE = {"draft", "queued", "failed"}
+
+
+async def _queue_row(db, pid, chat_id):
+    return await (await db.execute(
+        "SELECT * FROM editor_post WHERE id=? AND chat_id=? AND category<>'profit'", (pid, chat_id),
+    )).fetchone()
+
+
+def _queue_revision(row):
+    return store.funnel_revision(row["chat_id"], row["due_at"], row["body"], row["media_id"])
+
+
+def _queue_editor(row):
+    editor = {"revision": _queue_revision(row), "caption": post_edit.plain(row["body"])}
+    if row["media_type"] == "funnel":
+        campaign, _ = channel_funnel.unpack(row)
+        editor["caption"] = campaign.caption
+        sections = product_story.sections(campaign)
+        if sections:
+            editor.update(title=campaign.headline, intro=product_story.introduction(campaign),
+                          footer=product_story.footer(campaign), sections=sections)
+    return editor
+
+
+def _edited_content(row, body):
+    if row["media_type"] != "funnel":
+        limit = 1024 if row["media_type"] in {"photo", "video"} else 4096
+        return post_edit.from_plain(campaign_posts.field(body, "caption", limit)), row["media_id"]
+    campaign, rotation = channel_funnel.unpack(row)
+    sections = product_story.sections(campaign)
+    if sections:
+        title = campaign_posts.field(body, "title", 72)
+        intro = campaign_posts.field(body, "intro", 480)
+        footer = campaign_posts.field(body, "footer", 240, required=False)
+        details = body.get("details")
+        if not isinstance(details, list) or len(details) != len(sections):
+            raise ValueError("Заполни пояснение к каждому разделу.")
+        details = [campaign_posts.field({"text": detail}, "text", 140) for detail in details]
+        story = {"intro": intro, "footer": footer, "details": details}
+        lines = "\n".join(f"{name} · {detail}" for (name, _), detail in zip(sections, details, strict=True))
+        caption = "\n\n".join(part for part in (title, intro, lines, footer) if part)
+        campaign = replace(campaign, headline=title, highlight=title, caption=caption, story_text=story)
+    else:
+        caption = campaign_posts.field(body, "caption", 950)
+        title = caption.splitlines()[0]
+        if len(title) > 72:
+            raise ValueError("Первая строка баннера должна быть не длиннее 72 символов.")
+        if campaign.expires:
+            if campaign.badge and campaign.badge not in caption:
+                raise ValueError("Оставь действующий промокод в подписи.")
+            campaign = replace(campaign, caption=caption)
+        else:
+            campaign = replace(campaign, headline=title, highlight=title, caption=caption)
+    return campaign.caption, channel_funnel.packed(campaign, rotation)
+
+
+async def _future_queue(cfg, body):
+    stamp = body.get("slot")
+    op = body["op"]
+    now = datetime.now(timezone.utc)
+    slots = await channel_funnel.scheduled_slots(cfg, now)
+    slot = next((candidate for candidate, eligible in slots
+                 if int(candidate[0].timestamp()) == stamp and eligible is not False), None)
+    policy = await store.funnel_policy(cfg)
+    if not slot or not policy or not policy["enabled"]:
+        raise ValueError("Слот уже изменился. Обнови расписание.")
+    language = policy["language"]
+    if op == "preview_slot":
+        post = await channel_funnel.preview_slot(cfg, language, now, slot)
+        return {"post": await asyncio.to_thread(_publication_preview, post)}
+    if op == "prepare_slot":
+        pid = await channel_funnel.enqueue_slot(cfg, language, now, slot, manual=True)
+        if pid is None:
+            raise ValueError("Слот уже изменился. Обнови расписание.")
+        return {"ok": True, "id": pid}
+    post = await channel_funnel.preview_slot(cfg, language, now, slot)
+    async with store.connection() as db:
+        await db.execute("BEGIN IMMEDIATE")
+        if await (await db.execute(
+            "SELECT 1 FROM editor_channel WHERE id=1 AND chat_id=? AND owner_id=? AND timezone=? AND hours=?",
+            (cfg["chat_id"], cfg["owner_id"], cfg["timezone"], cfg["hours"]),
+        )).fetchone() is None:
+            raise ValueError("Расписание уже изменилось.")
+        result = await db.execute(
+            "INSERT INTO editor_post(chat_id,body,category,due_at,status,created_at,error,media_type,media_id)"
+            " VALUES(?,?,'funnel',?,'cancelled',?,'operator_cancelled','funnel',?) ON CONFLICT(chat_id,due_at)"
+            " DO UPDATE SET status='cancelled',error='operator_cancelled' "
+            "WHERE editor_post.status='queued' AND (editor_post.template_id IS NOT NULL OR editor_post.media_type='funnel')",
+            (cfg["chat_id"], post["body"], stamp, int(now.timestamp()), post["media_id"]),
+        )
+        if not result.rowcount:
+            raise ValueError("Слот уже обрабатывается.")
+        await db.commit()
+    return {"ok": True}
 
 
 async def handle(action, uid, body):
@@ -152,47 +250,79 @@ async def handle(action, uid, body):
             await store.schedule(zone,hours)
             await admin_access.audit(uid,"schedule_changed")
             return {"ok":True}
-        if action=="channel_queue_action":
-            pid=int(body.get("id"))
-            op=body.get("op")
+        if action == "channel_queue_action":
+            op = body.get("op")
+            if op in {"preview_slot", "prepare_slot", "cancel_slot"}:
+                result = await _future_queue(cfg, body)
+                if op != "preview_slot":
+                    await admin_access.audit(uid, "channel_" + op, body.get("slot"))
+                return result
+            pid = body.get("id")
+            if type(pid) is not int or not 0 < pid < 2**63:
+                raise ValueError("Некорректный номер публикации.")
             async with store.connection() as db:
-                row=await (await db.execute("SELECT * FROM editor_post WHERE id=? AND chat_id=? AND category<>'profit'",(pid,cfg["chat_id"]))).fetchone()
+                row = await _queue_row(db, pid, cfg["chat_id"])
             if not row:
                 raise ValueError("Пост не найден или управляется Profit Studio.")
-            if op=="send":
+            if op == "resolve":
+                if not await store.resolve(pid, cfg["chat_id"]):
+                    raise ValueError("Статус уже изменился.")
+            elif op == "send":
                 if runtime_flags.pushes_halted():
                     raise ValueError("Включён стоп-кран.")
-                bot=admin_ops._bot()
+                bot = admin_ops._bot()
                 try:
-                    ok=await service.deliver(bot,pid)
+                    ok = await service.deliver(bot, pid, allow_legacy=True, allow_queued_funnel=True)
                 finally:
                     await bot.session.close()
-                await admin_access.audit(uid,"channel_send_requested",pid)
-                return {"ok":ok}
-            if op=="resolve":
-                await store.resolve(pid,cfg["chat_id"])
-            elif op in {"cancel","schedule"}:
+                await admin_access.audit(uid, "channel_send_requested", pid)
+                if not ok:
+                    raise ValueError("Отправка не подтверждена. Проверь статус в очереди.")
+                return {"ok": True}
+            elif op in {"edit", "save", "cancel", "schedule"}:
+                if row["status"] not in _EDITABLE:
+                    raise ValueError("Статус уже изменился.")
+                if op == "edit":
+                    return {"edit": _queue_editor(row)}
                 async with store.connection() as db:
                     await db.execute("BEGIN IMMEDIATE")
-                    if op=="cancel":
-                        cur=await db.execute("UPDATE editor_post SET status='cancelled',error='operator_cancelled' WHERE id=? AND chat_id=? AND status IN ('draft','queued','failed')",(pid,cfg["chat_id"]))
-                    else:
-                        date=datetime.fromisoformat(str(body.get("when","")))
-                        if date.tzinfo is None:
-                            date=date.replace(tzinfo=ZoneInfo(cfg["timezone"]))
-                        stamp=int(date.timestamp())
-                        if stamp<=int(time.time()):
-                            raise ValueError("Выбери будущее время.")
-                        if await (await db.execute("SELECT 1 FROM editor_post WHERE chat_id=? AND due_at=? AND id<>?",(cfg["chat_id"],stamp,pid))).fetchone():
-                            raise ValueError("Время уже занято.")
-                        cur=await db.execute("UPDATE editor_post SET status='queued',due_at=? WHERE id=? AND chat_id=? AND status IN ('draft','queued','failed')",(stamp,pid,cfg["chat_id"]))
-                    await db.commit()
-                    if not cur.rowcount:
+                    current = await _queue_row(db, pid, cfg["chat_id"])
+                    if current is None or current["status"] not in _EDITABLE:
                         raise ValueError("Статус уже изменился.")
+                    if op == "cancel":
+                        await db.execute("UPDATE editor_post SET status='cancelled',error='operator_cancelled' WHERE id=?", (pid,))
+                    elif op == "save":
+                        if body.get("revision") != _queue_revision(current):
+                            raise ValueError("Пост уже изменился. Открой его заново.")
+                        text, media = _edited_content(current, body)
+                        await db.execute("UPDATE editor_post SET body=?,media_id=? WHERE id=?", (text, media, pid))
+                    else:
+                        date = datetime.fromisoformat(str(body.get("when", "")))
+                        if date.tzinfo is None:
+                            date = date.replace(tzinfo=ZoneInfo(cfg["timezone"]))
+                        stamp = int(date.timestamp())
+                        if stamp <= int(time.time()):
+                            raise ValueError("Выбери будущее время.")
+                        if current["media_type"] == "funnel":
+                            campaign, _ = channel_funnel.unpack(current)
+                            if campaign.expires is not None and stamp >= campaign.expires:
+                                raise ValueError("К этому времени предложение истечёт.")
+                        if await (await db.execute(
+                            "SELECT 1 FROM editor_post WHERE chat_id=? AND due_at=? AND id<>?", (cfg["chat_id"], stamp, pid)
+                        )).fetchone():
+                            raise ValueError("Время уже занято.")
+                        await db.execute("UPDATE editor_post SET status='queued',due_at=?,error=NULL WHERE id=?", (stamp, pid))
+                        if current["media_type"] == "funnel" and current["due_at"] != stamp:
+                            await db.execute(
+                                "INSERT INTO editor_post(chat_id,body,category,due_at,status,created_at,error)"
+                                " VALUES(?,'','funnel',?,'cancelled',?,'operator_rescheduled')",
+                                (cfg["chat_id"], current["due_at"], int(time.time())),
+                            )
+                    await db.commit()
             else:
                 raise ValueError("Неизвестная операция.")
-            await admin_access.audit(uid,"channel_"+op,pid)
-            return {"ok":True}
+            await admin_access.audit(uid, "channel_" + op, pid)
+            return {"ok": True}
     except (ValueError,TypeError,ZoneInfoNotFoundError) as exc:
         return {"error":str(exc)}
     return {"error":"Неизвестное действие."}

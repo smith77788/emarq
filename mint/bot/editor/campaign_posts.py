@@ -11,8 +11,10 @@ import re
 from PIL import Image, ImageDraw, ImageFont
 
 from bot.editor.content_formats import promo_topic, wrap
+from bot.services.channel_copy import COMMUNITY_CTA
 
 FORMATS = {
+    "deposit": "Пополнение счёта",
     "promo_bonus": "Бонус к депозиту",
     "promo_reminder": "Бонус · последние 3 часа",
     "contest": "Турнир",
@@ -27,7 +29,10 @@ REMINDER_MODE = MODE + "_reminder"
 REMINDER_SECONDS = 3 * 3600
 ART_DIR = Path(__file__).resolve().parents[1] / "assets" / "campaigns"
 FONT_DIR = Path(__file__).resolve().parents[3] / "assets" / "fonts"
+REFERENCE_FONTS = ART_DIR / "fonts"
+REFERENCE_FACES = {"Bold", "BoldItalic", "Black"}
 SCENES = {
+    "deposit": "bonus",
     "promo_bonus": "bonus", "promo_reminder": "reminder", "contest": "contest",
     "feature": "feature", "mini_app": "platform", "referral": "referral", "copy_guide": "copy_guide",
     "market_grid": "feature",
@@ -38,14 +43,34 @@ COLORS = {
 }
 
 LABELS = {
+    "deposit": (COMMUNITY_CTA["ru"]["fund"], COMMUNITY_CTA["en"]["fund"]),
     "promo_bonus": ("Пополнить с {code}", "Deposit with {code}"),
     "promo_reminder": ("Активировать {code}", "Activate {code}"),
     "contest": ("Участвовать", "Enter the contest"),
     "feature": ("Открыть платформу", "Explore the platform"),
     "mini_app": ("Открыть приложение", "Open the app"),
     "referral": ("Пригласить друзей", "Invite friends"),
-    "copy_guide": ("Открыть копитрейдинг", "Open copy trading"),
+    "copy_guide": (COMMUNITY_CTA["ru"]["copy"], COMMUNITY_CTA["en"]["copy"]),
 }
+
+
+def promo_button(language, code, highlight):
+    if highlight == "+100%":
+        return "Удвоить депозит" if language == "ru" else "DOUBLE YOUR DEPOSIT"
+    return (f"Пополнить с {code}" if language == "ru" else f"DEPOSIT WITH {code}")
+
+
+def channel_action(campaign):
+    """Use current labels for saved campaigns as well as new ones."""
+    language, kind = campaign.language, campaign.kind
+    if kind in {"promo_bonus", "promo_reminder"}:
+        return promo_button(language, campaign.badge, campaign.highlight)
+    if kind == "copy_guide" and campaign.button == COMMUNITY_CTA[language]["mirror"]:
+        return campaign.button
+    if kind in {"deposit", "mini_app", "feature", "copy_guide"}:
+        key = {"deposit": "fund", "mini_app": "start", "feature": "start", "copy_guide": "copy"}[kind]
+        return COMMUNITY_CTA[language][key]
+    return campaign.button
 
 
 @dataclass(frozen=True)
@@ -58,6 +83,7 @@ class Campaign:
     caption: str
     button: str
     expires: int | None
+    story_text: dict | None = None
 
 
 def field(body, key, limit, *, required=True):
@@ -131,6 +157,7 @@ def build(kind, language, body, *, now=None):
     else:
         highlight = headline
         labels = {
+            "deposit": ("", ""),
             "feature": ("PLATFORM", "ПЛАТФОРМА"),
             "mini_app": ("TELEGRAM", "TELEGRAM"),
             "referral": ("REFERRALS", "РЕФЕРАЛЫ"),
@@ -146,9 +173,13 @@ def build(kind, language, body, *, now=None):
                         else "До запуска проверь размер позиции и допустимый риск.")
             terms = f"{terms}\n\n{guidance}"
         caption = f"{headline}\n\n{terms}"
-    risk = "Trading involves risk of loss." if en else "Торговля связана с риском убытков."
-    return Campaign(kind, language, headline, highlight, badge,
-                    f"{caption}\n\n{risk}", LABELS[kind][en].format(code=code), expires)
+    if kind in {"copy_guide", "contest"}:
+        risk = "Trading involves risk of loss." if en else "Торговля связана с риском убытков."
+        caption = f"{caption}\n\n{risk}"
+    button = LABELS[kind][en].format(code=code)
+    if kind in {"promo_bonus", "promo_reminder"} and highlight == "+100%":
+        button = promo_button(language, code, highlight)
+    return Campaign(kind, language, headline, highlight, badge, caption, button, expires)
 
 
 
@@ -169,7 +200,8 @@ def telegram_caption(text, *, code=""):
 
 @lru_cache(maxsize=128)
 def _font(size, weight="Bold"):
-    return ImageFont.truetype(str(FONT_DIR / f"Gilroy-{weight}.ttf"), size)
+    folder = REFERENCE_FONTS if weight in REFERENCE_FACES else FONT_DIR
+    return ImageFont.truetype(str(folder / f"Gilroy-{weight}.ttf"), size)
 
 
 def _fit(draw, text, width, size, weight="Bold"):
@@ -192,7 +224,7 @@ def artwork(campaign, theme, *, creative=None, subtitle=''):
     x_offset = 568 if mirrored else 0
     if mirrored:
         image = image.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
-    accent = COLORS[theme]
+    accent = "#8BEFC4" if campaign.kind == "deposit" else COLORS[theme]
     # This scrim keeps the live words readable as scene lighting changes.
     fade = Image.new("L", (width, 1))
     columns = range(width - 1, -1, -1) if mirrored else range(width)
@@ -202,17 +234,23 @@ def artwork(campaign, theme, *, creative=None, subtitle=''):
     white, muted = "#F2FFF9", "#C5DBD5"
     x = 60 + x_offset
     draw.rounded_rectangle((x, 53, x + 10, 79), radius=5, fill=accent)
-    draw.text((x + 22, 53), "MINT TRADE", font=_font(26, "SemiBold"), fill=white, anchor="lt")
+    draw.text((x + 22, 53), "MINT TRADE", font=_font(25, "Medium"), fill=white, anchor="lt")
     en = campaign.language == "en"
     if campaign.kind in OFFERS:
-        highlight = _fit(draw, campaign.highlight, 535, 128)
+        highlight = _fit(draw, campaign.highlight, 535, 132, "Black")
         draw.text((x - 4, 170), campaign.highlight, font=highlight, fill=accent, anchor="lt")
-        draw.text((x, 310), campaign.headline, font=_fit(draw, campaign.headline, 535, 56), fill=white, anchor="lt")
+        draw.text((x, 310), campaign.headline, font=_fit(draw, campaign.headline, 535, 56, "Medium"), fill=white, anchor="lt")
         if campaign.badge:
-            code_font = _fit(draw, campaign.badge, 470, 50)
-            right = int(x + 52 + draw.textlength(campaign.badge, font=code_font))
-            draw.rounded_rectangle((x, 418, right, 502), radius=12, fill=accent)
-            draw.text((x + 26, 460), campaign.badge, font=code_font, fill="#071B17", anchor="lm")
+            code_label = "PROMO CODE" if en else "ПРОМОКОД"
+            label_font = _font(21, "SemiBold")
+            label_width = int(draw.textlength(code_label, font=label_font))
+            divider = x + 40 + label_width
+            code_font = _fit(draw, campaign.badge, 475 - label_width, 48)
+            right = int(divider + 36 + draw.textlength(campaign.badge, font=code_font))
+            draw.rounded_rectangle((x, 418, right, 497), radius=10, fill=accent)
+            draw.text((x + 20, 458), code_label, font=label_font, fill="#071B17", anchor="lm")
+            draw.line((divider, 434, divider, 481), fill="#38735B", width=1)
+            draw.text((divider + 16, 458), campaign.badge, font=code_font, fill="#071B17", anchor="lm")
         until = datetime.fromtimestamp(campaign.expires, timezone.utc).strftime("%d.%m · %H:%M UTC")
         label = "Ends " if en else "До "
         draw.text((x, 549), label + until, font=_font(31, "Medium"), fill=muted, anchor="lt")
@@ -220,14 +258,17 @@ def artwork(campaign, theme, *, creative=None, subtitle=''):
         if campaign.kind != "mini_app" and campaign.badge:
             draw.text((x, 158), campaign.badge, font=_font(26, "SemiBold"), fill=accent, anchor="lt")
         title_size = 82
-        lines = wrap(draw, campaign.headline, 520, _font(title_size))
+        title_weight = "SemiBold" if campaign.kind == "deposit" else "Medium"
+        lines = wrap(draw, campaign.headline, 532, _font(title_size, title_weight))
         while title_size > 38 and len(lines) > 3:
             title_size -= 4
-            lines = wrap(draw, campaign.headline, 520, _font(title_size))
-        top = (210 if subtitle else 291) - (len(lines) - 2) * 36
+            lines = wrap(draw, campaign.headline, 532, _font(title_size, title_weight))
+        top = (210 if subtitle else 285) - (len(lines) - 2) * 44
         for i, line in enumerate(lines):
-            draw.text((x, top + i * (title_size + 2)), line, font=_fit(draw, line, 520, title_size),
-                      fill=accent if i == len(lines) - 1 and len(lines) > 1 else white, anchor="lt")
+            is_accent = i == len(lines) - 1 and len(lines) > 1
+            face = "BoldItalic" if is_accent and campaign.kind in {"feature", "mini_app", "copy_guide"} else title_weight
+            draw.text((x, top + i * (title_size - 4)), line, font=_fit(draw, line, 532, title_size, face),
+                      fill=accent if is_accent else white, anchor="lt")
         if subtitle:
             size = 36
             copy_lines = wrap(draw, subtitle, 510, _font(size, "Medium"))

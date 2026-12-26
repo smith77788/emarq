@@ -137,9 +137,16 @@ class Copy(unittest.TestCase):
         self.assertNotIn("<b><code>", copy.promo_caption(p, "en", style="official"))   # code isn't nested in bold
 
     def test_buttons_follow_reference_and_config(self):
+        from bot import premium_emoji as pe
         got = copy.buttons_for("series", "ru", {"demo", "deposit"})
         self.assertEqual([x[1] for x in got], ["🚀 Запустить АВТОТРЕЙД ДЕМО", "💰 Внести депозит"])
         self.assertEqual(copy.buttons_for("series", "ru", {"demo"})[0][0], "demo")     # no link → no button
+        self.assertEqual(copy.buttons_for("series", "en", {"demo"}), [("demo", "🟢 LET'S GO", "success")])
+        self.assertEqual(copy.buttons_for("weekstats", "en", {"demo", "help"}), [
+            ("demo", "🟢 I'M IN", "success"), ("help", "MESSAGE ME", "primary"),
+        ])
+        self.assertEqual(copy.buttons_for("weekstats", "ru", {"help"}), [("help", "JOIN US", None)])
+        self.assertEqual(copy.split_icon("🟢 LET'S GO"), ("LET'S GO", pe.GREEN))
 
 class Render(unittest.TestCase):
     def test_cards_render(self):

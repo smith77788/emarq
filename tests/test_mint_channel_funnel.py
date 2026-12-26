@@ -89,6 +89,53 @@ async def test_channel_funnel_claim_rotation_pause_and_attribution(request, monk
 
 
 @pytest.mark.asyncio
+async def test_deposit_posts_publish_without_an_offer_and_resume_after_sign_in(request, monkeypatch, tmp_path):
+    mint = request.getfixturevalue("oauth")
+    from bot import admin_access
+    from bot.editor import channel_funnel, service, store
+    from bot.services import channel_posts, runtime_flags
+
+    tuesday = datetime(2027, 1, 5, 18, 1, tzinfo=timezone.utc)
+    clock = SimpleNamespace(time=tuesday.timestamp)
+    monkeypatch.setattr(store, "_db_file", lambda: str(tmp_path / "deposits.db"))
+    monkeypatch.setattr(store, "time", clock)
+    monkeypatch.setattr(service, "time", clock)
+    monkeypatch.setattr(admin_access, "allowed", AsyncMock(return_value=True))
+    monkeypatch.setattr(runtime_flags, "pushes_halted", lambda: False)
+    monkeypatch.setattr(channel_posts, "promo", lambda: None)
+    monkeypatch.setattr(mint.settings, "bot_public_url", "https://t.me/FixtureMINTBot")
+
+    await store.init()
+    await store.attach(-10042, 42, "Fixture")
+    await store.schedule("UTC", "10:00,18:00")
+    await store.enable(True)
+    await store.configure_funnel(-10042, 42, True, "ru")
+
+    for language in ("ru", "en"):
+        for count in (1, 2, 3):
+            slots = [channel_funnel.editorial(language, tuesday + timedelta(days=day), i, count)
+                     for day in range(7) for i in range(count)]
+            deposits = [(post, creative) for post, creative in slots if post.kind == "deposit"]
+            assert len(deposits) == 2
+            assert len({post.caption for post, _ in deposits}) == 2
+            assert len({creative % 6 for _, creative in deposits}) == 2
+            assert all(post.expires is None for post, _ in deposits)
+
+    bot = SimpleNamespace(send_photo=AsyncMock(return_value=SimpleNamespace(message_id=150)))
+    await service.tick(bot, now=tuesday)
+    await service.tick(bot, now=tuesday)
+    bot.send_photo.assert_awaited_once()
+    message = bot.send_photo.await_args.kwargs
+    assert "Торговля связана с риском" not in message["caption"]
+    button = message["reply_markup"].inline_keyboard[0][0]
+    assert button.text == "💰 Внести депозит"
+    payload = button.url.split("start=", 1)[1]
+    assert payload.startswith("bbch_")
+    assert await store.visit(payload, 123) == "deposit"
+    assert await store.followup(123) == "deposit"
+
+
+@pytest.mark.asyncio
 async def test_bonus_requires_live_terms_and_is_reserved_once(request, monkeypatch, tmp_path):
     request.getfixturevalue("oauth")
     from bot.editor import channel_funnel, store
@@ -376,9 +423,10 @@ async def test_connected_channel_uses_verified_publishing_rights_and_full_previe
     preview = await channel_web.handle("channel_funnel_next", publisher, {"preview": True, "render": True})
     assert preview["channel"] == "Existing channel"
     caption = preview["post"]["caption"]
-    assert caption.endswith("Торговля связана с риском убытков.")
-    assert all(text not in caption for text in ("Запись", "Сверь названия", "Кнопка ниже"))
-    assert preview["post"]["buttons"] == ["Открыть MINT"]
+    assert all(text not in caption for text in (
+        "Запись", "Сверь названия", "Кнопка ниже", "Торговля связана с риском убытков.",
+    ))
+    assert preview["post"]["buttons"] == ["🟢 ПОЕХАЛИ"]
     with Image.open(BytesIO(b64decode(preview["post"]["images"][0]))) as image:
         assert image.size == (800, 450)
     bot.send_photo.assert_not_awaited()
@@ -405,6 +453,71 @@ async def test_connected_channel_uses_verified_publishing_rights_and_full_previe
     }
 
 
+@pytest.mark.asyncio
+async def test_queue_pages_edit_and_keep_cancelled_autopilot_slots(request, monkeypatch, tmp_path):
+    request.getfixturevalue("oauth")
+    from bot import admin_access
+    from bot.editor import channel_funnel, channel_web, product_story, store
+    from bot.services import admin_data, channel_posts, runtime_flags
+
+    now = datetime(2027, 1, 5, 9, tzinfo=timezone.utc)
+    owner, chat = 42, -10042
+    actual_clock = SimpleNamespace(now=lambda tz: now.astimezone(tz), fromtimestamp=datetime.fromtimestamp,
+                                   fromisoformat=datetime.fromisoformat)
+    monkeypatch.setattr(channel_web, "datetime", actual_clock)
+    monkeypatch.setattr(channel_web, "time", SimpleNamespace(time=now.timestamp))
+    monkeypatch.setattr(admin_data, "datetime", actual_clock)
+    monkeypatch.setattr(store, "_db_file", lambda: str(tmp_path / "full-queue.db"))
+    monkeypatch.setattr(admin_access, "allowed", AsyncMock(return_value=True))
+    monkeypatch.setattr(admin_access, "audit", AsyncMock())
+    monkeypatch.setattr(channel_posts, "promo", lambda: None)
+    monkeypatch.setattr(runtime_flags, "pushes_halted", lambda: False)
+    await store.init()
+    await store.attach(chat, owner, "Fixture")
+    await store.schedule("UTC", "10:00,18:00")
+    await store.enable(True)
+    await store.configure_funnel(chat, owner, True, "ru")
+
+    async def action(op, **kwargs):
+        return await channel_web.handle("channel_queue_action", owner, {"op": op, **kwargs})
+
+    stamp = int(now.timestamp())
+    for i in range(26):
+        await store.enqueue(chat, f"Черновик {i}", "custom", stamp + 30 * i, status="draft")
+    first, second = await admin_data.channel(), await admin_data.channel(1)
+    assert first["pagination"]["total"] == 26
+    assert len(first["posts"]) == 20 and len(second["posts"]) == 6
+    assert {p["id"] for p in first["posts"]}.isdisjoint(p["id"] for p in second["posts"])
+
+    skipped = first["upcoming"][0]["slot"]
+    assert (await action("cancel_slot", slot=skipped))["ok"]
+    assert skipped not in {row["slot"] for row in (await admin_data.channel())["upcoming"]}
+    cfg = await store.channel()
+    assert await channel_funnel.enqueue_due(cfg, "ru", datetime.fromtimestamp(skipped, timezone.utc)) is None
+
+    article = product_story.market_story("ru")
+    original = first["upcoming"][1]["slot"]
+    pid = await store.enqueue_funnel(cfg, original, article.caption, channel_funnel.packed(article, 12))
+    edit = (await action("edit", id=pid))["edit"]
+    changed = {"title": "Новый заголовок", "intro": "Выбери рынок", "footer": "",
+               "details": ["Первый рынок", "Второй рынок", "Третий рынок", "Четвёртый рынок"]}
+    assert (await action("save", id=pid, revision=edit["revision"], **changed))["ok"]
+    conflict = await action("save", id=pid, revision=edit["revision"], **changed)
+    assert "уже изменился" in conflict["error"]
+    edited = (await action("edit", id=pid))["edit"]
+    assert edited["title"] == changed["title"]
+    assert edited["sections"][0][1] == "Первый рынок"
+    moved = datetime.fromtimestamp(original + 1800, timezone.utc)
+    assert (await action("schedule", id=pid, when=moved.isoformat()))["ok"]
+    assert await channel_funnel.enqueue_due(cfg, "ru", datetime.fromtimestamp(original, timezone.utc)) is None
+    assert int(moved.timestamp()) == next(row["due_at"] for row in await store.posts(chat, 100) if row["id"] == pid)
+    assert (await action("cancel", id=pid))["ok"]
+    assert "Статус" in (await action("edit", id=pid))["error"]
+    history = await admin_data.channel(history=True)
+    assert {row["id"] for row in history["posts"] if row["status"] == "cancelled"} >= {pid}
+    assert history["pagination"]["total"] == 3
+
+
 def test_copy_guide_serializes_vertical_photos_and_tracked_cta(request, monkeypatch):
     import json
     from aiogram.client.default import DefaultBotProperties
@@ -420,6 +533,9 @@ def test_copy_guide_serializes_vertical_photos_and_tracked_cta(request, monkeypa
     }))
     pictures = [f"fixture-{i}".encode() for i in range(5)]
     message = service.story_message(41, campaign, pictures)
+    mirror = product_story.copy_story(campaign, mirror=True)
+    secondary = service.story_message(41, mirror, pictures).blocks[-1].buttons[0]
+    assert secondary.text == "📊 MIRROR TRADES" and secondary.url.endswith("?start=bbch_41_copy")
     files = {}
     session = AiohttpSession()
     wire = json.loads(session.prepare_value(message, SimpleNamespace(default=DefaultBotProperties()), files))
@@ -429,7 +545,7 @@ def test_copy_guide_serializes_vertical_photos_and_tracked_cta(request, monkeypa
     ]
     assert blocks[3]["text"] == "01. Open Copy Trading"
     assert blocks[-1]["buttons"] == [{
-        "style": "success", "text": "Copy Trading", "url": "https://t.me/FixtureMINTBot?start=bbch_41_copy",
+        "style": "success", "text": "💎 COPY MY SETUP", "url": "https://t.me/FixtureMINTBot?start=bbch_41_copy",
     }]
     refs = [block["photo"]["media"].removeprefix("attach://") for block in blocks if block["type"] == "photo"]
     assert [files[ref].data for ref in refs] == pictures
