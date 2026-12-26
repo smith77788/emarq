@@ -177,5 +177,7 @@ async def channel() -> dict:
             "SELECT id,status,due_at,substr(body,1,160) AS preview FROM editor_post WHERE chat_id=? "
             "AND status IN ('queued','draft','failed','uncertain') ORDER BY due_at,id LIMIT 30",
             (cfg["chat_id"],))).fetchall()
+    policy = await store.funnel_policy(cfg)
     return {"connected": True, "title": cfg["title"], "enabled": bool(cfg["enabled"]),
+            "funnel": {"enabled": bool(policy and policy["enabled"]), "language": policy["language"] if policy else "ru"},
             "timezone": cfg["timezone"], "hours": cfg["hours"], "posts": [dict(r) for r in rows]}

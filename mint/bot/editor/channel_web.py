@@ -35,8 +35,16 @@ async def handle(action, uid, body):
                 await bot.session.close()
         if not cfg or cfg["owner_id"]!=uid:
             raise ValueError("Подключи собственный канал.")
+        if action=="channel_funnel":
+            enabled, language = body.get("enabled"), body.get("language")
+            if type(enabled) is not bool or language not in {"ru", "en"}:
+                raise ValueError("Выбери режим и язык автопубликации.")
+            if not await store.configure_funnel(cfg["chat_id"], uid, enabled, language):
+                raise ValueError("Подключённый канал изменился.")
+            await admin_access.audit(uid, "channel_funnel_on" if enabled else "channel_funnel_off")
+            return {"ok":True}
         if action=="channel_metrics":
-            rows=await store.metrics(cfg["chat_id"])
+            rows=await store.metrics(cfg["chat_id"], include_conversions=True)
             return {"items":rows}
         if action=="channel_schedule":
             zone=str(body.get("zone",""))

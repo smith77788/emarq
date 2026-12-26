@@ -379,6 +379,7 @@ async def cmd_start(message: Message, state: FSMContext, command: CommandObject)
     if want_deposit:
         payload = ""
         logger.info("start tg=%s deposit deep-link", message.from_user.id)
+    campaign_action = None
     if payload.startswith("ref_"):
         try:
             ref = int(payload[4:])
@@ -391,7 +392,8 @@ async def cmd_start(message: Message, state: FSMContext, command: CommandObject)
         # the ad deep-link) → store first-touch for the Events-feed attribution.
         await set_src(message.from_user.id, payload)
         from bot.editor.store import visit as editor_visit
-        await editor_visit(payload, message.from_user.id)
+        campaign_action = await editor_visit(payload, message.from_user.id)
+        want_deposit = want_deposit or campaign_action == "deposit"
     if geo_cc:
         # Precise geo from the /go click-redirector (lead's ad-click IP) — overrides.
         await set_country_ip(message.from_user.id, geo_cc)
@@ -434,7 +436,9 @@ async def cmd_start(message: Message, state: FSMContext, command: CommandObject)
             logger.warning("deposit deep-link failed tg=%s: %s", message.from_user.id, exc)
     # Welcome-Минты выдаём за РЕГУ (создание аккаунта), а не за голый /start —
     # popup'ом на первом «Начать торговлю» (см. cb_trade_start).
-    if not opened_pay:
+    if campaign_action == "referral" and _prior and _prior.get("access_token_enc"):
+        await _show_invite(message.bot, message.chat.id, message.from_user.id)
+    elif not opened_pay:
         await deliver_entry(message.bot, message.chat.id, message.from_user.id,
                             message.from_user.first_name or t("default_name"))
     await _attach_reply_kb(message.bot, message.chat.id, message.from_user.id)

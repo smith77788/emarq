@@ -265,14 +265,29 @@ async function chan(v,active=()=>true){
  if(!d.connected){v.innerHTML=owner?'<div class="card ps-fields"><label>Канал<input id="chTarget" placeholder="@username или -100…"></label><div class="mut">Добавь бота администратором с правом публикации. Автопостинг при подключении не включается.</div><button id="chConnect">Подключить канал</button></div>':'<div class="card empty">Канал не подключён</div>';if(owner)v.querySelector("#chConnect").onclick=async()=>{const r=await api("channel_connect",{target:v.querySelector("#chTarget").value});if(r.ok)go("chan")};return}
  v.innerHTML=`<div class="card ps-fields"><div class="row"><div class="t"><b>${esc(d.title)}</b><div class="mut">${esc(d.hours)} · ${esc(d.timezone)}</div></div><label class="sw"><input type="checkbox" id="ce" ${d.enabled?"checked":""}><span></span></label></div>
  ${owner?'<button id="chNew">Создать публикацию</button><label>Часовой пояс<input id="chZone"></label><label>Время публикаций<input id="chHours" placeholder="10:00,18:00"></label><button class="ghost" id="chSchedule">Сохранить расписание</button>':""}</div>
+ ${owner?`<h2>Автопубликация MINT</h2><div class="card ps-fields">
+ <label class="ps-trade"><input id="chFunnel" type="checkbox" ${d.funnel?.enabled?"checked":""}><span>Публиковать новые материалы по расписанию</span></label>
+ <label>Язык публикаций<select id="chFunnelLang"><option value="ru">Русский</option><option value="en">English</option></select></label>
+ <div class="mut">Знакомство с приложением, разбор рынков, копитрейдинг и приглашения. Действующий депозитный бонус занимает один слот. На паузе канала публикаций нет.</div>
+ <button id="chFunnelSave">Сохранить автопубликацию</button></div>`:""}
  <h2>Очередь публикаций</h2><div class="card">${d.posts.map(p=>`<div class="ps-fields" style="border-bottom:1px solid var(--line)"><div><b>#${p.id}</b> · ${esc(p.status)} · ${dt(p.due_at)}</div><div class="ps-body">${esc(p.preview.replace(/<[^>]+>/g,""))}</div>${owner?(p.status==="uncertain"?`<button data-op="resolve" data-id="${p.id}" class="ghost">Проверено, не повторять</button>`:`<div class="line"><button data-op="send" data-id="${p.id}">Отправить</button><button data-op="cancel" data-id="${p.id}" class="ghost">Отменить</button></div><input type="datetime-local" id="when-${p.id}"><button data-op="schedule" data-id="${p.id}" class="ghost">Запланировать</button>`):""}</div>`).join("")||'<div class="mut">Очередь пуста</div>'}</div><div id="chMetrics"></div>`;
  v.querySelector("#ce").onchange=async e=>{const r=await api("channel_toggle",{on:e.target.checked});if(r.error)e.target.checked=!e.target.checked;refreshAttention()};
  if(!owner)return;
  v.querySelector("#chNew").onclick=()=>go("profit");
  v.querySelector("#chZone").value=d.timezone;v.querySelector("#chHours").value=d.hours;
+ v.querySelector("#chFunnelLang").value=d.funnel?.language||"ru";
+ v.querySelector("#chFunnelSave").onclick=async e=>{
+  const button=e.currentTarget,enabled=v.querySelector("#chFunnel").checked;
+  if(enabled&&!d.funnel?.enabled&&!await ask("Включить автоматическую отправку постов в подключённый канал?"))return;
+  button.disabled=true;
+  try{
+   const r=await api("channel_funnel",{enabled,language:v.querySelector("#chFunnelLang").value});
+   if(r.ok&&active())go("chan");
+  } finally {button.disabled=false}
+ };
  v.querySelector("#chSchedule").onclick=async()=>{const r=await api("channel_schedule",{zone:v.querySelector("#chZone").value,hours:v.querySelector("#chHours").value});if(r.ok)go("chan")};
  v.querySelectorAll("[data-op]").forEach(b=>b.onclick=async()=>{const op=b.dataset.op,id=Number(b.dataset.id);if(!await ask("Подтвердить действие над постом #"+id+"?"))return;const r=await api("channel_queue_action",{op,id,when:v.querySelector("#when-"+id)?.value||""});if(r.ok)go("chan");else if(!r.error)toast("Операция не выполнена")});
- const m=await api("channel_metrics");if(active()&&!m.error)v.querySelector("#chMetrics").innerHTML=`<h2>Запуски бота по публикациям</h2><div class="card">${m.items.map(p=>`<div class="row"><span>#${p.id} · ${esc(p.status)}</span><b>${p.visitors} переходов</b></div>`).join("")||"Нет данных"}</div>`;
+ const m=await api("channel_metrics");if(active()&&!m.error)v.querySelector("#chMetrics").innerHTML=`<h2>Запуски бота по публикациям</h2><div class="card">${m.items.map(p=>`<div class="row"><span>#${p.id} · ${esc(p.status)}</span><b>${p.visitors} запусков · ${p.registrations||0} регистраций · ${p.first_deposits||0} первых депозитов</b></div>`).join("")||"Нет данных"}</div>`;
 }
 
 (async()=>{if(!tg||!tg.initData){$("#view").innerHTML='<div class="alert bad">Открой панель из Telegram: /admin → «Открыть панель».</div>';$("#secL").textContent="Нет доступа";return}

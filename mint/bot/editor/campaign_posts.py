@@ -156,59 +156,75 @@ def build(kind, language, body, *, now=None):
 _CODE_LINE = re.compile(r"(?:^|(?<=\.))(Apply |Используй | Promo code: | Промокод: )([A-Za-z0-9_-]{2,24})(?=[\s,.!?;:]|$)", re.M)
 
 
-def telegram_caption(text):
+def telegram_caption(text, *, code=""):
     """Keep author edits as plain text and mark only the heading and promo code."""
     headline, newline, rest = text.partition("\n")
     escaped = escape(rest, quote=False)
     escaped = _CODE_LINE.sub(r"\1<code>\2</code>", escaped)
+    if code and "<code>" not in escaped:
+        tag = escape(code, quote=False)
+        escaped = re.sub(rf"(?<![A-Za-z0-9_-]){re.escape(tag)}(?![A-Za-z0-9_-])",
+                         lambda match: f"<code>{match[0]}</code>", escaped, count=1)
     return f"<b>{escape(headline, quote=False)}</b>{newline}{escaped}"
 
 
-def artwork(campaign, theme):
+def artwork(campaign, theme, *, edition='', creative=0):
     """Overlay exact campaign text on an original 16:9 MINT scene."""
     scene = SCENES[campaign.kind]
     with Image.open(ART_DIR / f"{scene}.jpg") as source:
         image = source.convert("RGB")
     width, height = image.size
+    if edition and creative % 3:
+        variant = creative % 3
+        image = image.crop((40 * variant, 20 * variant, width - 8 * variant, height - 17 * variant))
+        image = image.resize((width, height), Image.Resampling.LANCZOS)
+    mirrored = bool(edition and creative % 2)
+    x_offset = 568 if mirrored else 0
+    if mirrored:
+        image = image.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
     accent = COLORS[theme]
     # This scrim keeps the live words readable as scene lighting changes.
     fade = Image.new("L", (width, 1))
-    fade.putdata([int(215 * max(0, 1 - x / 760) ** .8) for x in range(width)])
+    columns = range(width - 1, -1, -1) if mirrored else range(width)
+    fade.putdata([int(215 * max(0, 1 - x / 760) ** .8) for x in columns])
     image.paste("#041211", (0, 0, width, height), fade.resize(image.size))
     draw = ImageDraw.Draw(image)
     white, muted = "#F2FFF9", "#C5DBD5"
-    draw.rounded_rectangle((58, 50, 72, 82), radius=7, fill=accent)
-    draw.text((89, 50), "MINT TRADE", font=font(30, True), fill=white)
-    draw.line((59, 114, 535, 114), fill="#477365", width=2)
-    draw.line((59, 114, 161, 114), fill=accent, width=3)
+    draw.rounded_rectangle((58 + x_offset, 50, 72 + x_offset, 82), radius=7, fill=accent)
+    draw.text((89 + x_offset, 50), "MINT TRADE", font=font(30, True), fill=white)
+    draw.line((59 + x_offset, 114, 535 + x_offset, 114), fill="#477365", width=2)
+    draw.line((59 + x_offset, 114, 161 + x_offset, 114), fill=accent, width=3)
     en = campaign.language == "en"
     if campaign.kind in OFFERS:
         kicker = "CAMPAIGN" if en else "ПРЕДЛОЖЕНИЕ"
         if campaign.kind == "promo_reminder":
             kicker = "ENDING SOON" if en else "АКЦИЯ ЗАВЕРШАЕТСЯ"
-        draw.text((60, 169), kicker, font=font(23, True), fill=accent)
-        draw.text((55, 207), campaign.highlight, font=fit(draw, campaign.highlight, 576, 126, True), fill=accent)
-        draw.text((60, 359), campaign.headline, font=fit(draw, campaign.headline, 550, 55), fill=white)
+        draw.text((60 + x_offset, 169), kicker, font=font(23, True), fill=accent)
+        draw.text((55 + x_offset, 207), campaign.highlight, font=fit(draw, campaign.highlight, 576, 126, True), fill=accent)
+        draw.text((60 + x_offset, 359), campaign.headline, font=fit(draw, campaign.headline, 550, 55), fill=white)
         if campaign.badge:
             code_font = fit(draw, campaign.badge, 360, 41, True)
             code_w = draw.textlength(campaign.badge, font=code_font)
-            right = int(114 + code_w)
-            draw.rounded_rectangle((58, 456, right, 531), radius=16, fill=accent)
-            draw.text((87, 494), campaign.badge, font=code_font, fill="#071B17", anchor="lm")
+            right = int(114 + x_offset + code_w)
+            draw.rounded_rectangle((58 + x_offset, 456, right, 531), radius=16, fill=accent)
+            draw.text((87 + x_offset, 494), campaign.badge, font=code_font, fill="#071B17", anchor="lm")
         until = datetime.fromtimestamp(campaign.expires, timezone.utc).strftime("%d.%m · %H:%M UTC")
         label = "Ends " if en else "До "
-        draw.text((61, 563), label + until, font=font(26, True), fill=muted)
+        draw.text((61 + x_offset, 563), label + until, font=font(26, True), fill=muted)
     else:
-        draw.text((60, 174), campaign.badge, font=font(24, True), fill=accent)
+        draw.text((60 + x_offset, 174), campaign.badge, font=font(24, True), fill=accent)
         title_size = 72
         while title_size > 40 and len(wrap(draw, campaign.headline, 545, font(title_size))) > 3:
             title_size -= 4
         lines = wrap(draw, campaign.headline, 545, font(title_size))
         baseline = 238
         for i, line in enumerate(lines):
-            draw.text((60, baseline), line, font=fit(draw, line, 545, title_size),
+            draw.text((60 + x_offset, baseline), line, font=fit(draw, line, 545, title_size),
                       fill=accent if i == len(lines) - 1 else white)
             baseline += title_size + 12
+    if edition:
+        draw.rounded_rectangle((58 + x_offset, 604, 375 + x_offset, 646), radius=10, fill="#092520", outline="#285b4c")
+        draw.text((75 + x_offset, 614), edition, font=font(18, True), fill=muted)
     output = BytesIO()
     image.save(output, "PNG")
     return output.getvalue()

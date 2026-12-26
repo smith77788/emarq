@@ -1,0 +1,177 @@
+"""Scheduled editorial funnel for the owner's connected channel."""
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
+import json
+import re
+from zoneinfo import ZoneInfo
+
+from bot.editor import campaign_posts, store
+
+
+@dataclass(frozen=True)
+class Angle:
+    title: str
+    detail: str
+
+
+# Each stage addresses one reader question. Separate variations carry real
+# differences in the advice, not just an interchangeable adjective.
+ANGLES = {
+    "ru": (
+        ("mini_app", (
+            Angle("Рынки прямо в Telegram", "Открой MINT и выбери, с каким режимом хочешь познакомиться."),
+            Angle("Начни с демо", "Проверь навигацию и историю сделок на учебном счёте."),
+            Angle("Открой MINT из чата", "Проверь доступные инструменты и начни с самых знакомых."),
+            Angle("Твой первый шаг", "Посмотри, где находятся баланс, настройки и демо-режим."),
+        )),
+        ("feature", (
+            Angle("Проверь условия рынка", "Сравни часы работы, доступные инструменты и правила расчёта результата."),
+            Angle("Читай всю историю", "Оценивай завершённые сделки за период. Учитывай минусы, расходы и размер позиции."),
+            Angle("Сравни режимы", "Перед выбором рынка изучи минимальный размер позиции, комиссии и условия закрытия."),
+            Angle("Начинай с размера позиции", "Прежде чем открыть сделку, оцени, какой убыток можешь принять."),
+        )),
+        ("copy_guide", (
+            Angle("Копитрейдинг по шагам", "Открой копитрейдинг.\nИзучи историю трейдера.\nПроверь множитель и лимит риска."),
+            Angle("Перед первой копией", "Выбери трейдера по истории за период.\nПосмотри на убыточные сделки.\nПроверь доступные настройки риска."),
+            Angle("Что меняет множитель", "Проверь размер исходной позиции.\nПосмотри, каким будет размер копии.\nСравни сумму с допустимым для тебя убытком."),
+            Angle("Проверка перед запуском", "Уточни, какие позиции будут копироваться.\nПроверь комиссии и порядок остановки.\nПроверь параметры на учебном счёте, если этот режим доступен."),
+        )),
+        ("referral", (
+            Angle("Как пригласить друга", "Скопируй личную ссылку в реферальном разделе. Условия программы можно посмотреть там же."),
+            Angle("Поделись своим приглашением", "Покажи другу, как открыть приложение или попробовать учебный режим."),
+            Angle("Проверь условия приглашения", "В реферальном разделе можно посмотреть, за какие действия начисляют награду."),
+            Angle("Где найти личную ссылку", "Открой раздел приглашений в MINT. Используй свою ссылку, если хочешь поделиться приложением."),
+        )),
+    ),
+    "en": (
+        ("mini_app", (
+            Angle("Markets inside Telegram", "Open MINT and choose a mode you would like to explore."),
+            Angle("Start with the demo", "Explore navigation and trade history in practice mode."),
+            Angle("Open MINT from chat", "Review the available instruments and start with the ones you know."),
+            Angle("Find your way around", "Locate your balance, settings, and practice mode."),
+        )),
+        ("feature", (
+            Angle("Check market terms", "Compare trading hours, instruments and settlement rules."),
+            Angle("Read the full history", "Look at all closed trades. Include losses, costs and position size."),
+            Angle("Compare trading modes", "Review the minimum size, fees and closing rules before choosing an instrument."),
+            Angle("Start with position size", "Before opening a position, decide how much loss you can accept."),
+        )),
+        ("copy_guide", (
+            Angle("Copy trading, step by step", "Open copy trading.\nReview the trader’s record.\nCheck the multiplier and risk limits."),
+            Angle("Before your first copy", "Review a trader’s record for a period.\nLook at the losing trades.\nCheck the available risk settings."),
+            Angle("What the multiplier changes", "Find the source position size.\nCheck the size of the copy.\nCompare that amount with your loss limit."),
+            Angle("Checks before starting", "Confirm which positions will be copied.\nReview fees and stopping rules.\nTest in practice mode when available."),
+        )),
+        ("referral", (
+            Angle("Invite a friend", "Copy your personal link from the referral section. The program terms are available there."),
+            Angle("Share your invitation", "Show a friend how to open the app or explore the practice mode."),
+            Angle("Check the referral terms", "Use the referral section to see which actions qualify for a reward."),
+            Angle("Find your personal link", "Open invitations in MINT and use your own link to share the app."),
+        )),
+    ),
+}
+
+
+FOLLOW_UP = {
+    "ru": (
+        "Сохрани один вопрос, который хочешь проверить на практике.",
+        "Сверь названия разделов в приложении: доступность зависит от типа счёта.",
+        "Проверь, где находится справка по выбранному режиму.",
+        "Выпиши один параметр, который важно перепроверить перед следующей сессией.",
+        "Если условия инструмента изменились, пересмотри настройки до новой сделки.",
+        "Отдельно отметь, что доступно в учебном режиме.",
+    ),
+    "en": (
+        "Write down one question you want to test in practice.",
+        "Check the section names in the app: availability depends on your account.",
+        "Locate the help page for the mode you chose.",
+        "Note one setting to review before your next session.",
+        "If instrument terms change, review your settings before a new trade.",
+        "Keep a separate note of what is available in practice mode.",
+    ),
+}
+
+
+def current_slot(cfg, now):
+    local = now.astimezone(ZoneInfo(cfg["timezone"]))
+    for index, clock in enumerate(cfg["hours"].split(",")):
+        hour, minute = map(int, clock.split(":"))
+        at = local.replace(hour=hour, minute=minute, second=0, microsecond=0, fold=0)
+        elapsed = now.timestamp() - at.timestamp()
+        if 0 <= elapsed < 600:
+            return at, index
+    return None
+
+
+def editorial(language, at, index, slot_count):
+    rotation = at.date().toordinal() * slot_count + index
+    stages = ANGLES[language]
+    kind, angles = stages[rotation % len(stages)]
+    angle = angles[(rotation // len(stages)) % len(angles)]
+    campaign = campaign_posts.build(kind, language, {"title": angle.title, "terms": angle.detail})
+    variations = FOLLOW_UP[language]
+    lesson_turn = rotation // (len(stages) * len(angles))
+    note = variations[(lesson_turn + rotation % len(stages)) % len(variations)]
+    if kind != "referral":
+        action = "Открыть MINT" if language == "ru" else "Open MINT"
+        campaign = replace(campaign, caption=f"{campaign.caption}\n\n{note}", button=action)
+    return campaign, rotation
+
+
+def live_offer(at, language):
+    """Only the offer explicitly supplied through the existing campaign settings."""
+    from bot.services import channel_posts, channel_results
+
+    promo = channel_posts.promo()
+    local = at.astimezone(channel_results.KYIV)
+    if not promo or not promo.until or not promo.active(local.date()):
+        return None
+    cutoff = datetime.combine(promo.until + timedelta(days=1), datetime.min.time(), tzinfo=channel_results.KYIV)
+    # A carousel or deadline rounded to hours cannot be inferred from a date-only offer.
+    code = promo.code
+    if not re.fullmatch(r"[A-Za-z0-9_-]{2,24}", code):
+        return None
+    percent = f"+{promo.percent}%"
+    from bot.services.channel_copy import promo_caption
+    from bot.services.post_edit import plain
+    text = plain(promo_caption(promo, language, style="official"))
+    text = text + ("\n\nEnter the code when funding the account." if language == "en"
+                   else "\n\nВведи код при пополнении счёта.")
+    if len(text) > 920:
+        return None
+    title = "Deposit bonus" if language == "en" else "Бонус к депозиту"
+    button = f"Deposit with {code}" if language == "en" else f"Пополнить с {code}"
+    return (campaign_posts.Campaign("promo_bonus", language, title, percent, code, text, button,
+                                    int(cutoff.timestamp())), f"{code}:{promo.until.isoformat()}")
+
+
+def packed(campaign, rotation, date):
+    return json.dumps({"language": campaign.language, "kind": campaign.kind, "headline": campaign.headline,
+                       "highlight": campaign.highlight, "badge": campaign.badge, "button": campaign.button,
+                       "expires": campaign.expires, "rotation": rotation, "date": date}, ensure_ascii=False)
+
+
+def unpack(post):
+    payload = json.loads(post["media_id"])
+    date = payload.pop("date")
+    rotation = payload.pop("rotation")
+    return campaign_posts.Campaign(caption=post["body"], **payload), rotation, date
+
+
+async def enqueue_due(cfg, language, now):
+    due = current_slot(cfg, now)
+    if not due:
+        return
+    at, index = due
+    campaign, rotation = editorial(language, at, index, len(cfg["hours"].split(",")))
+    date = at.strftime("%d.%m.%Y · %H:%M")
+    label = "Запись" if language == "ru" else "Edition"
+    campaign = replace(campaign, caption=f"{campaign.caption}\n\n{label} {date}")
+    # A bonus gets one slot per configured offer, with editorial fallback.
+    offer = live_offer(at, language) if campaign.kind == "feature" else None
+    alternative = None
+    if offer:
+        promo, key = offer
+        alternative = (key, promo.caption, packed(promo, rotation, date))
+    return await store.enqueue_funnel(cfg, int(at.timestamp()), campaign.caption,
+                                      packed(campaign, rotation, date), offer=alternative)
