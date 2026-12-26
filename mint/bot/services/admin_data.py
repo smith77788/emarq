@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from bot.config import settings
@@ -168,7 +168,9 @@ async def roles() -> dict:
 
 
 async def channel() -> dict:
-    from bot.editor import store
+    from bot.editor import channel_funnel, store
+    from bot.services import runtime_flags
+
     cfg = await store.channel()
     if not cfg:
         return {"connected": False}
@@ -177,6 +179,14 @@ async def channel() -> dict:
     policy = await store.funnel_policy(cfg)
     funnel_enabled = bool(policy and policy["enabled"])
     async with connection() as db:
+        pending = await (await db.execute(
+            "SELECT status FROM editor_post WHERE chat_id=? AND status IN ('sending','uncertain') "
+            "ORDER BY status DESC,id LIMIT 1", (cfg["chat_id"],),
+        )).fetchone()
+        last = await (await db.execute(
+            "SELECT sent_at FROM editor_post WHERE chat_id=? AND status='sent' AND sent_at IS NOT NULL "
+            "ORDER BY sent_at DESC LIMIT 1", (cfg["chat_id"],),
+        )).fetchone()
         rows = await (await db.execute(
             "SELECT id,status,due_at,body,media_type FROM editor_post WHERE chat_id=? "
             "AND status IN ('queued','draft','failed','uncertain') "
@@ -184,6 +194,21 @@ async def channel() -> dict:
             (cfg["chat_id"], funnel_enabled))).fetchall()
     posts = [{"id": r["id"], "status": r["status"], "due_at": r["due_at"], "media_type": r["media_type"],
               "preview": r["body"] if r["media_type"] == "funnel" else plain(r["body"])} for r in rows]
-    return {"connected": True, "title": cfg["title"], "enabled": bool(cfg["enabled"]),
+    slot = await channel_funnel.next_manual_slot(cfg, datetime.now(timezone.utc))
+    if runtime_flags.pushes_halted():
+        mode = "halted"
+    elif pending:
+        mode = pending["status"]
+    elif not cfg["enabled"]:
+        mode = "rejected" if cfg["last_error"] == "telegram_rejected" else "paused"
+    else:
+        mode = "auto" if funnel_enabled else "manual"
+    zone = ZoneInfo(cfg["timezone"])
+    delivery = {
+        "mode": mode,
+        "next": slot[0].strftime("%d.%m.%Y %H:%M") if slot else None,
+        "last": datetime.fromtimestamp(last["sent_at"], zone).strftime("%d.%m.%Y %H:%M") if last else None,
+    }
+    return {"connected": True, "title": cfg["title"], "enabled": bool(cfg["enabled"]), "delivery": delivery,
             "funnel": {"enabled": bool(policy and policy["enabled"]), "language": policy["language"] if policy else "ru"},
             "timezone": cfg["timezone"], "hours": cfg["hours"], "posts": posts}

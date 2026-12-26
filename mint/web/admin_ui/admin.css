@@ -119,3 +119,11 @@ svg text{fill:var(--mut);font-size:9px}
 .ch-preview-images img{display:block;width:100%;height:auto;border-radius:8px}
 .ch-preview-actions{display:grid;gap:6px}
 .ch-preview-actions span{padding:9px;border-radius:8px;background:#246c48;color:#f3fff8;text-align:center;font-weight:700}
+.ch-status{display:grid;gap:5px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.ch-status[data-mode="auto"]>b{color:var(--ok)}
+.ch-status:is([data-mode="halted"],[data-mode="uncertain"],[data-mode="rejected"])>b{color:var(--warn)}
+.ch-status dl{display:flex;flex-wrap:wrap;gap:8px 20px;margin:4px 0 0}
+.ch-status dt{font-size:.8rem;color:var(--mut)}
+.ch-status dd{margin:2px 0 0;font-size:.9rem}
+.ch-preview-album{grid-auto-flow:column;grid-auto-columns:calc(100% - 24px);overflow-x:auto;scroll-snap-type:x mandatory}
+.ch-preview-album img{scroll-snap-align:start}

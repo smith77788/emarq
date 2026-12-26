@@ -133,7 +133,8 @@ async def notify_owner(bot, text):
             log.warning('Could not notify channel owner')
 
 
-async def deliver(bot, post_id=None, *, profit_revision=None, profit_owner=None, allow_legacy=None, manual_binding_owner=None):
+async def deliver(bot, post_id=None, *, profit_revision=None, profit_owner=None, allow_legacy=None,
+                  manual_binding_owner=None, manual_revision=None):
     from bot.services.runtime_flags import pushes_halted
 
     if pushes_halted():
@@ -141,7 +142,8 @@ async def deliver(bot, post_id=None, *, profit_revision=None, profit_owner=None,
     allow_legacy = settings.editor_posts_enabled if allow_legacy is None else allow_legacy
     async with _publish_lock:
         post = await store.claim(post_id, profit_revision=profit_revision, profit_owner=profit_owner,
-                                 allow_legacy=allow_legacy, allow_funnel=True, manual_binding_owner=manual_binding_owner)
+                                 allow_legacy=allow_legacy, allow_funnel=True, manual_binding_owner=manual_binding_owner,
+                                 manual_revision=manual_revision)
         if post is None:
             return False
         try:
@@ -190,8 +192,7 @@ async def deliver(bot, post_id=None, *, profit_revision=None, profit_owner=None,
                 await db.commit()
             return False
         except (TelegramForbiddenError, TelegramBadRequest) as exc:
-            await store.finish(post['id'], 'failed', error=type(exc).__name__)
-            await store.enable(False)
+            await store.finish(post['id'], 'failed', error=type(exc).__name__, pause_reason="telegram_rejected")
             log.warning('Channel editor paused after explicit Telegram rejection: %s', type(exc).__name__)
             await notify_owner(bot, 'Редактор канала на паузе: Telegram отклонил публикацию. Проверь права бота и очередь.')
             return False
@@ -199,8 +200,7 @@ async def deliver(bot, post_id=None, *, profit_revision=None, profit_owner=None,
             await store.finish(post['id'], 'uncertain', error='cancelled during send; review channel')
             raise
         except Exception as exc:
-            await store.finish(post['id'], 'uncertain', error=type(exc).__name__)
-            await store.enable(False)
+            await store.finish(post['id'], 'uncertain', error=type(exc).__name__, pause_reason="uncertain")
             log.warning('Channel delivery uncertain; automatic retry disabled: %s', type(exc).__name__)
             await notify_owner(bot, 'Редактор канала на паузе: доставка поста не подтверждена. Проверь сам канал и отметь проверку в очереди. Автоматического повтора нет.')
             return False

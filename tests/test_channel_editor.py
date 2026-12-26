@@ -119,6 +119,8 @@ class EditorTests(unittest.IsolatedAsyncioTestCase):
         await service.deliver(self.bot, pid)
         self.assertEqual((await store.metrics(-100123))[0]['status'], 'failed')
         self.assertFalse((await store.channel())['enabled'])
+        from bot.services import admin_data
+        self.assertEqual((await admin_data.channel())['delivery']['mode'], 'rejected')
 
     async def test_channel_picker_is_owner_only(self):
         async with store.connection() as db:

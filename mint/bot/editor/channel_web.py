@@ -111,24 +111,27 @@ async def handle(action, uid, body):
             policy = await store.funnel_policy(cfg)
             language = (policy or {}).get("language", "ru")
             if preview:
+                post = await channel_funnel.preview_slot(cfg, language, now, slot)
                 data = {"slot": stamp, "when": at.strftime("%d.%m.%Y %H:%M"), "channel": cfg["title"],
-                        "zone": cfg["timezone"]}
+                        "zone": cfg["timezone"],
+                        "revision": store.funnel_revision(cfg["chat_id"], stamp, post["body"], post["media_id"])}
                 if body.get("render") is True:
-                    post = await channel_funnel.preview_slot(cfg, language, now, slot)
                     data["post"] = await asyncio.to_thread(_publication_preview, post)
                 return data
             expected = body.get("slot")
-            if type(expected) is not int or expected != stamp:
-                raise ValueError("Очередь уже изменилась. Проверь следующий слот ещё раз.")
-            pid = await channel_funnel.enqueue_slot(cfg, language, now, slot, manual=True)
+            revision = body.get("revision")
+            stale = "Публикация или слот изменились. Обнови предпросмотр и подтверди ещё раз."
+            if type(expected) is not int or expected != stamp or not isinstance(revision, str) or len(revision) != 64:
+                raise ValueError(stale)
+            pid = await channel_funnel.enqueue_slot(cfg, language, now, slot, manual=True, expected_revision=revision)
             if pid is None:
-                raise ValueError("Слот уже обработан или настройки канала изменились.")
+                raise ValueError(stale)
             bot = admin_ops._bot()
             try:
                 # The requester was authorized above. The queue stays bound to
                 # the saved connection, and the audit below records the requester.
                 ok = await service.deliver(bot, pid, allow_legacy=False,
-                                           manual_binding_owner=cfg["owner_id"])
+                                           manual_binding_owner=cfg["owner_id"], manual_revision=revision)
             finally:
                 await bot.session.close()
             await admin_access.audit(uid, "channel_funnel_send_now", pid)

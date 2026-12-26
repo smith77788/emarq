@@ -279,10 +279,18 @@ async def test_owner_can_send_next_slot_early_even_when_automation_is_off(reques
     preview = await channel_web.handle("channel_funnel_next", owner, {"preview": True})
     assert preview["channel"] == "Fixture" and preview["when"].endswith("10:00")
     bot.send_photo.assert_not_awaited()
-    assert "error" in await channel_web.handle("channel_funnel_next", owner + 1, {"slot": preview["slot"]})
-    assert "error" in await channel_web.handle("channel_funnel_next", owner, {"slot": preview["slot"] + 60})
+    assert "error" in await channel_web.handle("channel_funnel_next", owner + 1, {"slot": preview["slot"], "revision": preview["revision"]})
+    assert "error" in await channel_web.handle("channel_funnel_next", owner, {"slot": preview["slot"] + 60, "revision": preview["revision"]})
+    await store.configure_funnel(channel, owner, False, "en")
+    stale = await channel_web.handle(
+        "channel_funnel_next", owner, {"slot": preview["slot"], "revision": preview["revision"]},
+    )
+    assert "Обнови предпросмотр" in stale["error"]
+    assert not await store.posts(channel)
+    bot.send_photo.assert_not_awaited()
+    await store.configure_funnel(channel, owner, False, "ru")
     result = await asyncio.gather(*[
-        channel_web.handle("channel_funnel_next", owner, {"slot": preview["slot"]}) for _ in range(2)
+        channel_web.handle("channel_funnel_next", owner, {"slot": preview["slot"], "revision": preview["revision"]}) for _ in range(2)
     ])
     assert sum(row.get("ok", False) for row in result) == 1
     bot.send_photo.assert_awaited_once()
@@ -296,7 +304,7 @@ async def test_owner_can_send_next_slot_early_even_when_automation_is_off(reques
     next_preview = await channel_web.handle("channel_funnel_next", owner, {"preview": True})
     assert next_preview["when"].endswith("18:00")
     await store.enable(False)
-    assert "error" in await channel_web.handle("channel_funnel_next", owner, {"slot": next_preview["slot"]})
+    assert "error" in await channel_web.handle("channel_funnel_next", owner, {"slot": next_preview["slot"], "revision": next_preview["revision"]})
     bot.send_photo.assert_awaited_once()
 
 
@@ -315,6 +323,9 @@ async def test_connected_channel_uses_verified_publishing_rights_and_full_previe
     moment = datetime(2027, 1, 7, 9, tzinfo=timezone.utc)
     clock = SimpleNamespace(time=moment.timestamp)
     monkeypatch.setattr(channel_web, "datetime", SimpleNamespace(now=lambda tz: moment.astimezone(tz)))
+    monkeypatch.setattr(admin_data, "datetime", SimpleNamespace(
+        now=lambda tz: moment.astimezone(tz), fromtimestamp=datetime.fromtimestamp,
+    ))
     monkeypatch.setattr(service, "time", clock)
     monkeypatch.setattr(store, "time", clock)
     monkeypatch.setattr(store, "_db_file", lambda: str(tmp_path / "channel-access.db"))
@@ -353,29 +364,33 @@ async def test_connected_channel_uses_verified_publishing_rights_and_full_previe
     await store.enqueue(chat_id, f"<b>{body}</b>", "custom", at+180, status="draft")
     dashboard = await admin_data.channel()
     assert [post["preview"] for post in dashboard["posts"]] == [body]
+    assert dashboard["delivery"] == {"mode": "auto", "next": "07.01.2027 10:00", "last": None}
 
     preview = await channel_web.handle("channel_funnel_next", publisher, {"preview": True, "render": True})
     assert preview["channel"] == "Existing channel"
-    assert preview["post"]["caption"].endswith("07.01.2027 · 09:00")
+    assert preview["post"]["caption"].endswith("07.01.2027")
     assert preview["post"]["buttons"] == ["Открыть MINT"]
     with Image.open(BytesIO(b64decode(preview["post"]["images"][0]))) as image:
         assert image.size == (800, 450)
     bot.send_photo.assert_not_awaited()
 
     rights[bot_id] = False
-    denied = await channel_web.handle("channel_funnel_next", publisher, {"slot": preview["slot"]})
+    denied = await channel_web.handle("channel_funnel_next", publisher, {"slot": preview["slot"], "revision": preview["revision"]})
     assert "Дай боту право" in denied["error"]
     rights[bot_id] = True
     rights[publisher] = False
-    denied = await channel_web.handle("channel_funnel_next", publisher, {"slot": preview["slot"]})
+    denied = await channel_web.handle("channel_funnel_next", publisher, {"slot": preview["slot"], "revision": preview["revision"]})
     assert "этому аккаунту нужно право" in denied["error"]
     bot.send_photo.assert_not_awaited()
 
     rights[publisher] = True
-    result = await channel_web.handle("channel_funnel_next", publisher, {"slot": preview["slot"]})
+    result = await channel_web.handle("channel_funnel_next", publisher, {"slot": preview["slot"], "revision": preview["revision"]})
     assert result["ok"]
     bot.send_photo.assert_awaited_once()
     assert bot.send_photo.await_args.kwargs["chat_id"] == chat_id
     assert preview["post"]["caption"].splitlines()[-1] in bot.send_photo.await_args.kwargs["caption"]
     assert (await store.channel())["owner_id"] == saved_owner
     admin_access.audit.assert_any_await(publisher, "channel_funnel_send_now", result["id"])
+    assert (await admin_data.channel())["delivery"] == {
+        "mode": "auto", "next": "07.01.2027 18:00", "last": "07.01.2027 09:00",
+    }

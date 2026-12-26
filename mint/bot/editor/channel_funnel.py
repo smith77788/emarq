@@ -192,7 +192,7 @@ def plan_slot(cfg, language, now, slot, *, manual=False):
     at, index = slot
     campaign, rotation = editorial(language, at, index, len(cfg["hours"].split(",")))
     edition = now.astimezone(at.tzinfo) if manual else at
-    date = edition.strftime("%d.%m.%Y · %H:%M")
+    date = edition.strftime("%d.%m.%Y" if manual else "%d.%m.%Y · %H:%M")
     label = "Запись" if language == "ru" else "Edition"
     campaign = replace(campaign, caption=f"{campaign.caption}\n\n{label} {date}")
     # A bonus gets one slot per configured offer, with editorial fallback.
@@ -206,10 +206,10 @@ def plan_slot(cfg, language, now, slot, *, manual=False):
     return {"body": campaign.caption, "media_id": packed(campaign, rotation, date)}, alternative
 
 
-async def enqueue_slot(cfg, language, now, slot, *, manual=False):
+async def enqueue_slot(cfg, language, now, slot, *, manual=False, expected_revision=None):
     post, offer = plan_slot(cfg, language, now, slot, manual=manual)
     return await store.enqueue_funnel(cfg, int(slot[0].timestamp()), post["body"], post["media_id"],
-                                      offer=offer, manual=manual)
+                                      offer=offer, manual=manual, expected_revision=expected_revision)
 
 
 async def preview_slot(cfg, language, now, slot):
