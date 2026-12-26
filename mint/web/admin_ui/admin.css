@@ -111,3 +111,5 @@ svg text{fill:var(--mut);font-size:9px}
 .ps-trade .am{grid-area:am;color:var(--mut);text-align:right;font-size:12px}.ps-trade .pf{grid-area:pf;text-align:right;font-weight:700}
 .ps-trade .pf.win{color:var(--ok)}.ps-trade .pf.loss{color:var(--bad)}.ps-trade .pf.refund{color:var(--mut)}
 .ps-trade .sd.up{color:var(--ok)}.ps-trade .sd.dn{color:var(--bad)}
+
+.ps-campaign-cta:not([hidden]){background:#246c48;color:#f3fff8;border-color:#3a8a60;font-weight:700}
