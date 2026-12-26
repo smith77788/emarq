@@ -462,8 +462,10 @@ async def test_queue_pages_edit_and_keep_cancelled_autopilot_slots(request, monk
 
     now = datetime(2027, 1, 5, 9, tzinfo=timezone.utc)
     owner, chat = 42, -10042
-    actual_clock = SimpleNamespace(now=lambda tz: now.astimezone(tz), fromtimestamp=datetime.fromtimestamp)
+    actual_clock = SimpleNamespace(now=lambda tz: now.astimezone(tz), fromtimestamp=datetime.fromtimestamp,
+                                   fromisoformat=datetime.fromisoformat)
     monkeypatch.setattr(channel_web, "datetime", actual_clock)
+    monkeypatch.setattr(channel_web, "time", SimpleNamespace(time=now.timestamp))
     monkeypatch.setattr(admin_data, "datetime", actual_clock)
     monkeypatch.setattr(store, "_db_file", lambda: str(tmp_path / "full-queue.db"))
     monkeypatch.setattr(admin_access, "allowed", AsyncMock(return_value=True))
@@ -494,7 +496,8 @@ async def test_queue_pages_edit_and_keep_cancelled_autopilot_slots(request, monk
     assert await channel_funnel.enqueue_due(cfg, "ru", datetime.fromtimestamp(skipped, timezone.utc)) is None
 
     article = product_story.market_story("ru")
-    pid = await store.enqueue_funnel(cfg, skipped + 180, article.caption, channel_funnel.packed(article, 12))
+    original = first["upcoming"][1]["slot"]
+    pid = await store.enqueue_funnel(cfg, original, article.caption, channel_funnel.packed(article, 12))
     edit = (await action("edit", id=pid))["edit"]
     changed = {"title": "Новый заголовок", "intro": "Выбери рынок", "footer": "",
                "details": ["Первый рынок", "Второй рынок", "Третий рынок", "Четвёртый рынок"]}
@@ -504,11 +507,15 @@ async def test_queue_pages_edit_and_keep_cancelled_autopilot_slots(request, monk
     edited = (await action("edit", id=pid))["edit"]
     assert edited["title"] == changed["title"]
     assert edited["sections"][0][1] == "Первый рынок"
+    moved = datetime.fromtimestamp(original + 1800, timezone.utc)
+    assert (await action("schedule", id=pid, when=moved.isoformat()))["ok"]
+    assert await channel_funnel.enqueue_due(cfg, "ru", datetime.fromtimestamp(original, timezone.utc)) is None
+    assert int(moved.timestamp()) == next(row["due_at"] for row in await store.posts(chat, 100) if row["id"] == pid)
     assert (await action("cancel", id=pid))["ok"]
     assert "Статус" in (await action("edit", id=pid))["error"]
     history = await admin_data.channel(history=True)
     assert {row["id"] for row in history["posts"] if row["status"] == "cancelled"} >= {pid}
-    assert history["pagination"]["total"] == 2
+    assert history["pagination"]["total"] == 3
 
 
 def test_copy_guide_serializes_vertical_photos_and_tracked_cta(request, monkeypatch):
