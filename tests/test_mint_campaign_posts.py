@@ -10,8 +10,13 @@ from PIL import Image
 from test_mint_oauth_admit import oauth  # noqa: F401 - isolated MINT module fixture
 
 
+@pytest.fixture
+def campaign_oauth(request):
+    return request.getfixturevalue("oauth")
+
+
 @pytest.mark.asyncio
-async def test_campaign_draft_and_delivery(oauth, monkeypatch, tmp_path):
+async def test_campaign_draft_and_delivery(campaign_oauth, monkeypatch, tmp_path):
     from bot.editor import campaign_posts, content_automation as content, profit_web as composer
 
     now = datetime.now(timezone.utc)
@@ -32,8 +37,8 @@ async def test_campaign_draft_and_delivery(oauth, monkeypatch, tmp_path):
     monkeypatch.setattr(composer.runtime_flags, "pushes_halted", lambda: False)
     monkeypatch.setattr(composer.admin_ops, "_bot", lambda: bot)
     monkeypatch.setattr(composer, "target_for", AsyncMock(return_value=(-10010, "Тестовый канал")))
-    monkeypatch.setattr(oauth.settings, "broker_platform_url", "https://binodex.app")
-    monkeypatch.setattr(oauth.settings, "partner_code", "fixture-partner")
+    monkeypatch.setattr(campaign_oauth.settings, "broker_platform_url", "https://binodex.app")
+    monkeypatch.setattr(campaign_oauth.settings, "partner_code", "fixture-partner")
 
     for kind in ("promo_bonus", "promo_reminder", "contest"):
         created = await content.handle("content_create", uid, {**fixture, "kind": kind})
@@ -76,7 +81,7 @@ async def test_campaign_draft_and_delivery(oauth, monkeypatch, tmp_path):
     })
 
 
-def test_announcement_layout_and_copy_guide(oauth):
+def test_announcement_layout_and_copy_guide(campaign_oauth):
     from bot.editor import campaign_posts as campaigns
 
     terms = "Открой раздел копитрейдинга.\nПроверь условия выбранного трейдера."
