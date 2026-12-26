@@ -19,7 +19,7 @@ class Angle:
 ANGLES = {
     "ru": (
         ("mini_app", (
-            Angle("Рынки прямо в Telegram", "График и история сделок доступны в одном месте. Начни с демосчёта, чтобы освоиться с интерфейсом."),
+            Angle("Рынки прямо в Telegram", "График и история сделок доступны в одном месте. Хочешь попробовать? Запускай демо 👇"),
             Angle("Начни с демо", "Проверь навигацию и историю сделок на учебном счёте."),
             Angle("Открой MINT из чата", "Проверь доступные инструменты и начни с самых знакомых."),
             Angle("Твой первый шаг", "Посмотри, где находятся баланс, настройки и демо-режим."),
@@ -45,7 +45,7 @@ ANGLES = {
     ),
     "en": (
         ("mini_app", (
-            Angle("Markets inside Telegram", "Charts and trade history are in one place. Start with a demo account to get familiar with the app."),
+            Angle("Markets inside Telegram", "Charts and trade history are in one place. Want in? Start with the demo 👇"),
             Angle("Start with the demo", "Explore navigation and trade history in practice mode."),
             Angle("Open MINT from chat", "Review the available instruments and start with the ones you know."),
             Angle("Find your way around", "Locate your balance, settings, and practice mode."),
@@ -141,18 +141,18 @@ def editorial(language, at, index, slot_count):
         return campaign, edition
     stages = ANGLES[language]
     kind, angles = stages[rotation % len(stages)]
-    angle = angles[(rotation // len(stages)) % len(angles)]
+    angle_index = (rotation // len(stages)) % len(angles)
+    angle = angles[angle_index]
     campaign = campaign_posts.build(kind, language, {"title": angle.title, "terms": angle.detail})
     if kind == "feature" and (rotation // len(stages)) % 2 == 0:
         return product_story.market_story(language), rotation
     if kind == "copy_guide":
-        return product_story.copy_story(campaign), rotation
+        return product_story.copy_story(campaign, mirror=angle_index >= 2), rotation
     if kind == "referral":
         terms = ("Если друг пришёл по твоей ссылке, награда в Минтах начисляется после его первого подтверждённого пополнения. Условия смотри в разделе приглашений."
                  if language == "ru" else "If a friend joins with your link, the Mints reward follows their first confirmed deposit. See the referral section for terms.")
         return replace(campaign, caption=f"{campaign.headline}\n\n{terms}"), rotation
-    action = "Открыть MINT" if language == "ru" else "Open MINT"
-    return replace(campaign, button=action), rotation
+    return campaign, rotation
 
 
 def live_offer(at, language):
@@ -175,7 +175,7 @@ def live_offer(at, language):
     if len(text) > 920:
         return None
     title = "Deposit bonus" if language == "en" else "Бонус к депозиту"
-    button = f"Deposit with {code}" if language == "en" else f"Пополнить с {code}"
+    button = campaign_posts.promo_button(language, code, percent)
     return (campaign_posts.Campaign("promo_bonus", language, title, percent, code, text, button,
                                     int(cutoff.timestamp())), f"{code}:{promo.until.isoformat()}")
 

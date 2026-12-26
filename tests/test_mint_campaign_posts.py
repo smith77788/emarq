@@ -97,5 +97,5 @@ def test_announcement_layout_and_copy_guide(campaign_oauth):
     assert campaigns._font(44).getname()[0] == "Gilroy"
     guide = campaigns.build("copy_guide", "ru", {"title": "Копитрейдинг", "terms": terms})
     assert "1. Открой" in guide.caption and "2. Проверь" in guide.caption
-    assert guide.button == "Открыть копитрейдинг"
+    assert guide.button == "💎 ПОВТОРИТЬ НАСТРОЙКИ"
     assert "До запуска проверь" in guide.caption

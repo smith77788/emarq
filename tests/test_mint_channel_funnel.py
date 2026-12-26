@@ -128,7 +128,7 @@ async def test_deposit_posts_publish_without_an_offer_and_resume_after_sign_in(r
     message = bot.send_photo.await_args.kwargs
     assert "Торговля связана с риском" not in message["caption"]
     button = message["reply_markup"].inline_keyboard[0][0]
-    assert button.text == "Пополнить счёт"
+    assert button.text == "💰 Внести депозит"
     payload = button.url.split("start=", 1)[1]
     assert payload.startswith("bbch_")
     assert await store.visit(payload, 123) == "deposit"
@@ -426,7 +426,7 @@ async def test_connected_channel_uses_verified_publishing_rights_and_full_previe
     assert all(text not in caption for text in (
         "Запись", "Сверь названия", "Кнопка ниже", "Торговля связана с риском убытков.",
     ))
-    assert preview["post"]["buttons"] == ["Открыть MINT"]
+    assert preview["post"]["buttons"] == ["🟢 ПОЕХАЛИ"]
     with Image.open(BytesIO(b64decode(preview["post"]["images"][0]))) as image:
         assert image.size == (800, 450)
     bot.send_photo.assert_not_awaited()
@@ -533,6 +533,9 @@ def test_copy_guide_serializes_vertical_photos_and_tracked_cta(request, monkeypa
     }))
     pictures = [f"fixture-{i}".encode() for i in range(5)]
     message = service.story_message(41, campaign, pictures)
+    mirror = product_story.copy_story(campaign, mirror=True)
+    secondary = service.story_message(41, mirror, pictures).blocks[-1].buttons[0]
+    assert secondary.text == "📊 MIRROR TRADES" and secondary.url.endswith("?start=bbch_41_copy")
     files = {}
     session = AiohttpSession()
     wire = json.loads(session.prepare_value(message, SimpleNamespace(default=DefaultBotProperties()), files))
@@ -542,7 +545,7 @@ def test_copy_guide_serializes_vertical_photos_and_tracked_cta(request, monkeypa
     ]
     assert blocks[3]["text"] == "01. Open Copy Trading"
     assert blocks[-1]["buttons"] == [{
-        "style": "success", "text": "Copy Trading", "url": "https://t.me/FixtureMINTBot?start=bbch_41_copy",
+        "style": "success", "text": "💎 COPY MY SETUP", "url": "https://t.me/FixtureMINTBot?start=bbch_41_copy",
     }]
     refs = [block["photo"]["media"].removeprefix("attach://") for block in blocks if block["type"] == "photo"]
     assert [files[ref].data for ref in refs] == pictures

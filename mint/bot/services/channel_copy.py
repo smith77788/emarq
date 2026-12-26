@@ -130,7 +130,7 @@ def series_caption(s: Summary, lang: str = "en", shown: int = 3, *, demo_note: b
         lines.append(f"Серия бота{acc} — от входа до закрытия"
                      + (", минусы тоже на картинке." if whole and s.losses else "."))
         lines += _demo_note(s, lang, demo_note)
-        lines += ["", "👇 Посмотри, как бот торгует, без депозита."]
+        lines += ["", "👇 Хочешь попробовать? Запусти автотрейд на демо. Готов к реальному счёту — внеси депозит."]
     else:
         tail = "Zero losses." if not s.losses else f"{s.losses} lost."
         lines = [f"{_head(s)}<b>{net}. {trades_word(s.n, lang).capitalize()}. {tail}</b>",
@@ -143,7 +143,7 @@ def series_caption(s: Summary, lang: str = "en", shown: int = 3, *, demo_note: b
         lines.append(f"The bot's series{acc}, entry to close"
                      + (", losses on the card too." if whole and s.losses else "."))
         lines += _demo_note(s, lang, demo_note)
-        lines += ["", "👇 Watch it trade first — no deposit needed."]
+        lines += ["", "Want in? Start with the demo 👇"]
     return _with_risk(lines, lang)
 
 
@@ -171,14 +171,15 @@ def stats_caption(s: Summary, lang: str = "en", *, week: bool = False, help_line
         lines = [title, "", f"<b>Профит: {money(s.net, lang, sign=True)}</b>", _counts(s, lang),
                  f"Прибыльных: {s.win_rate}% · объём: {money(s.volume, lang)}", *_demo_note(s, lang, demo_note)]
         if help_line:
-            lines += ["", "<blockquote>Что-то не получается — напиши нам, поможем всё настроить 👇</blockquote>"]
+            line = ("Запускай бота и присылай свою статистику 👇" if week
+                    else "Хочешь подключиться? Напиши, помогу с настройкой 👇")
+            lines += ["", f"<blockquote>{line}</blockquote>"]
     else:
         title = f"Bot stats for {'the week ' if week else ''}{when}{fire}"
         lines = [title, "", f"<b>Profit: {money(s.net, lang, sign=True)}</b>", _counts(s, lang),
                  f"Win rate: {s.win_rate}% · volume: {money(s.volume, lang)}", *_demo_note(s, lang, demo_note)]
         if help_line:
-            lines += ["", "<blockquote>If something's not working, just DM us and we'll help you set it up 👇"
-                          "</blockquote>"]
+            lines += ["", "<blockquote>Want in? Message me and I'll help you get set up 👇</blockquote>"]
     return _with_risk(lines, lang)
 
 
@@ -288,15 +289,24 @@ def promo_caption(p: Promo, lang: str = "en", links: Links | None = None, style:
 
 
 # ─────────────────────────── button labels ───────────────────────────
-# Reference buttons: «🚀 Запустить АВТОТРЕЙД ДЕМО» (red), «💰 Внести депозит» (blue),
-# «JOIN TO COPYTRADING», «START COPYTRADING», «TEXT ME», «Binodex App ↗».
-BUTTONS = {
-    "ru": {"demo": "🚀 Запустить АВТОТРЕЙД ДЕМО", "deposit": "💰 Внести депозит", "join": "💎 Регистрация",
-           "help": "📨 Написать нам", "bonus": "🎁 Активировать бонус"},
-    "en": {"demo": "🚀 START COPYTRADING", "deposit": "💰 DEPOSIT", "join": "💎 JOIN US",
-           "help": "📨 TEXT US", "bonus": "🎁 ACTIVATE BONUS"},
+# Labels shared by community posts and the tracked editorial campaigns.
+COMMUNITY_CTA = {
+    "ru": {
+        "start": "🟢 ПОЕХАЛИ", "join": "📝 РЕГИСТРАЦИЯ", "copy": "💎 ПОВТОРИТЬ НАСТРОЙКИ",
+        "mirror": "📊 КОПИРОВАТЬ СДЕЛКИ", "fund": "💰 Внести депозит", "contact": "Написать мне",
+    },
+    "en": {
+        "start": "🟢 LET'S GO", "join": "📝 SIGN ME UP", "copy": "💎 COPY MY SETUP",
+        "mirror": "📊 MIRROR TRADES", "fund": "💰 MAKE A DEPOSIT", "contact": "MESSAGE ME",
+    },
 }
 
+BUTTONS = {
+    "ru": {"demo": "🚀 Запустить АВТОТРЕЙД ДЕМО", "deposit": COMMUNITY_CTA["ru"]["fund"],
+           "join": COMMUNITY_CTA["ru"]["join"], "help": COMMUNITY_CTA["ru"]["contact"], "bonus": "🎁 Активировать бонус"},
+    "en": {"demo": COMMUNITY_CTA["en"]["start"], "deposit": COMMUNITY_CTA["en"]["fund"],
+           "join": COMMUNITY_CTA["en"]["join"], "help": COMMUNITY_CTA["en"]["contact"], "bonus": "🎁 ACTIVATE BONUS"},
+}
 
 def button(key: str, lang: str = "en") -> str:
     return BUTTONS[_lang(lang)][key]
@@ -306,15 +316,26 @@ def button(key: str, lang: str = "en") -> str:
 LAYOUT = {
     "series": (("demo", "danger"), ("deposit", "primary")),
     "daytrades": (("demo", "danger"), ("deposit", "primary")),
-    "daystats": (("demo", "danger"), ("deposit", "primary"), ("help", None)),
-    "weekstats": (("demo", "danger"), ("deposit", "primary"), ("help", None)),
+    "daystats": (("demo", "danger"), ("deposit", "primary"), ("help", "primary")),
+    "weekstats": (("demo", "danger"), ("deposit", "primary"), ("help", "primary")),
     "promo": (("bonus", "success"), ("demo", None)),
 }
 
 
 def buttons_for(kind: str, lang: str, available: set[str]) -> list[tuple[str, str, str | None]]:
     """[(key, label, style)] for ``kind``, keeping only buttons whose target link exists."""
-    return [(k, button(k, lang), st) for k, st in LAYOUT.get(kind, ()) if k in available]
+    rows = []
+    for key, style in LAYOUT.get(kind, ()):
+        if key in available:
+            if key == "demo" and _lang(lang) == "en":
+                style = "success"
+                label = "🟢 I'M IN" if kind == "weekstats" else button(key, lang)
+            elif key == "help" and kind == "weekstats" and _lang(lang) == "ru":
+                label, style = "JOIN US", None
+            else:
+                label = button(key, lang)
+            rows.append((key, label, style))
+    return rows
 
 
 # ─────────────────────────── premium (custom) emoji ───────────────────────────
@@ -325,7 +346,7 @@ PREMIUM: dict[str, str] = {
     "🔥": pe.FIRE, "👇": pe.FINGER_DOWN, "🚀": pe.ROCKET, "💰": pe.MONEY, "🎁": pe.GIFT,
     "💎": pe.DIAMOND, "✅": pe.CHECK, "⭐": pe.STAR, "📱": pe.PHONE, "🤖": pe.ROBOT,
     "📨": pe.INCOMING_ENVELOPE, "🌍": pe.GLOBE, "📊": pe.CHART_BARS, "📈": pe.CHART_UP,
-    "⚡": pe.BOLT, "👋": pe.HAND_WAVE,
+    "⚡": pe.BOLT, "👋": pe.HAND_WAVE, "🟢": pe.GREEN,
 }
 _GLYPH = re.compile("(" + "|".join(re.escape(g) for g in sorted(PREMIUM, key=len, reverse=True)) + ")\ufe0f?")
 _TAG = re.compile(r"(<[^>]+>)")

@@ -2,6 +2,7 @@
 from dataclasses import replace
 
 from bot.editor.campaign_posts import Campaign
+from bot.services.channel_copy import COMMUNITY_CTA
 
 # Mirrors the four native trading modes in cabinet_ui, without advertising
 # account terms, payouts or leverage unsupported by the signed-in account.
@@ -53,14 +54,14 @@ def market_story(language):
                     "\n\n".join((headline, "\n".join(lines), terms)), headline, None)
 
 
-def copy_story(campaign):
+def copy_story(campaign, *, mirror=False):
     language = campaign.language
     steps = COPY_STEPS[language]
     lines = "\n".join(f"{i}. {head}" for i, (head, _) in enumerate(steps, 1))
-    footer = ("Копитрейдинг в MINT использует реальный счёт."
-              if language == "ru" else "Copy trading in MINT uses a real account.")
-    return replace(campaign, caption="\n\n".join((campaign.headline, lines, footer)),
-                   button=mode_label("copy", language))
+    footer = ("Хочешь повторить настройки? Открой копитрейдинг и пройди шаги выше 👇"
+              if language == "ru" else "Want to copy the setup? Open Copy Trading and follow the steps above 👇")
+    button = COMMUNITY_CTA[language]["mirror" if mirror else "copy"]
+    return replace(campaign, caption="\n\n".join((campaign.headline, lines, footer)), button=button)
 
 
 def introduction(campaign):
@@ -69,8 +70,9 @@ def introduction(campaign):
     if campaign.kind == "market_grid":
         return ("Four markets in one account. Choose the one you want to explore."
                 if campaign.language == "en" else "Четыре рынка в одном аккаунте. Выбери, с какого начать.")
-    return ("From choosing a trader to setting your position size. A guide in four steps."
-            if campaign.language == "en" else "От выбора трейдера до настройки размера позиции. Гид в четырёх шагах.")
+    return ("Here’s how copy trading works. Pick a trader, set your position size, then confirm when you’re ready."
+            if campaign.language == "en" else
+            "Вот как подключить копитрейдинг. Выбери трейдера, настрой размер позиции и подтверди, когда будешь готов.")
 
 
 def footer(campaign):

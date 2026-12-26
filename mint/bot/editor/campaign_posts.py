@@ -11,6 +11,7 @@ import re
 from PIL import Image, ImageDraw, ImageFont
 
 from bot.editor.content_formats import promo_topic, wrap
+from bot.services.channel_copy import COMMUNITY_CTA
 
 FORMATS = {
     "deposit": "Пополнение счёта",
@@ -40,15 +41,34 @@ COLORS = {
 }
 
 LABELS = {
-    "deposit": ("Пополнить счёт", "Fund your account"),
+    "deposit": (COMMUNITY_CTA["ru"]["fund"], COMMUNITY_CTA["en"]["fund"]),
     "promo_bonus": ("Пополнить с {code}", "Deposit with {code}"),
     "promo_reminder": ("Активировать {code}", "Activate {code}"),
     "contest": ("Участвовать", "Enter the contest"),
     "feature": ("Открыть платформу", "Explore the platform"),
     "mini_app": ("Открыть приложение", "Open the app"),
     "referral": ("Пригласить друзей", "Invite friends"),
-    "copy_guide": ("Открыть копитрейдинг", "Open copy trading"),
+    "copy_guide": (COMMUNITY_CTA["ru"]["copy"], COMMUNITY_CTA["en"]["copy"]),
 }
+
+
+def promo_button(language, code, highlight):
+    if highlight == "+100%":
+        return "Удвоить депозит" if language == "ru" else "DOUBLE YOUR DEPOSIT"
+    return (f"Пополнить с {code}" if language == "ru" else f"DEPOSIT WITH {code}")
+
+
+def channel_action(campaign):
+    """Use current labels for saved campaigns as well as new ones."""
+    language, kind = campaign.language, campaign.kind
+    if kind in {"promo_bonus", "promo_reminder"}:
+        return promo_button(language, campaign.badge, campaign.highlight)
+    if kind == "copy_guide" and campaign.button == COMMUNITY_CTA[language]["mirror"]:
+        return campaign.button
+    if kind in {"deposit", "mini_app", "feature", "copy_guide"}:
+        key = {"deposit": "fund", "mini_app": "start", "feature": "start", "copy_guide": "copy"}[kind]
+        return COMMUNITY_CTA[language][key]
+    return campaign.button
 
 
 @dataclass(frozen=True)
@@ -154,7 +174,10 @@ def build(kind, language, body, *, now=None):
     if kind in {"copy_guide", "contest"}:
         risk = "Trading involves risk of loss." if en else "Торговля связана с риском убытков."
         caption = f"{caption}\n\n{risk}"
-    return Campaign(kind, language, headline, highlight, badge, caption, LABELS[kind][en].format(code=code), expires)
+    button = LABELS[kind][en].format(code=code)
+    if kind in {"promo_bonus", "promo_reminder"} and highlight == "+100%":
+        button = promo_button(language, code, highlight)
+    return Campaign(kind, language, headline, highlight, badge, caption, button, expires)
 
 
 

@@ -3,8 +3,8 @@
 Расписание по Киеву, каждый пост — не больше одного раза за свой ключ (``channel_autopost``
 занимает слот до отправки, рестарт не дублирует):
 
-* ``morning`` — 09:00: «Good morning, team / автотрейд работает» + кнопки «START COPYTRADING»
-  (наш бот) и «JOIN US» (наша реф-ссылка PARTNER_REF_URL). Без цифр и обещаний.
+* ``morning`` — 09:00: короткое обращение + кнопки «LET'S GO»
+  (наш бот) и «SIGN ME UP» (наша реф-ссылка PARTNER_REF_URL). Без цифр и обещаний.
 * ``daystats`` — 10:00: карточка «Profit dynamics» за вчера по РЕАЛЬНЫМ сделкам счёта из
   CHANNEL_RESULTS_BUIDS. Нет сделок — поста нет.
 * ``weekstats`` — понедельник 11:00: «Profit dynamics» за прошлую неделю (пн–вс) по тем же сделкам.
@@ -73,24 +73,16 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS channel_autopost (
 
 MORNING = {
     "en": (
-        "Good morning, team ☀️\nMINT autotrading is live ⚡\n\n"
-        "The bot scans the pairs and opens trades for you. Start on demo — no deposit needed.",
-        "Good morning ☕\nNew trading day — MINT is already scanning the market 📊\n\n"
-        "Connect in one tap and follow every trade right in the bot.",
-        "Morning, traders 👋\nCopy trading with MINT is on ⚡\n\n"
-        "Try it on demo first, go real when you are ready.",
+        "morning, guys ☕\n\nwant to see how MINT trades? start with the demo 👇",
+        "morning ☀️\n\nwant to try the setup today? open MINT and take it for a spin on demo 👇",
+        "new day, guys 👋\n\nready to get set up? open the bot and start on demo 👇",
     ),
     "ru": (
-        "Доброе утро, команда ☀️\nАвтотрейд MINT работает ⚡\n\n"
-        "Бот сканирует пары и открывает сделки за тебя. Начни с демо — без депозита.",
-        "Доброе утро ☕\nНовый торговый день — MINT уже сканирует рынок 📊\n\n"
-        "Подключайся в один тап и следи за каждой сделкой прямо в боте.",
-        "Утро, трейдеры 👋\nКопитрейдинг с MINT включён ⚡\n\n"
-        "Сначала попробуй на демо, на реал — когда будешь готов.",
+        "Доброе утро ☕\n\nХочешь посмотреть, как торгует MINT? Запускай автотрейд на демо 👇",
+        "Утро, команда ☀️\n\nХочешь попробовать настройки? Открывай MINT и начни с демо 👇",
+        "Новый день 👋\n\nГотов попробовать? Запускай бота и проверь свою статистику на демо 👇",
     ),
 }
-MORNING_RISK = {"en": "<i>Trading involves risk.</i>", "ru": "<i>Торговля связана с риском.</i>"}
-BTN = {"en": ("🚀 START COPYTRADING", "💎 JOIN US"), "ru": ("🚀 ЗАПУСТИТЬ КОПИТРЕЙДИНГ", "💎 РЕГИСТРАЦИЯ")}
 
 _failed: dict[tuple[str, str], float] = {}   # (kind, target tag) → last failure
 router = Router(name="channel_posts_preview")
@@ -208,17 +200,18 @@ def keyboard(kind: str = "morning", lg: str | None = None, premium: bool = False
     """Кнопки под постом, как в референсах: результаты → «Запустить автотрейд демо» + «Внести депозит»;
     статистика → ещё «Написать нам» (менеджер); промо → «Активировать бонус». Нет ссылки — нет кнопки.
     premium → эмодзи кнопки уходит в ``icon_custom_emoji_id`` (премиум-эмодзи Binodex)."""
-    from bot.services.channel_copy import buttons_for
+    from bot.services.channel_copy import COMMUNITY_CTA, button, buttons_for
     lg = _lang(lg) if lg else lang()
     bot_url = _bot_url()
     if kind == "morning":
-        start, join = BTN[lg]
+        start = button("demo", lg)
+        join = COMMUNITY_CTA[lg]["join"]
         rows: list[list[InlineKeyboardButton]] = []
         if bot_url:
             rows.append([_button(start, f"{bot_url}?start=channel", "success", premium)])
         if settings.partner_ref_url:
             from bot.services.track_url import with_ref
-            rows.append([_button(join, with_ref(settings.partner_ref_url), "danger", premium)])
+            rows.append([_button(join, with_ref(settings.partner_ref_url), None, premium)])
         return InlineKeyboardMarkup(inline_keyboard=rows)
     urls = {"demo": f"{bot_url}?start=channel" if bot_url else "", "deposit": _deposit_url(),
             "bonus": _deposit_url(), "help": _help_url()}
@@ -316,7 +309,7 @@ async def build(kind: str, now: float, lg: str | None = None, tag: str = "", dem
     if kind == "morning":
         day = datetime.fromtimestamp(now, results.KYIV).toordinal()
         texts = MORNING[lg]
-        return Post(kind, lg, f"{texts[day % len(texts)]}\n\n{MORNING_RISK[lg]}")
+        return Post(kind, lg, texts[day % len(texts)])
     if kind in ("promo", "promo_community", "promo_official"):
         p = promo()
         today = datetime.fromtimestamp(now, results.KYIV).date()

@@ -86,13 +86,14 @@ def campaign_images(campaign, rotation):
 
 def campaign_buttons(post_id, campaign):
     if not product_story.sections(campaign):
-        return keyboard(post_id, campaign.button)
+        return keyboard(post_id, campaign_posts.channel_action(campaign))
     default = keyboard(post_id, "Открыть MINT" if campaign.language == "ru" else "Open MINT")
     modes = product_story.allowed_destinations(campaign.kind) if settings.webapp_base else ()
     if not modes:
         return default
     return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text=product_story.mode_label(mode, campaign.language), style="success",
+        InlineKeyboardButton(text=campaign_posts.channel_action(campaign) if mode == "copy"
+                             else product_story.mode_label(mode, campaign.language), style="success",
                              url=f"{default.inline_keyboard[0][0].url}_{mode}")]
         for mode in modes
     ])
