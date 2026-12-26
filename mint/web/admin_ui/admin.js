@@ -263,18 +263,37 @@ async function sys(v){const s=await api("system");const up=s.uptime_s;
 async function chan(v,active=()=>true){
  const d=await api("channel"),owner=ME.role==="owner";if(!active())return;
  if(!d.connected){v.innerHTML=owner?'<div class="card ps-fields"><label>Канал<input id="chTarget" placeholder="@username или -100…"></label><div class="mut">Добавь бота администратором с правом публикации. Автопостинг при подключении не включается.</div><button id="chConnect">Подключить канал</button></div>':'<div class="card empty">Канал не подключён</div>';if(owner)v.querySelector("#chConnect").onclick=async()=>{const r=await api("channel_connect",{target:v.querySelector("#chTarget").value});if(r.ok)go("chan")};return}
- v.innerHTML=`<div class="card ps-fields"><div class="row"><div class="t"><b>${esc(d.title)}</b><div class="mut">${esc(d.hours)} · ${esc(d.timezone)}</div></div><label class="sw"><input type="checkbox" id="ce" ${d.enabled?"checked":""}><span></span></label></div>
- ${owner?'<button id="chNew">Создать публикацию</button><label>Часовой пояс<input id="chZone"></label><label>Время публикаций<input id="chHours" placeholder="10:00,18:00"></label><button class="ghost" id="chSchedule">Сохранить расписание</button>':""}</div>
+ const delivery=d.delivery;
+ const states={
+  auto:["Автопилот включён","MINT готовит посты по расписанию."],
+  manual:["Ручной режим","Автопубликация MINT выключена."],
+  paused:["Канал на паузе","Включи отправку переключателем рядом с названием канала."],
+  rejected:["Telegram отклонил отправку","Проверь право бота публиковать и пост со статусом ошибки в очереди."],
+  halted:["Рассылки остановлены","Включён общий стоп-кран в разделе «Тумблеры»."],
+  sending:["Пост отправляется","Дождись подтверждения Telegram и обнови раздел."],
+  uncertain:["Нужно проверить доставку","Сверь публикацию с каналом и отметь проверку в очереди."],
+ };
+ const [status,description]=states[delivery.mode];
+ const canSend=d.enabled&&["auto","manual"].includes(delivery.mode)&&Boolean(delivery.next);
+ v.innerHTML=`<div class="card ps-fields"><div class="row"><div class="t"><b>${esc(d.title)}</b><div class="mut">${esc(d.hours)} · ${esc(d.timezone)}</div></div><label class="sw"><input type="checkbox" id="ce" aria-label="Включить отправку в канал" ${d.enabled?"checked":""}><span></span></label></div>
+ <div class="ch-status" data-mode="${esc(delivery.mode)}"><b>${esc(status)}</b><div class="mut">${esc(description)}</div>
+ <dl><div><dt>Ближайший слот</dt><dd>${esc(delivery.next||"—")}</dd></div><div><dt>Последняя отправка</dt><dd>${esc(delivery.last||"—")}</dd></div></dl></div>
+ ${owner?`
+ <button class="ghost" id="chPreviewNext">Предпросмотр следующего поста</button>
+ <div id="chNextPanel" class="ps-fields" hidden>
+  <div id="chNextWhen" class="mut"></div><div id="chNextPreview" class="ch-post-preview" hidden></div>
+  <button id="chPublishNext" ${canSend?"":"disabled"}>Опубликовать сейчас</button>
+  <div class="mut">Ручная отправка займёт этот слот.</div>
+ </div>`:""}</div>
+ ${owner?`<h2>Расписание и публикации</h2><div class="card ps-fields"><button id="chNew">Создать публикацию</button><label>Часовой пояс<input id="chZone"></label><label>Время публикаций<input id="chHours" placeholder="10:00,18:00"></label><button class="ghost" id="chSchedule">Сохранить расписание</button></div>`:""}
  ${owner?`<h2>Автопубликация MINT</h2><div class="card ps-fields">
  <label class="ps-trade"><input id="chFunnel" type="checkbox" ${d.funnel?.enabled?"checked":""}><span>Публиковать новые материалы по расписанию</span></label>
  <label>Язык публикаций<select id="chFunnelLang"><option value="ru">Русский</option><option value="en">English</option></select></label>
  <div class="mut">Знакомство с приложением, разбор рынков, копитрейдинг и приглашения. Действующий депозитный бонус занимает один слот. На паузе канала публикаций нет.</div>
  <button id="chFunnelSave">Сохранить автопубликацию</button>
- <button class="ghost" id="chPreviewNext">Предпросмотр следующего поста</button>
- <button id="chPublishNext" ${d.enabled?"":"disabled"}>Опубликовать следующий сейчас</button>
- <div class="mut">Ручная отправка использует ближайший слот. Повторной публикации в это время не будет.</div><div id="chNextPreview" class="ch-post-preview" hidden></div></div>`:""}
+</div>`:""}
  <h2>Очередь публикаций</h2><div class="card">${d.posts.map(p=>`<div class="ps-fields" style="border-bottom:1px solid var(--line)"><div><b>#${p.id}</b> · ${esc(p.status)} · ${dt(p.due_at)}</div><div class="ps-body">${esc(p.preview)}</div>${owner&&p.media_type==="funnel"?`<button class="ghost" data-funnel-preview="${p.id}">Показать баннер и кнопки</button><div class="ch-post-preview" hidden></div>`:""}${owner?(p.status==="uncertain"?`<button data-op="resolve" data-id="${p.id}" class="ghost">Проверено, не повторять</button>`:`<div class="line"><button data-op="send" data-id="${p.id}">Отправить</button><button data-op="cancel" data-id="${p.id}" class="ghost">Отменить</button></div><input type="datetime-local" id="when-${p.id}"><button data-op="schedule" data-id="${p.id}" class="ghost">Запланировать</button>`):""}</div>`).join("")||'<div class="mut">Очередь пуста</div>'}</div><div id="chMetrics"></div>`;
- v.querySelector("#ce").onchange=async e=>{const r=await api("channel_toggle",{on:e.target.checked});if(r.error)e.target.checked=!e.target.checked;else if(owner&&active())v.querySelector("#chPublishNext").disabled=!r.enabled;refreshAttention()};
+ v.querySelector("#ce").onchange=async e=>{const r=await api("channel_toggle",{on:e.target.checked});if(r.error)e.target.checked=!e.target.checked;else if(active())go("chan");refreshAttention()};
  if(!owner)return;
  v.querySelector("#chNew").onclick=()=>go("profit");
  v.querySelector("#chZone").value=d.timezone;v.querySelector("#chHours").value=d.hours;
@@ -290,14 +309,36 @@ async function chan(v,active=()=>true){
  };
  function showChannelPost(out,post){
   if(!post)return;
-  out.innerHTML=`<div class="ch-preview-images">${post.images.map((png,index)=>`<img alt="Карточка ${index+1}" src="data:image/jpeg;base64,${esc(png)}">`).join("")}</div><div class="ps-body">${esc(post.caption)}</div><div class="ch-preview-actions">${post.buttons.map(text=>`<span>${esc(text)}</span>`).join("")}</div>`;
+  const picture=(png,index)=>`<img alt="Карточка ${index+1}" src="data:image/jpeg;base64,${esc(png)}">`;
+  const actions=labels=>`<div class="ch-preview-actions">${labels.map(text=>`<span>${esc(text)}</span>`).join("")}</div>`;
+  const cover=`<div class="ch-preview-images">${picture(post.images[0],0)}</div>`;
+  const heading=`<h3>${esc(post.title)}</h3>`, intro=`<p>${esc(post.intro)}</p>`, footer=`<blockquote>${esc(post.footer)}</blockquote>`;
+  if(post.format==="copy_guide"){
+   const steps=post.sections.map(([title,detail],i)=>`<section><h4>${String(i+1).padStart(2,"0")}. ${esc(title)}</h4>${picture(post.images[i+1],i+1)}<p>${esc(detail)}</p></section>`).join("");
+   out.innerHTML=`<div class="ch-rich-preview">${heading}${cover}${intro}${steps}${footer}${actions(post.buttons)}</div>`;
+  }else if(post.format==="market_grid"){
+   const slides=`<div class="ch-preview-images ch-preview-slideshow" tabindex="0" role="region" aria-label="Карточки рынков">${post.images.map(picture).join("")}</div>`;
+   const markets=post.buttons.length===post.sections.length?post.sections.map(([,detail],i)=>
+    `${actions([post.buttons[i]])}<blockquote>${esc(detail)}</blockquote>`).join(""):actions(post.buttons);
+   out.innerHTML=`<div class="ch-rich-preview">${heading}${intro}${slides}${markets}${footer}</div>`;
+  }else{
+   out.innerHTML=`${cover}<div class="ps-body">${esc(post.caption)}</div>${actions(post.buttons)}`;
+  }
   out.hidden=false;
  }
+ const panel=v.querySelector("#chNextPanel"), send=v.querySelector("#chPublishNext");
+ let next=null;
  v.querySelector("#chPreviewNext").onclick=async e=>{
-  const button=e.currentTarget;button.disabled=true;
+  const button=e.currentTarget;button.disabled=true;panel.hidden=true;next=null;
   try{
    const r=await api("channel_funnel_next",{preview:true,render:true});
-   if(!r.error&&active())showChannelPost(v.querySelector("#chNextPreview"),r.post);
+   if(!r.error&&active()){
+    next=r;
+    showChannelPost(v.querySelector("#chNextPreview"),r.post);
+    v.querySelector("#chNextWhen").textContent=`${r.channel} · ${r.when} (${r.zone})`;
+    panel.hidden=false;
+    button.textContent="Обновить предпросмотр";
+   }
   }catch(err){if(active())toast(err.message)}finally{button.disabled=false}
  };
  v.querySelectorAll("[data-funnel-preview]").forEach(button=>button.onclick=async()=>{
@@ -309,19 +350,19 @@ async function chan(v,active=()=>true){
    if(!r.error&&active())showChannelPost(out,r.post);
   }catch(err){if(active())toast(err.message)}finally{button.disabled=false}
  });
- v.querySelector("#chPublishNext").onclick=async e=>{
-  const button=e.currentTarget;
-  button.disabled=true;
+ send.onclick=async()=>{
+  if(!next)return;
+  const shown=next;
+  send.disabled=true;
   try{
-   const next=await api("channel_funnel_next",{preview:true,render:true});
-   if(next.error||!active())return;
-   showChannelPost(v.querySelector("#chNextPreview"),next.post);
-   if(!await ask(`Опубликовать сейчас в «${next.channel}» пост из слота ${next.when} (${next.zone})?`))return;
-   const result=await api("channel_funnel_next",{slot:next.slot});
+   if(!await ask(`Опубликовать сейчас в «${shown.channel}» пост из слота ${shown.when} (${shown.zone})?`)||!active()||shown!==next)return;
+   const result=await api("channel_funnel_next",{slot:shown.slot,revision:shown.revision});
+   next=null;
    if(result.ok&&active()){toast("Публикация отправлена");go("chan")}
-  } catch(e) {
+  }catch(e){
+   next=null;
    if(active())toast("Не удалось подтвердить отправку. Проверь очередь перед повтором.");
-  } finally {button.disabled=false}
+  }finally{send.disabled=!next||!canSend}
  };
  v.querySelector("#chSchedule").onclick=async()=>{const r=await api("channel_schedule",{zone:v.querySelector("#chZone").value,hours:v.querySelector("#chHours").value});if(r.ok)go("chan")};
  v.querySelectorAll("[data-op]").forEach(b=>b.onclick=async()=>{const op=b.dataset.op,id=Number(b.dataset.id);if(!await ask("Подтвердить действие над постом #"+id+"?"))return;const r=await api("channel_queue_action",{op,id,when:v.querySelector("#when-"+id)?.value||""});if(r.ok)go("chan");else if(!r.error)toast("Операция не выполнена")});

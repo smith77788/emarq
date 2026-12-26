@@ -8,8 +8,11 @@ from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 from aiogram.exceptions import TelegramForbiddenError, TelegramBadRequest, TelegramRetryAfter
-from aiogram.types import (BufferedInputFile, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup,
-                           InputMediaPhoto, ReplyParameters)
+from aiogram.types import (
+    BufferedInputFile, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto,
+    InputRichBlockBlockQuotation, InputRichBlockButtons, InputRichBlockParagraph, InputRichBlockPhoto,
+    InputRichBlockSectionHeading, InputRichBlockSlideshow, InputRichMessage, RichMessageButton,
+)
 
 from bot.config import settings
 from bot.editor import campaign_posts, channel_funnel, product_story, store
@@ -70,19 +73,19 @@ def keyboard(post_id, caption=None):
     ])
 
 
-def campaign_images(campaign, rotation, edition):
+def campaign_images(campaign, rotation):
     """Used by the Telegram sender and the owner preview."""
     themes = ("premium", "neon", "terminal", "gold", "minimal")
-    theme = themes[rotation % len(themes)]
+    theme = "premium" if campaign.kind == "mini_app" else themes[rotation % len(themes)]
     slides = product_story.slides(campaign) or [(campaign, "")]
     return [
-        campaign_posts.artwork(slide, theme, edition=edition, creative=rotation + i, subtitle=subtitle)
+        campaign_posts.artwork(slide, theme, creative=rotation + i, subtitle=subtitle)
         for i, (slide, subtitle) in enumerate(slides)
     ]
 
 
 def campaign_buttons(post_id, campaign):
-    if not product_story.slides(campaign):
+    if not product_story.sections(campaign):
         return keyboard(post_id, campaign.button)
     default = keyboard(post_id, "Открыть MINT" if campaign.language == "ru" else "Open MINT")
     modes = product_story.allowed_destinations(campaign.kind) if settings.webapp_base else ()
@@ -95,33 +98,43 @@ def campaign_buttons(post_id, campaign):
     ])
 
 
-async def send_story(bot, post, campaign, pictures):
-    """Publish a Telegram album, followed by a linked message with its buttons."""
-    media = [
-        InputMediaPhoto(
-            media=BufferedInputFile(picture, filename=f"mint-story-{i+1}.png"),
-            caption=campaign_posts.telegram_caption(campaign.caption) if i == 0 else None,
-            parse_mode="HTML",
-        )
-        for i, picture in enumerate(pictures)
+def _rich_button(button):
+    return InputRichBlockButtons(
+        buttons=[RichMessageButton(text=button.text, url=button.url, style="success")],
+    )
+
+
+def story_message(post_id, campaign, pictures):
+    """Build the single rich channel message and its native attachments."""
+    photos = [
+        InputRichBlockPhoto(photo=InputMediaPhoto(media=BufferedInputFile(picture, filename=f"mint-{i}.png")))
+        for i, picture in enumerate(pictures, 1)
     ]
-    chat_id = post["chat_id"]
-    buttons = campaign_buttons(post["id"], campaign)
-    sent = await bot.send_media_group(chat_id=chat_id, media=media)
-    if not sent:
-        raise RuntimeError("Telegram did not return album receipts")
-    try:
-        await bot.send_message(
-            chat_id=chat_id,
-            text="Открой нужный раздел в MINT" if campaign.language == "ru" else "Open the right section in MINT",
-            reply_parameters=ReplyParameters(message_id=sent[-1].message_id, allow_sending_without_reply=True),
-            reply_markup=buttons,
-        )
-    except Exception as exc:
-        # The album is already public. Even an explicit rate limit on its
-        # companion must not put the entire publication back in the queue.
-        raise RuntimeError("Album published; companion message unconfirmed") from exc
-    return sent[0]
+    buttons = [row[0] for row in campaign_buttons(post_id, campaign).inline_keyboard]
+    sections = product_story.sections(campaign)
+    blocks = [InputRichBlockSectionHeading(text=campaign.headline, size=2)]
+    intro = InputRichBlockParagraph(text=product_story.introduction(campaign))
+    footer = InputRichBlockBlockQuotation(blocks=[InputRichBlockParagraph(text=product_story.footer(campaign))])
+
+    if campaign.kind == "market_grid":
+        blocks.extend((intro, InputRichBlockSlideshow(blocks=photos)))
+        if len(buttons) == len(sections):
+            for (_, detail), button in zip(sections, buttons, strict=True):
+                blocks.extend((_rich_button(button),
+                               InputRichBlockBlockQuotation(blocks=[InputRichBlockParagraph(text=detail)])))
+        else:
+            blocks.append(_rich_button(buttons[0]))
+        blocks.append(footer)
+    else:
+        blocks.extend((photos[0], intro))
+        for i, ((title, detail), photo) in enumerate(zip(sections, photos[1:], strict=True), 1):
+            blocks.extend((
+                InputRichBlockSectionHeading(text=f"{i:02d}. {title}", size=4),
+                photo,
+                InputRichBlockParagraph(text=detail),
+            ))
+        blocks.extend((footer, _rich_button(buttons[0])))
+    return InputRichMessage(blocks=blocks)
 
 
 async def notify_owner(bot, text):
@@ -133,7 +146,8 @@ async def notify_owner(bot, text):
             log.warning('Could not notify channel owner')
 
 
-async def deliver(bot, post_id=None, *, profit_revision=None, profit_owner=None, allow_legacy=None, manual_binding_owner=None):
+async def deliver(bot, post_id=None, *, profit_revision=None, profit_owner=None, allow_legacy=None,
+                  manual_binding_owner=None, manual_revision=None):
     from bot.services.runtime_flags import pushes_halted
 
     if pushes_halted():
@@ -141,7 +155,8 @@ async def deliver(bot, post_id=None, *, profit_revision=None, profit_owner=None,
     allow_legacy = settings.editor_posts_enabled if allow_legacy is None else allow_legacy
     async with _publish_lock:
         post = await store.claim(post_id, profit_revision=profit_revision, profit_owner=profit_owner,
-                                 allow_legacy=allow_legacy, allow_funnel=True, manual_binding_owner=manual_binding_owner)
+                                 allow_legacy=allow_legacy, allow_funnel=True, manual_binding_owner=manual_binding_owner,
+                                 manual_revision=manual_revision)
         if post is None:
             return False
         try:
@@ -149,13 +164,15 @@ async def deliver(bot, post_id=None, *, profit_revision=None, profit_owner=None,
             kb = None if funnel or post["category"] == "profit" else keyboard(post["id"])
             image = Path(__file__).resolve().parents[3] / 'assets/cards/in-market.jpg'
             if funnel:
-                campaign, rotation, edition = channel_funnel.unpack(post)
+                campaign, rotation = channel_funnel.unpack(post)
                 if campaign.expires and campaign.expires <= time.time():
                     await store.finish(post["id"], "missed", error="offer expired")
                     return False
-                pictures = await asyncio.to_thread(campaign_images, campaign, rotation, edition)
+                pictures = await asyncio.to_thread(campaign_images, campaign, rotation)
                 if len(pictures) > 1:
-                    sent = await send_story(bot, post, campaign, pictures)
+                    sent = await bot.send_rich_message(
+                        chat_id=post["chat_id"], rich_message=story_message(post["id"], campaign, pictures),
+                    )
                 else:
                     picture = pictures[0]
                     # Recheck after rendering, so a delayed offer is never sent.
@@ -190,8 +207,7 @@ async def deliver(bot, post_id=None, *, profit_revision=None, profit_owner=None,
                 await db.commit()
             return False
         except (TelegramForbiddenError, TelegramBadRequest) as exc:
-            await store.finish(post['id'], 'failed', error=type(exc).__name__)
-            await store.enable(False)
+            await store.finish(post['id'], 'failed', error=type(exc).__name__, pause_reason="telegram_rejected")
             log.warning('Channel editor paused after explicit Telegram rejection: %s', type(exc).__name__)
             await notify_owner(bot, 'Редактор канала на паузе: Telegram отклонил публикацию. Проверь права бота и очередь.')
             return False
@@ -199,8 +215,7 @@ async def deliver(bot, post_id=None, *, profit_revision=None, profit_owner=None,
             await store.finish(post['id'], 'uncertain', error='cancelled during send; review channel')
             raise
         except Exception as exc:
-            await store.finish(post['id'], 'uncertain', error=type(exc).__name__)
-            await store.enable(False)
+            await store.finish(post['id'], 'uncertain', error=type(exc).__name__, pause_reason="uncertain")
             log.warning('Channel delivery uncertain; automatic retry disabled: %s', type(exc).__name__)
             await notify_owner(bot, 'Редактор канала на паузе: доставка поста не подтверждена. Проверь сам канал и отметь проверку в очереди. Автоматического повтора нет.')
             return False

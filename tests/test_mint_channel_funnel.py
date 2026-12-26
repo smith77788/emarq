@@ -127,7 +127,7 @@ async def test_bonus_requires_live_terms_and_is_reserved_once(request, monkeypat
 
 
 @pytest.mark.asyncio
-async def test_market_album_publishes_four_tracked_routes(request, monkeypatch, tmp_path):
+async def test_market_rich_post_publishes_four_tracked_routes(request, monkeypatch, tmp_path):
     mint = request.getfixturevalue("oauth")
     from bot.editor import channel_funnel, product_story, service, store
     from bot.registration import cabinet_mode_button
@@ -148,19 +148,26 @@ async def test_market_album_publishes_four_tracked_routes(request, monkeypatch, 
     await store.configure_funnel(-10042, 42, True, "ru")
     cfg = await store.channel()
     campaign = product_story.market_story("ru")
-    data = channel_funnel.packed(campaign, 41, "07.01.2027 · 10:00")
+    data = channel_funnel.packed(campaign, 41)
     post_id = await store.enqueue_funnel(cfg, moment, campaign.caption, data)
-    receipts = [SimpleNamespace(message_id=10+i) for i in range(5)]
-    bot = SimpleNamespace(send_media_group=AsyncMock(return_value=receipts), send_message=AsyncMock())
+    bot = SimpleNamespace(send_rich_message=AsyncMock(return_value=SimpleNamespace(message_id=10)),
+                          send_media_group=AsyncMock(), send_message=AsyncMock(), send_photo=AsyncMock())
     assert await service.deliver(bot, allow_legacy=False)
     assert await store.enqueue_funnel(cfg, moment, campaign.caption, data) is None
-    media = bot.send_media_group.await_args.kwargs["media"]
-    assert len(media) == 5 and len({entry.media.data for entry in media}) == 5
-    assert "Digital Options" in media[0].caption
-    actions = bot.send_message.await_args.kwargs["reply_markup"].inline_keyboard
-    assert [row[0].text for row in actions] == ["Digital Options", "Forex", "Futures", "Predictions"]
-    for mode, row in zip(product_story.MARKETS, actions, strict=True):
-        payload = row[0].url.split("start=")[1]
+    bot.send_rich_message.assert_awaited_once()
+    bot.send_media_group.assert_not_awaited()
+    bot.send_message.assert_not_awaited()
+    bot.send_photo.assert_not_awaited()
+    call = bot.send_rich_message.await_args.kwargs
+    assert call["chat_id"] == -10042
+    blocks = call["rich_message"].blocks
+    assert [block.type for block in blocks] == ["heading", "paragraph", "slideshow", *["buttons", "blockquote"] * 4, "blockquote"]
+    photos = blocks[2].blocks
+    assert len(photos) == 5 and len({photo.photo.media.data for photo in photos}) == 5
+    actions = [block.buttons[0] for block in blocks if block.type == "buttons"]
+    assert [button.text for button in actions] == ["Digital Options", "Forex", "Futures", "Predictions"]
+    for mode, button in zip(product_story.MARKETS, actions, strict=True):
+        payload = button.url.split("start=")[1]
         assert payload == f"bbch_{post_id}_{mode}"
         assert await store.visit(payload, 123) == mode
         assert await store.followup(123) == mode
@@ -169,14 +176,14 @@ async def test_market_album_publishes_four_tracked_routes(request, monkeypatch, 
     assert await store.visit(f"bbch_{post_id}_copy", 123) is None
     assert await store.followup(123) == "predict"
 
-    # A rejection of the companion cannot send the album a second time.
+    # An ambiguous receipt never falls back to a second channel message.
     second = await store.enqueue_funnel(cfg, moment-20, campaign.caption, data)
-    from aiogram.methods import SendMessage
-    bot.send_message.side_effect = TelegramRetryAfter(
-        method=SendMessage(chat_id=-10042, text="fixture"), message="rate limit", retry_after=5)
+    bot.send_rich_message.side_effect = TimeoutError()
     assert not await service.deliver(bot, allow_legacy=False)
     assert not await service.deliver(bot, allow_legacy=False)
-    assert bot.send_media_group.await_count == 2
+    assert bot.send_rich_message.await_count == 2
+    bot.send_media_group.assert_not_awaited()
+    bot.send_photo.assert_not_awaited()
     posts = {x["id"]: x for x in await store.metrics(-10042)}
     assert posts[second]["status"] == "uncertain"
     assert not (await store.channel())["enabled"]
@@ -279,10 +286,18 @@ async def test_owner_can_send_next_slot_early_even_when_automation_is_off(reques
     preview = await channel_web.handle("channel_funnel_next", owner, {"preview": True})
     assert preview["channel"] == "Fixture" and preview["when"].endswith("10:00")
     bot.send_photo.assert_not_awaited()
-    assert "error" in await channel_web.handle("channel_funnel_next", owner + 1, {"slot": preview["slot"]})
-    assert "error" in await channel_web.handle("channel_funnel_next", owner, {"slot": preview["slot"] + 60})
+    assert "error" in await channel_web.handle("channel_funnel_next", owner + 1, {"slot": preview["slot"], "revision": preview["revision"]})
+    assert "error" in await channel_web.handle("channel_funnel_next", owner, {"slot": preview["slot"] + 60, "revision": preview["revision"]})
+    await store.configure_funnel(channel, owner, False, "en")
+    stale = await channel_web.handle(
+        "channel_funnel_next", owner, {"slot": preview["slot"], "revision": preview["revision"]},
+    )
+    assert "Обнови предпросмотр" in stale["error"]
+    assert not await store.posts(channel)
+    bot.send_photo.assert_not_awaited()
+    await store.configure_funnel(channel, owner, False, "ru")
     result = await asyncio.gather(*[
-        channel_web.handle("channel_funnel_next", owner, {"slot": preview["slot"]}) for _ in range(2)
+        channel_web.handle("channel_funnel_next", owner, {"slot": preview["slot"], "revision": preview["revision"]}) for _ in range(2)
     ])
     assert sum(row.get("ok", False) for row in result) == 1
     bot.send_photo.assert_awaited_once()
@@ -296,7 +311,7 @@ async def test_owner_can_send_next_slot_early_even_when_automation_is_off(reques
     next_preview = await channel_web.handle("channel_funnel_next", owner, {"preview": True})
     assert next_preview["when"].endswith("18:00")
     await store.enable(False)
-    assert "error" in await channel_web.handle("channel_funnel_next", owner, {"slot": next_preview["slot"]})
+    assert "error" in await channel_web.handle("channel_funnel_next", owner, {"slot": next_preview["slot"], "revision": next_preview["revision"]})
     bot.send_photo.assert_awaited_once()
 
 
@@ -315,6 +330,9 @@ async def test_connected_channel_uses_verified_publishing_rights_and_full_previe
     moment = datetime(2027, 1, 7, 9, tzinfo=timezone.utc)
     clock = SimpleNamespace(time=moment.timestamp)
     monkeypatch.setattr(channel_web, "datetime", SimpleNamespace(now=lambda tz: moment.astimezone(tz)))
+    monkeypatch.setattr(admin_data, "datetime", SimpleNamespace(
+        now=lambda tz: moment.astimezone(tz), fromtimestamp=datetime.fromtimestamp,
+    ))
     monkeypatch.setattr(service, "time", clock)
     monkeypatch.setattr(store, "time", clock)
     monkeypatch.setattr(store, "_db_file", lambda: str(tmp_path / "channel-access.db"))
@@ -353,29 +371,86 @@ async def test_connected_channel_uses_verified_publishing_rights_and_full_previe
     await store.enqueue(chat_id, f"<b>{body}</b>", "custom", at+180, status="draft")
     dashboard = await admin_data.channel()
     assert [post["preview"] for post in dashboard["posts"]] == [body]
+    assert dashboard["delivery"] == {"mode": "auto", "next": "07.01.2027 10:00", "last": None}
 
     preview = await channel_web.handle("channel_funnel_next", publisher, {"preview": True, "render": True})
     assert preview["channel"] == "Existing channel"
-    assert preview["post"]["caption"].endswith("07.01.2027 · 09:00")
+    caption = preview["post"]["caption"]
+    assert caption.endswith("Торговля связана с риском убытков.")
+    assert all(text not in caption for text in ("Запись", "Сверь названия", "Кнопка ниже"))
     assert preview["post"]["buttons"] == ["Открыть MINT"]
     with Image.open(BytesIO(b64decode(preview["post"]["images"][0]))) as image:
         assert image.size == (800, 450)
     bot.send_photo.assert_not_awaited()
 
     rights[bot_id] = False
-    denied = await channel_web.handle("channel_funnel_next", publisher, {"slot": preview["slot"]})
+    denied = await channel_web.handle("channel_funnel_next", publisher, {"slot": preview["slot"], "revision": preview["revision"]})
     assert "Дай боту право" in denied["error"]
     rights[bot_id] = True
     rights[publisher] = False
-    denied = await channel_web.handle("channel_funnel_next", publisher, {"slot": preview["slot"]})
+    denied = await channel_web.handle("channel_funnel_next", publisher, {"slot": preview["slot"], "revision": preview["revision"]})
     assert "этому аккаунту нужно право" in denied["error"]
     bot.send_photo.assert_not_awaited()
 
     rights[publisher] = True
-    result = await channel_web.handle("channel_funnel_next", publisher, {"slot": preview["slot"]})
+    result = await channel_web.handle("channel_funnel_next", publisher, {"slot": preview["slot"], "revision": preview["revision"]})
     assert result["ok"]
     bot.send_photo.assert_awaited_once()
     assert bot.send_photo.await_args.kwargs["chat_id"] == chat_id
     assert preview["post"]["caption"].splitlines()[-1] in bot.send_photo.await_args.kwargs["caption"]
     assert (await store.channel())["owner_id"] == saved_owner
     admin_access.audit.assert_any_await(publisher, "channel_funnel_send_now", result["id"])
+    assert (await admin_data.channel())["delivery"] == {
+        "mode": "auto", "next": "07.01.2027 18:00", "last": "07.01.2027 09:00",
+    }
+
+
+def test_copy_guide_serializes_vertical_photos_and_tracked_cta(request, monkeypatch):
+    import json
+    from aiogram.client.default import DefaultBotProperties
+    from aiogram.client.session.aiohttp import AiohttpSession
+
+    mint = request.getfixturevalue("oauth")
+    from bot.editor import campaign_posts, product_story, service
+
+    monkeypatch.setattr(mint.settings, "bot_public_url", "https://t.me/FixtureMINTBot")
+    monkeypatch.setattr(mint.settings, "webapp_base", "https://mint.fixture.invalid")
+    campaign = product_story.copy_story(campaign_posts.build("copy_guide", "en", {
+        "title": "Copy trading, step by step", "terms": "Open the menu.\nChoose a trader.",
+    }))
+    pictures = [f"fixture-{i}".encode() for i in range(5)]
+    message = service.story_message(41, campaign, pictures)
+    files = {}
+    session = AiohttpSession()
+    wire = json.loads(session.prepare_value(message, SimpleNamespace(default=DefaultBotProperties()), files))
+    blocks = wire["blocks"]
+    assert [block["type"] for block in blocks] == [
+        "heading", "photo", "paragraph", *["heading", "photo", "paragraph"] * 4, "blockquote", "buttons",
+    ]
+    assert blocks[3]["text"] == "01. Open Copy Trading"
+    assert blocks[-1]["buttons"] == [{
+        "style": "success", "text": "Copy Trading", "url": "https://t.me/FixtureMINTBot?start=bbch_41_copy",
+    }]
+    refs = [block["photo"]["media"].removeprefix("attach://") for block in blocks if block["type"] == "photo"]
+    assert [files[ref].data for ref in refs] == pictures
+
+
+def test_queued_edition_uses_clean_public_copy(request):
+    import json
+
+    request.getfixturevalue("oauth")
+    from bot.editor import campaign_posts, channel_funnel
+
+    copy = channel_funnel.ANGLES["ru"][0][1][0]
+    campaign = campaign_posts.build("mini_app", "ru", {"title": copy.title, "terms": copy.detail})
+    payload = json.loads(channel_funnel.packed(campaign, 12))
+    payload["date"] = "26.12.2026 · 06:42"
+    legacy = (
+        f"{copy.title}\n\n{copy.detail}\n\nКнопка ниже открывает приложение в Telegram."
+        "\n\nТорговля связана с риском убытков."
+        "\n\nСверь названия разделов в приложении: доступность зависит от типа счёта."
+        "\n\nЗапись 26.12.2026 · 06:42"
+    )
+    rendered, rotation = channel_funnel.unpack({"media_id": json.dumps(payload), "body": legacy})
+    assert rotation == 12
+    assert rendered.caption == campaign.caption

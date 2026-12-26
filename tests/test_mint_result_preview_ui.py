@@ -200,6 +200,7 @@ async def test_manual_next_requires_owner_confirmation_on_mobile():
                     "attention": {"items": [], "counts": {}, "complete": True},
                     "channel": {"connected": True, "enabled": True, "title": "Fixture channel",
                                 "hours": "10:00,18:00", "timezone": "UTC", "posts": [],
+                                "delivery": {"mode": "manual", "next": "15.01.2027 10:00", "last": None},
                                 "funnel": {"enabled": False, "language": "ru"}},
                     "channel_metrics": {"items": []},
                 }
@@ -210,7 +211,11 @@ async def test_manual_next_requires_owner_confirmation_on_mobile():
                     requested.append(body)
                     return await route.fulfill(json=(
                         {"slot": 1800000000, "channel": "Fixture channel", "when": "15.01.2027 10:00",
-                         "zone": "UTC", "post": {"images": [picture], "caption": full_caption, "buttons": ["Открыть MINT"]}}
+                         "zone": "UTC", "revision": "a" * 64,
+                         "post": {"format": "copy_guide", "title": "Копитрейдинг", "intro": full_caption,
+                                  "footer": "Торговля связана с риском.", "images": [picture, picture, picture],
+                                  "sections": [["Открой меню", "Выбери копитрейдинг."], ["Проверь трейдера", "Открой историю."]],
+                                  "buttons": ["Открыть MINT"]}}
                         if body.get("preview") else {"ok": True, "id": 77}
                     ))
                 await route.abort()
@@ -219,17 +224,27 @@ async def test_manual_next_requires_owner_confirmation_on_mobile():
             await page.goto("https://mint.fixture.invalid/admin-app")
             await page.locator("#sec").click()
             await page.get_by_role("button", name="Канал Очередь публикаций").click()
+            await expect(page.locator(".ch-status")).to_contain_text("Ручной режим")
             button = page.locator("#chPublishNext")
-            await button.click()
-            await page.wait_for_function("Boolean(window.confirmText)")
-            assert "Fixture channel" in await page.evaluate("window.confirmText")
+            await expect(button).to_be_hidden()
+            await page.locator("#chPreviewNext").click()
+            await expect(button).to_be_visible()
+            assert not await page.evaluate("Boolean(window.confirmText)")
             assert len(requested) == 1 and requested[0]["preview"] is True
-            await expect(page.locator("#chNextPreview img")).to_be_visible()
-            await expect(page.locator("#chNextPreview .ps-body")).to_have_text(full_caption)
+            preview = page.locator("#chNextPreview .ch-rich-preview")
+            await expect(preview.locator("img")).to_have_count(3)
+            await expect(preview.locator("section h4")).to_have_text(["01. Открой меню", "02. Проверь трейдера"])
+            assert await preview.locator("section img").evaluate_all(
+                "images => images[1].getBoundingClientRect().top > images[0].getBoundingClientRect().bottom"
+            )
+            await expect(preview.locator("p").first).to_have_text(full_caption)
             await expect(page.locator("#chNextPreview .ch-preview-actions")).to_have_text("Открыть MINT")
+            await button.click()
+            assert "Fixture channel" in await page.evaluate("window.confirmText")
+            assert len(requested) == 1
             await page.evaluate("window.confirmSend=true")
             await button.click()
             await expect(page.locator("#toast")).to_have_text("Публикация отправлена")
-            assert [body["slot"] for body in requested if "slot" in body] == [1800000000]
+            assert [(body["slot"], body["revision"]) for body in requested if "slot" in body] == [(1800000000, "a" * 64)]
         finally:
             await browser.close()

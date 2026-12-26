@@ -127,7 +127,12 @@ async def funnel_policy(cfg):
         return dict(row) if row else None
 
 
-async def enqueue_funnel(cfg, due_at, body, media, *, offer=None, manual=False):
+def funnel_revision(chat_id, due_at, body, media):
+    content = json.dumps([chat_id, due_at, body, media], ensure_ascii=False)
+    return hashlib.sha256(content.encode()).hexdigest()
+
+
+async def enqueue_funnel(cfg, due_at, body, media, *, offer=None, manual=False, expected_revision=None):
     async with connection() as db:
         await db.execute("BEGIN IMMEDIATE")
         active = await (await db.execute(
@@ -147,6 +152,16 @@ async def enqueue_funnel(cfg, due_at, body, media, *, offer=None, manual=False):
         selected = offer if offer and not used else None
         if selected:
             _, body, media = selected
+        if expected_revision is not None:
+            queued = await (await db.execute(
+                "SELECT id,body,media_id FROM editor_post WHERE chat_id=? AND due_at=? "
+                "AND status='queued' AND media_type='funnel'", (cfg["chat_id"], due_at),
+            )).fetchone()
+            if queued:
+                revision = funnel_revision(cfg["chat_id"], due_at, queued["body"], queued["media_id"])
+                return queued["id"] if revision == expected_revision else None
+            if funnel_revision(cfg["chat_id"], due_at, body, media) != expected_revision:
+                return None
         cur = await db.execute(
             "INSERT INTO editor_post(chat_id,body,category,due_at,status,created_at,media_type,media_id)"
             " VALUES(?,?,?,?,'queued',?,'funnel',?) ON CONFLICT(chat_id,due_at) DO UPDATE SET "
@@ -189,7 +204,7 @@ async def posts(chat_id, limit=12):
 
 
 async def claim(post_id=None, now=None, *, profit_revision=None, profit_owner=None,
-                allow_legacy=True, allow_funnel=False, manual_binding_owner=None):
+                allow_legacy=True, allow_funnel=False, manual_binding_owner=None, manual_revision=None):
     now = int(time.time()) if now is None else now
     async with connection() as db:
         await db.execute("BEGIN IMMEDIATE")
@@ -224,6 +239,10 @@ async def claim(post_id=None, now=None, *, profit_revision=None, profit_owner=No
             if (post_id is None or cfg["owner_id"] != manual_binding_owner or not row
                     or row["media_type"] != "funnel" or row["status"] != "queued"):
                 return None
+            if manual_revision is not None:
+                revision = funnel_revision(row["chat_id"], row["due_at"], row["body"], row["media_id"])
+                if revision != manual_revision:
+                    return None
             retry = await (await db.execute(
                 "SELECT retry_at FROM editor_funnel_retry WHERE post_id=?", (post_id,),
             )).fetchone()
@@ -257,10 +276,17 @@ async def retry_funnel(post_id, retry_at):
         await db.commit()
 
 
-async def finish(post_id, status, message_id=None, error=None):
+async def finish(post_id, status, message_id=None, error=None, *, pause_reason=None):
     async with connection() as db:
-        await db.execute("UPDATE editor_post SET status=?,message_id=?,error=?,sent_at=? WHERE id=? AND status='sending'",
-                         (status, message_id, error, int(time.time()) if status == 'sent' else None, post_id))
+        updated = await db.execute(
+            "UPDATE editor_post SET status=?,message_id=?,error=?,sent_at=? WHERE id=? AND status='sending'",
+            (status, message_id, error, int(time.time()) if status == 'sent' else None, post_id),
+        )
+        if updated.rowcount and pause_reason:
+            await db.execute(
+                "UPDATE editor_channel SET enabled=0,last_error=? WHERE id=1 "
+                "AND chat_id=(SELECT chat_id FROM editor_post WHERE id=?)", (pause_reason, post_id),
+            )
         await db.commit()
 
 
