@@ -37,9 +37,9 @@ async def _verify_connected_publisher(chat_id, uid):
 
 
 def _publication_preview(post):
-    campaign, rotation, edition = channel_funnel.unpack(post)
+    campaign, rotation = channel_funnel.unpack(post)
     pictures = []
-    for png in service.campaign_images(campaign, rotation, edition):
+    for png in service.campaign_images(campaign, rotation):
         with Image.open(BytesIO(png)) as original:
             image = original.convert("RGB")
             image.thumbnail((800, 450), Image.Resampling.LANCZOS)

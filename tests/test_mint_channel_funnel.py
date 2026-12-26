@@ -148,7 +148,7 @@ async def test_market_album_publishes_four_tracked_routes(request, monkeypatch, 
     await store.configure_funnel(-10042, 42, True, "ru")
     cfg = await store.channel()
     campaign = product_story.market_story("ru")
-    data = channel_funnel.packed(campaign, 41, "07.01.2027 · 10:00")
+    data = channel_funnel.packed(campaign, 41)
     post_id = await store.enqueue_funnel(cfg, moment, campaign.caption, data)
     receipts = [SimpleNamespace(message_id=10+i) for i in range(5)]
     bot = SimpleNamespace(send_media_group=AsyncMock(return_value=receipts), send_message=AsyncMock())
@@ -368,7 +368,9 @@ async def test_connected_channel_uses_verified_publishing_rights_and_full_previe
 
     preview = await channel_web.handle("channel_funnel_next", publisher, {"preview": True, "render": True})
     assert preview["channel"] == "Existing channel"
-    assert preview["post"]["caption"].endswith("07.01.2027")
+    caption = preview["post"]["caption"]
+    assert caption.endswith("Торговля связана с риском убытков.")
+    assert all(text not in caption for text in ("Запись", "Сверь названия", "Кнопка ниже"))
     assert preview["post"]["buttons"] == ["Открыть MINT"]
     with Image.open(BytesIO(b64decode(preview["post"]["images"][0]))) as image:
         assert image.size == (800, 450)
@@ -394,3 +396,24 @@ async def test_connected_channel_uses_verified_publishing_rights_and_full_previe
     assert (await admin_data.channel())["delivery"] == {
         "mode": "auto", "next": "07.01.2027 18:00", "last": "07.01.2027 09:00",
     }
+
+
+def test_queued_edition_uses_clean_public_copy(request):
+    import json
+
+    request.getfixturevalue("oauth")
+    from bot.editor import campaign_posts, channel_funnel
+
+    copy = channel_funnel.ANGLES["ru"][0][1][0]
+    campaign = campaign_posts.build("mini_app", "ru", {"title": copy.title, "terms": copy.detail})
+    payload = json.loads(channel_funnel.packed(campaign, 12))
+    payload["date"] = "26.12.2026 · 06:42"
+    legacy = (
+        f"{copy.title}\n\n{copy.detail}\n\nКнопка ниже открывает приложение в Telegram."
+        "\n\nТорговля связана с риском убытков."
+        "\n\nСверь названия разделов в приложении: доступность зависит от типа счёта."
+        "\n\nЗапись 26.12.2026 · 06:42"
+    )
+    rendered, rotation = channel_funnel.unpack({"media_id": json.dumps(payload), "body": legacy})
+    assert rotation == 12
+    assert rendered.caption == campaign.caption

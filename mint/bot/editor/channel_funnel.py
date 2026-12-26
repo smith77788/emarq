@@ -19,7 +19,7 @@ class Angle:
 ANGLES = {
     "ru": (
         ("mini_app", (
-            Angle("Рынки прямо в Telegram", "Открой MINT и выбери, с каким режимом хочешь познакомиться."),
+            Angle("Рынки прямо в Telegram", "График и история сделок доступны в одном месте. Начни с демосчёта, чтобы освоиться с интерфейсом."),
             Angle("Начни с демо", "Проверь навигацию и историю сделок на учебном счёте."),
             Angle("Открой MINT из чата", "Проверь доступные инструменты и начни с самых знакомых."),
             Angle("Твой первый шаг", "Посмотри, где находятся баланс, настройки и демо-режим."),
@@ -45,7 +45,7 @@ ANGLES = {
     ),
     "en": (
         ("mini_app", (
-            Angle("Markets inside Telegram", "Open MINT and choose a mode you would like to explore."),
+            Angle("Markets inside Telegram", "Charts and trade history are in one place. Start with a demo account to get familiar with the app."),
             Angle("Start with the demo", "Explore navigation and trade history in practice mode."),
             Angle("Open MINT from chat", "Review the available instruments and start with the ones you know."),
             Angle("Find your way around", "Locate your balance, settings, and practice mode."),
@@ -72,7 +72,8 @@ ANGLES = {
 }
 
 
-FOLLOW_UP = {
+# Older queued editions may still carry these exact template paragraphs.
+_LEGACY_FOLLOW_UP = {
     "ru": (
         "Сохрани один вопрос, который хочешь проверить на практике.",
         "Сверь названия разделов в приложении: доступность зависит от типа счёта.",
@@ -117,13 +118,8 @@ def editorial(language, at, index, slot_count):
         terms = ("Если друг пришёл по твоей ссылке, награда в Минтах начисляется после его первого подтверждённого пополнения. Условия смотри в разделе приглашений."
                  if language == "ru" else "If a friend joins with your link, the Mints reward follows their first confirmed deposit. See the referral section for terms.")
         return replace(campaign, caption=f"{campaign.headline}\n\n{terms}"), rotation
-    variations = FOLLOW_UP[language]
-    lesson_turn = rotation // (len(stages) * len(angles))
-    note = variations[(lesson_turn + rotation % len(stages)) % len(variations)]
-    if kind != "referral":
-        action = "Открыть MINT" if language == "ru" else "Open MINT"
-        campaign = replace(campaign, caption=f"{campaign.caption}\n\n{note}", button=action)
-    return campaign, rotation
+    action = "Открыть MINT" if language == "ru" else "Open MINT"
+    return replace(campaign, button=action), rotation
 
 
 def live_offer(at, language):
@@ -143,8 +139,6 @@ def live_offer(at, language):
     from bot.services.channel_copy import promo_caption
     from bot.services.post_edit import plain
     text = plain(promo_caption(promo, language, style="official"))
-    text = text + ("\n\nEnter the code when funding the account." if language == "en"
-                   else "\n\nВведи код при пополнении счёта.")
     if len(text) > 920:
         return None
     title = "Deposit bonus" if language == "en" else "Бонус к депозиту"
@@ -153,17 +147,36 @@ def live_offer(at, language):
                                     int(cutoff.timestamp())), f"{code}:{promo.until.isoformat()}")
 
 
-def packed(campaign, rotation, date):
+def packed(campaign, rotation):
     return json.dumps({"language": campaign.language, "kind": campaign.kind, "headline": campaign.headline,
                        "highlight": campaign.highlight, "badge": campaign.badge, "button": campaign.button,
-                       "expires": campaign.expires, "rotation": rotation, "date": date}, ensure_ascii=False)
+                       "expires": campaign.expires, "rotation": rotation}, ensure_ascii=False)
 
 
 def unpack(post):
     payload = json.loads(post["media_id"])
-    date = payload.pop("date")
+    date = payload.pop("date", None)
     rotation = payload.pop("rotation")
-    return campaign_posts.Campaign(caption=post["body"], **payload), rotation, date
+    caption = post["body"]
+    if date:
+        language = payload["language"]
+        label = "Запись" if language == "ru" else "Edition"
+        caption = caption.removesuffix(f"\n\n{label} {date}")
+        paragraphs = caption.split("\n\n")
+        if payload["kind"] in {"mini_app", "feature"}:
+            redundant = {
+                *_LEGACY_FOLLOW_UP[language],
+                "Кнопка ниже открывает приложение в Telegram.",
+                "Use the button below to open the app in Telegram.",
+                "Возможности и доступность смотри на платформе.",
+                "Check features and availability on the platform.",
+            }
+            caption = "\n\n".join(part for part in paragraphs if part not in redundant)
+        elif payload["kind"] == "promo_bonus":
+            default = ("Введи код при пополнении счёта." if language == "ru"
+                       else "Enter the code when funding the account.")
+            caption = caption.removesuffix(f"\n\n{default}")
+    return campaign_posts.Campaign(caption=caption, **payload), rotation
 
 
 async def next_manual_slot(cfg, now):
@@ -191,10 +204,6 @@ async def enqueue_due(cfg, language, now):
 def plan_slot(cfg, language, now, slot, *, manual=False):
     at, index = slot
     campaign, rotation = editorial(language, at, index, len(cfg["hours"].split(",")))
-    edition = now.astimezone(at.tzinfo) if manual else at
-    date = edition.strftime("%d.%m.%Y" if manual else "%d.%m.%Y · %H:%M")
-    label = "Запись" if language == "ru" else "Edition"
-    campaign = replace(campaign, caption=f"{campaign.caption}\n\n{label} {date}")
     # A bonus gets one slot per configured offer, with editorial fallback.
     offer = live_offer(at, language) if campaign.kind in {"feature", "market_grid"} else None
     if manual and offer and not live_offer(now, language):
@@ -202,8 +211,8 @@ def plan_slot(cfg, language, now, slot, *, manual=False):
     alternative = None
     if offer:
         promo, key = offer
-        alternative = (key, promo.caption, packed(promo, rotation, date))
-    return {"body": campaign.caption, "media_id": packed(campaign, rotation, date)}, alternative
+        alternative = (key, promo.caption, packed(promo, rotation))
+    return {"body": campaign.caption, "media_id": packed(campaign, rotation)}, alternative
 
 
 async def enqueue_slot(cfg, language, now, slot, *, manual=False, expected_revision=None):

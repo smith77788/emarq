@@ -70,13 +70,13 @@ def keyboard(post_id, caption=None):
     ])
 
 
-def campaign_images(campaign, rotation, edition):
+def campaign_images(campaign, rotation):
     """Used by the Telegram sender and the owner preview."""
     themes = ("premium", "neon", "terminal", "gold", "minimal")
-    theme = themes[rotation % len(themes)]
+    theme = "premium" if campaign.kind == "mini_app" else themes[rotation % len(themes)]
     slides = product_story.slides(campaign) or [(campaign, "")]
     return [
-        campaign_posts.artwork(slide, theme, edition=edition, creative=rotation + i, subtitle=subtitle)
+        campaign_posts.artwork(slide, theme, creative=rotation + i, subtitle=subtitle)
         for i, (slide, subtitle) in enumerate(slides)
     ]
 
@@ -151,11 +151,11 @@ async def deliver(bot, post_id=None, *, profit_revision=None, profit_owner=None,
             kb = None if funnel or post["category"] == "profit" else keyboard(post["id"])
             image = Path(__file__).resolve().parents[3] / 'assets/cards/in-market.jpg'
             if funnel:
-                campaign, rotation, edition = channel_funnel.unpack(post)
+                campaign, rotation = channel_funnel.unpack(post)
                 if campaign.expires and campaign.expires <= time.time():
                     await store.finish(post["id"], "missed", error="offer expired")
                     return False
-                pictures = await asyncio.to_thread(campaign_images, campaign, rotation, edition)
+                pictures = await asyncio.to_thread(campaign_images, campaign, rotation)
                 if len(pictures) > 1:
                     sent = await send_story(bot, post, campaign, pictures)
                 else:
