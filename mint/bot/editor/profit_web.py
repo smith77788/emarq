@@ -288,9 +288,12 @@ async def handle(action, uid, body):
                 await db.commit()
             return {"ok":bool(cur.rowcount)}
         if action in {"profit_prepare","profit_send"}:
-            from bot.editor.content_automation import offer_expired
+            from bot.editor.content_automation import offer_expired, reminder_too_early
             if await offer_expired(did):
                 return fail("Срок предложения истёк. Создай новый актуальный материал.")
+            if (action == "profit_send" and row["target"] != uid
+                    and await reminder_too_early(did, row["mode"], time.time())):
+                return fail("Напоминание можно опубликовать только в последние 3 часа акции.")
         if action in {"profit_prepare","profit_save"}:
             if row["status"]!="draft":
                 return fail("Пост уже обработан.")
@@ -363,7 +366,15 @@ async def handle(action, uid, body):
                     await db.commit()
                     if not cur.rowcount:
                         return fail("Пост уже обработан или изменён.")
-                kb=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=row["button_text"],url=row["button_url"])]]) if row["button_url"] else None
+                from bot.editor.campaign_posts import MODE, REMINDER_MODE, telegram_caption
+
+                is_campaign = row["mode"] in {MODE, REMINDER_MODE}
+                kb = None
+                if row["button_url"]:
+                    style = "success" if is_campaign else None
+                    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+                        text=row["button_text"], url=row["button_url"], style=style,
+                    )]])
                 status,error,mid="uncertain",None,None
                 binodex=binodex_studio.parse_mode(row["mode"])
                 try:
@@ -371,6 +382,10 @@ async def handle(action, uid, body):
                         sent=await _send_binodex(bot,target,row,binodex,kb)
                     elif row["mode"]=="capture":
                         sent=await bot.send_document(target,BufferedInputFile(row["image"],filename="platform-capture.png"),caption=row["text"],parse_mode=None,reply_markup=kb)
+                    elif is_campaign and row["image"]:
+                        sent = await bot.send_photo(target, BufferedInputFile(row["image"], filename="mint-campaign.png"),
+                                                    caption=telegram_caption(row["text"]), parse_mode="HTML",
+                                                    reply_markup=kb)
                     elif row["image"]:
                         sent=await bot.send_photo(target,BufferedInputFile(row["image"],filename="profit.png"),caption=row["text"],parse_mode=None,reply_markup=kb)
                     else:

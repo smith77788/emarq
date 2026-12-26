@@ -8,7 +8,7 @@ import time
 from zoneinfo import ZoneInfo
 
 from bot import admin_access
-from bot.editor import store
+from bot.editor import campaign_posts, store
 from bot.editor.content_formats import AUTO_TOPICS, TOPICS, artwork, promo_topic, topic_for, variants
 from bot.editor.profit_design import THEMES
 from bot.services import runtime_flags
@@ -83,17 +83,43 @@ async def save_draft(uid, mode, png, captions, *, slot=None, expires=None, butto
     return did
 
 
+async def reminder_too_early(did, mode, when):
+    if mode != campaign_posts.REMINDER_MODE:
+        return False
+    async with store.connection() as db:
+        await init(db)
+        row = await (await db.execute("SELECT expires FROM content_offer WHERE draft_id=?", (did,))).fetchone()
+    return row is None or when < row["expires"] - campaign_posts.REMINDER_SECONDS
+
+
 async def handle(action,uid,body):
     from bot.editor.profit_web import valid_button
     if not await admin_access.allowed(uid,"owner"):
         return {"error":"Только владелец."}
     try:
         if action=="content_config":
+            from bot.config import settings
+            from bot.services.track_url import with_ref
+
+            links = {"promo_bonus": settings.platform_deposit_url,
+                     "promo_reminder": settings.platform_deposit_url,
+                     "mini_app": settings.bot_public_url,
+                     "feature": settings.broker_platform_url}
+            defaults = {}
+            for key, url in links.items():
+                try:
+                    if url:
+                        valid_button("Open", url)
+                        defaults[key] = with_ref(url)
+                except ValueError:
+                    continue
             async with store.connection() as db:
                 await init(db)
                 p=await (await db.execute("SELECT * FROM content_policy WHERE owner=?",(uid,))).fetchone()
                 jobs=await (await db.execute("SELECT d.draft_id,d.due_at,d.status,d.error FROM content_delivery d WHERE d.owner=? ORDER BY due_at DESC LIMIT 30",(uid,))).fetchall()
-            return {"topics":[{"id":k,"title":v.title} for k,v in TOPICS.items()],
+            return {"campaigns":[{"id":k,"title":v,"offer":k in campaign_posts.OFFERS,"url":defaults.get(k,"")}
+                                 for k,v in campaign_posts.FORMATS.items()],
+                    "topics":[{"id":k,"title":v.title} for k,v in TOPICS.items()],
                     "themes":[{"id":k,"title":v[0]} for k,v in THEMES.items()],
                     "policy":dict(p) if p else {"enabled":0,"hours":"10:00,18:00","theme":"premium","results_mode":"off","language":"ru","button_text":"","button_url":"","last_error":None},
                     "deliveries":[dict(j) for j in jobs]}
@@ -119,6 +145,18 @@ async def handle(action,uid,body):
                 raise ValueError("Выбери язык.")
             if theme not in THEMES:
                 raise ValueError("Выбери оформление.")
+            if kind in campaign_posts.FORMATS:
+                from bot.services.track_url import with_ref
+
+                campaign = campaign_posts.build(kind, language, body)
+                button_url = with_ref(campaign_posts.field(body, "button_url", 2048))
+                valid_button(campaign.button, button_url)
+                mode = campaign_posts.REMINDER_MODE if kind == "promo_reminder" else campaign_posts.MODE
+                async with _lock:
+                    png = await asyncio.to_thread(campaign_posts.artwork, campaign, theme)
+                    did = await save_draft(uid, mode, png, [campaign.caption], expires=campaign.expires,
+                                           button_text=campaign.button, button_url=button_url)
+                return {"id":did}
             expires=None
             if kind=="promo":
                 topic=promo_topic(body.get("code",""),body.get("terms",""),body.get("expires",""),body.get("source",""),language=language)
@@ -149,6 +187,10 @@ async def handle(action,uid,body):
                 row=await (await db.execute("SELECT status,revision,mode FROM profit_web_draft WHERE id=? AND owner=?",(did,uid))).fetchone()
                 if not row or row["status"]!="draft" or not revision or row["revision"]!=revision:
                     raise ValueError("Подготовь актуальный предпросмотр.")
+                if row["mode"] == campaign_posts.REMINDER_MODE:
+                    offer = await (await db.execute("SELECT expires FROM content_offer WHERE draft_id=?", (did,))).fetchone()
+                    if not offer or stamp < offer["expires"] - campaign_posts.REMINDER_SECONDS:
+                        raise ValueError("Запланируй напоминание на последние 3 часа акции.")
                 if row["mode"] in {"example","capture"}:
                     raise ValueError("Условный пример нельзя планировать.")
                 if str(row["mode"]).startswith("binodex"):

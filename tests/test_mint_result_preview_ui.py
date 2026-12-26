@@ -90,3 +90,73 @@ async def test_owner_checks_result_preview_without_test_recipient_or_delivery(wi
             assert _snapshot() == live_before, "preview must not repair a live campaign"
         finally:
             await browser.close()
+
+
+@pytest.mark.asyncio
+async def test_phone_campaign_form_opens_generated_draft_with_cta():
+    from playwright.async_api import async_playwright, expect
+
+    chrome = os.environ.get("CHROME_BIN") or shutil.which("chromium")
+    if not chrome:
+        pytest.skip("Chromium is required for the campaign editor check")
+    markup = (_UI / "index.html").read_text().replace("/*__CSS__*/", (_UI / "admin.css").read_text())
+    markup = markup.replace("/*__JS__*/", (_UI / "admin.js").read_text())
+    url = "https://binodex.app/trade/deposit?r=fixture"
+    actions, errors = [], []
+    canned = {
+        "me": {"role": "owner", "uid": 42},
+        "overview": {"macro": {"total": 0}, "new_24h": 0},
+        "attention": {"items": [], "counts": {}, "complete": True},
+        "content_config": {
+            "campaigns": [{"id": "promo_bonus", "title": "Бонус к депозиту", "offer": True, "url": url}],
+            "topics": [], "deliveries": [], "themes": [{"id": "premium", "title": "Premium"}],
+            "policy": {"enabled": 0, "hours": "10:00", "theme": "premium", "results_mode": "off",
+                       "language": "ru", "button_text": "", "button_url": ""},
+        },
+        "content_create": {"id": "campaign-fixture"},
+        "profit_config": {"formats": [], "manual_formats": [], "pairs": [], "targets": [], "templates": [],
+                          "themes": [{"id": "premium", "title": "Premium"}]},
+        "profit_history": {"items": [{"id": "campaign-fixture", "mode": "editorial_campaign",
+                                      "status": "draft", "created": 1, "preview": "Бонус к депозиту"}]},
+        "profit_open": {"id": "campaign-fixture", "mode": "editorial_campaign", "status": "draft",
+                        "text": "Бонус к депозиту", "captions": ["Бонус к депозиту"],
+                        "button_text": "Пополнить с TEST50", "button_url": url, "image": ""},
+    }
+
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch(executable_path=chrome)
+        try:
+            page = await browser.new_page(viewport={"width": 390, "height": 760}, is_mobile=True)
+            await page.add_init_script('window.Telegram={WebApp:{initData:"synthetic-owner"}}')
+            page.on("pageerror", lambda err: errors.append(str(err)))
+
+            async def route_request(route):
+                parsed = urlsplit(route.request.url)
+                if parsed.hostname == "mint.fixture.invalid":
+                    if parsed.path == "/admin-app":
+                        return await route.fulfill(body=markup, content_type="text/html")
+                    action = parsed.path.rsplit("/", 1)[-1]
+                    if parsed.path.startswith("/api/admin/") and action in canned:
+                        actions.append((action, route.request.post_data_json))
+                        return await route.fulfill(json=canned[action])
+                await route.abort()
+
+            await page.route("**/*", route_request)
+            await page.goto("https://mint.fixture.invalid/admin-app")
+            await page.locator("#sec").click()
+            await page.get_by_role("button", name="Content Studio").click()
+            await expect(page.locator("#ctCTA")).to_have_value(url)
+            await page.locator("#ctCode").fill("TEST50")
+            await page.locator("#ctPercent").fill("50")
+            await page.locator("#ctTerms").fill("Условия тестового бонуса")
+            await page.locator("#ctSource").fill("https://example.org/terms")
+            await page.locator("#ctExpires").fill("2030-01-20T12:00")
+            await page.locator("#ctMake").click()
+            await expect(page.locator("#psbutton")).to_have_text("Пополнить с TEST50")
+            await expect(page.locator("#psmode")).to_have_value("editorial")
+            requests = [payload for action, payload in actions if action == "content_create"]
+            assert len(requests) == 1 and requests[0]["percent"] == "50" and requests[0]["button_url"] == url
+            assert not any("send" in action for action, _ in actions)
+            assert not errors
+        finally:
+            await browser.close()
