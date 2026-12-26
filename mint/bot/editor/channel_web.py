@@ -1,11 +1,54 @@
 """Owner-only channel controls for the visual admin panel."""
+import asyncio
+import base64
+from io import BytesIO
 import time
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from aiogram.exceptions import TelegramAPIError
+from PIL import Image
+
 from bot import admin_access
 from bot.editor import channel_funnel, store, service
 from bot.services import admin_ops, runtime_flags
+
+
+def _can_post(member):
+    return member.status == "creator" or (
+        member.status == "administrator" and bool(getattr(member, "can_post_messages", False))
+    )
+
+
+async def _verify_connected_publisher(chat_id, uid):
+    """Honor Telegram's current grant for this channel without rebinding it."""
+    bot = admin_ops._bot()
+    try:
+        member = await bot.get_chat_member(chat_id, uid)
+        if not _can_post(member):
+            raise ValueError("Канал подключён. В Telegram этому аккаунту нужно право публиковать сообщения в канале.")
+        me = await bot.get_me()
+        if not _can_post(await bot.get_chat_member(chat_id, me.id)):
+            raise ValueError("Канал подключён. Дай боту право публиковать сообщения в канале.")
+    except TelegramAPIError as exc:
+        raise ValueError("Канал подключён, но Telegram не подтвердил права публикации. Проверь права бота и аккаунта в канале.") from exc
+    finally:
+        await bot.session.close()
+
+
+def _publication_preview(post):
+    campaign, rotation, edition = channel_funnel.unpack(post)
+    pictures = []
+    for png in service.campaign_images(campaign, rotation, edition):
+        with Image.open(BytesIO(png)) as original:
+            image = original.convert("RGB")
+            image.thumbnail((800, 450), Image.Resampling.LANCZOS)
+            buffer = BytesIO()
+            image.save(buffer, "JPEG", quality=87, optimize=True)
+        pictures.append(base64.b64encode(buffer.getvalue()).decode("ascii"))
+    keyboard = service.campaign_buttons(0, campaign)
+    return {"images": pictures, "caption": campaign.caption,
+            "buttons": [button.text for row in keyboard.inline_keyboard for button in row]}
 
 
 async def handle(action, uid, body):
@@ -33,38 +76,59 @@ async def handle(action, uid, body):
                 return {"ok":True}
             finally:
                 await bot.session.close()
-        if not cfg or cfg["owner_id"]!=uid:
-            raise ValueError("Подключи собственный канал.")
+        if not cfg:
+            raise ValueError("Канал ещё не подключён в разделе «Канал».")
+        if cfg["owner_id"] != uid:
+            await _verify_connected_publisher(cfg["chat_id"], uid)
         if action=="channel_funnel":
             enabled, language = body.get("enabled"), body.get("language")
             if type(enabled) is not bool or language not in {"ru", "en"}:
                 raise ValueError("Выбери режим и язык автопубликации.")
-            if not await store.configure_funnel(cfg["chat_id"], uid, enabled, language):
+            if not await store.configure_funnel(cfg["chat_id"], cfg["owner_id"], enabled, language):
                 raise ValueError("Подключённый канал изменился.")
             await admin_access.audit(uid, "channel_funnel_on" if enabled else "channel_funnel_off")
             return {"ok":True}
         if action == "channel_funnel_next":
-            if not cfg["enabled"] or runtime_flags.pushes_halted():
-                raise ValueError("Канал на паузе или включён стоп-кран рассылок.")
+            preview = body.get("preview") is True
             now = datetime.now(timezone.utc)
+            if preview and type(body.get("id")) is int:
+                async with store.connection() as db:
+                    queued = await (await db.execute(
+                        "SELECT body,media_id FROM editor_post WHERE id=? AND chat_id=? AND media_type='funnel' "
+                        "AND status IN ('queued','draft','failed','uncertain')",
+                        (body["id"], cfg["chat_id"]),
+                    )).fetchone()
+                if not queued:
+                    raise ValueError("Публикации уже нет в очереди.")
+                return {"post": await asyncio.to_thread(_publication_preview, queued)}
+            if not preview and (not cfg["enabled"] or runtime_flags.pushes_halted()):
+                raise ValueError("Канал на паузе или включён стоп-кран рассылок.")
             slot = await channel_funnel.next_manual_slot(cfg, now)
             if slot is None:
                 raise ValueError("В расписании нет свободного слота.")
             at, _ = slot
             stamp = int(at.timestamp())
-            if body.get("preview") is True:
-                return {"slot": stamp, "when": at.strftime("%d.%m.%Y %H:%M"), "channel": cfg["title"],
+            policy = await store.funnel_policy(cfg)
+            language = (policy or {}).get("language", "ru")
+            if preview:
+                data = {"slot": stamp, "when": at.strftime("%d.%m.%Y %H:%M"), "channel": cfg["title"],
                         "zone": cfg["timezone"]}
+                if body.get("render") is True:
+                    post = await channel_funnel.preview_slot(cfg, language, now, slot)
+                    data["post"] = await asyncio.to_thread(_publication_preview, post)
+                return data
             expected = body.get("slot")
             if type(expected) is not int or expected != stamp:
                 raise ValueError("Очередь уже изменилась. Проверь следующий слот ещё раз.")
-            policy = await store.funnel_policy(cfg)
-            pid = await channel_funnel.enqueue_slot(cfg, (policy or {}).get("language", "ru"), now, slot, manual=True)
+            pid = await channel_funnel.enqueue_slot(cfg, language, now, slot, manual=True)
             if pid is None:
                 raise ValueError("Слот уже обработан или настройки канала изменились.")
             bot = admin_ops._bot()
             try:
-                ok = await service.deliver(bot, pid, allow_legacy=False, manual_owner=uid)
+                # The requester was authorized above. The queue stays bound to
+                # the saved connection, and the audit below records the requester.
+                ok = await service.deliver(bot, pid, allow_legacy=False,
+                                           manual_binding_owner=cfg["owner_id"])
             finally:
                 await bot.session.close()
             await admin_access.audit(uid, "channel_funnel_send_now", pid)

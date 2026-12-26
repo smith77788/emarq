@@ -164,6 +164,9 @@ async def test_phone_campaign_form_opens_generated_draft_with_cta():
 
 @pytest.mark.asyncio
 async def test_manual_next_requires_owner_confirmation_on_mobile():
+    from io import BytesIO
+
+    from PIL import Image
     from playwright.async_api import async_playwright, expect
 
     chrome = shutil.which("chromium") or shutil.which("google-chrome")
@@ -172,6 +175,10 @@ async def test_manual_next_requires_owner_confirmation_on_mobile():
     markup = (_UI / "index.html").read_text().replace("/*__CSS__*/", (_UI / "admin.css").read_text())
     markup = markup.replace("/*__JS__*/", (_UI / "admin.js").read_text())
     requested = []
+    full_caption = "Бонус к депозиту. " + "Проверка полного текста. " * 9 + "Последнее предложение."
+    buffer = BytesIO()
+    Image.new("RGB", (8, 4), "#195842").save(buffer, "JPEG")
+    picture = base64.b64encode(buffer.getvalue()).decode("ascii")
     async with async_playwright() as pw:
         browser = await pw.chromium.launch(executable_path=chrome)
         try:
@@ -203,7 +210,8 @@ async def test_manual_next_requires_owner_confirmation_on_mobile():
                     requested.append(body)
                     return await route.fulfill(json=(
                         {"slot": 1800000000, "channel": "Fixture channel", "when": "15.01.2027 10:00",
-                         "zone": "UTC"} if body.get("preview") else {"ok": True, "id": 77}
+                         "zone": "UTC", "post": {"images": [picture], "caption": full_caption, "buttons": ["Открыть MINT"]}}
+                        if body.get("preview") else {"ok": True, "id": 77}
                     ))
                 await route.abort()
 
@@ -216,6 +224,9 @@ async def test_manual_next_requires_owner_confirmation_on_mobile():
             await page.wait_for_function("Boolean(window.confirmText)")
             assert "Fixture channel" in await page.evaluate("window.confirmText")
             assert len(requested) == 1 and requested[0]["preview"] is True
+            await expect(page.locator("#chNextPreview img")).to_be_visible()
+            await expect(page.locator("#chNextPreview .ps-body")).to_have_text(full_caption)
+            await expect(page.locator("#chNextPreview .ch-preview-actions")).to_have_text("Открыть MINT")
             await page.evaluate("window.confirmSend=true")
             await button.click()
             await expect(page.locator("#toast")).to_have_text("Публикация отправлена")

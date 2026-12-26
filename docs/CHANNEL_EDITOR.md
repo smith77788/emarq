@@ -122,3 +122,13 @@ The owner confirms the channel and the scheduled slot. The post consumes that
 slot, so the automatic queue cannot send it again. This action also works with
 the autopublishing toggle off. The connected channel must be enabled and the
 global broadcast stop must be clear.
+
+An additional bot owner can operate the existing connection after Telegram
+confirms posting rights for that account and the bot. This does not replace
+the saved channel or change its registered owner.
+
+When MINT autopublishing is enabled, the operational queue hides previously
+seeded legacy templates. They stay in storage. Owner drafts still appear
+with their complete text. Use **Preview the next post** or open a queued MINT
+post to inspect the banner or album, the complete caption, and button labels.
+A preview makes no Telegram publication request.

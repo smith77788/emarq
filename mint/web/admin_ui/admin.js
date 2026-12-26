@@ -270,9 +270,10 @@ async function chan(v,active=()=>true){
  <label>Язык публикаций<select id="chFunnelLang"><option value="ru">Русский</option><option value="en">English</option></select></label>
  <div class="mut">Знакомство с приложением, разбор рынков, копитрейдинг и приглашения. Действующий депозитный бонус занимает один слот. На паузе канала публикаций нет.</div>
  <button id="chFunnelSave">Сохранить автопубликацию</button>
+ <button class="ghost" id="chPreviewNext">Предпросмотр следующего поста</button>
  <button id="chPublishNext" ${d.enabled?"":"disabled"}>Опубликовать следующий сейчас</button>
- <div class="mut">Ручная отправка использует ближайший слот. Повторной публикации в это время не будет.</div></div>`:""}
- <h2>Очередь публикаций</h2><div class="card">${d.posts.map(p=>`<div class="ps-fields" style="border-bottom:1px solid var(--line)"><div><b>#${p.id}</b> · ${esc(p.status)} · ${dt(p.due_at)}</div><div class="ps-body">${esc(p.preview.replace(/<[^>]+>/g,""))}</div>${owner?(p.status==="uncertain"?`<button data-op="resolve" data-id="${p.id}" class="ghost">Проверено, не повторять</button>`:`<div class="line"><button data-op="send" data-id="${p.id}">Отправить</button><button data-op="cancel" data-id="${p.id}" class="ghost">Отменить</button></div><input type="datetime-local" id="when-${p.id}"><button data-op="schedule" data-id="${p.id}" class="ghost">Запланировать</button>`):""}</div>`).join("")||'<div class="mut">Очередь пуста</div>'}</div><div id="chMetrics"></div>`;
+ <div class="mut">Ручная отправка использует ближайший слот. Повторной публикации в это время не будет.</div><div id="chNextPreview" class="ch-post-preview" hidden></div></div>`:""}
+ <h2>Очередь публикаций</h2><div class="card">${d.posts.map(p=>`<div class="ps-fields" style="border-bottom:1px solid var(--line)"><div><b>#${p.id}</b> · ${esc(p.status)} · ${dt(p.due_at)}</div><div class="ps-body">${esc(p.preview)}</div>${owner&&p.media_type==="funnel"?`<button class="ghost" data-funnel-preview="${p.id}">Показать баннер и кнопки</button><div class="ch-post-preview" hidden></div>`:""}${owner?(p.status==="uncertain"?`<button data-op="resolve" data-id="${p.id}" class="ghost">Проверено, не повторять</button>`:`<div class="line"><button data-op="send" data-id="${p.id}">Отправить</button><button data-op="cancel" data-id="${p.id}" class="ghost">Отменить</button></div><input type="datetime-local" id="when-${p.id}"><button data-op="schedule" data-id="${p.id}" class="ghost">Запланировать</button>`):""}</div>`).join("")||'<div class="mut">Очередь пуста</div>'}</div><div id="chMetrics"></div>`;
  v.querySelector("#ce").onchange=async e=>{const r=await api("channel_toggle",{on:e.target.checked});if(r.error)e.target.checked=!e.target.checked;else if(owner&&active())v.querySelector("#chPublishNext").disabled=!r.enabled;refreshAttention()};
  if(!owner)return;
  v.querySelector("#chNew").onclick=()=>go("profit");
@@ -287,12 +288,34 @@ async function chan(v,active=()=>true){
    if(r.ok&&active())go("chan");
   } finally {button.disabled=false}
  };
+ function showChannelPost(out,post){
+  if(!post)return;
+  out.innerHTML=`<div class="ch-preview-images">${post.images.map((png,index)=>`<img alt="Карточка ${index+1}" src="data:image/jpeg;base64,${esc(png)}">`).join("")}</div><div class="ps-body">${esc(post.caption)}</div><div class="ch-preview-actions">${post.buttons.map(text=>`<span>${esc(text)}</span>`).join("")}</div>`;
+  out.hidden=false;
+ }
+ v.querySelector("#chPreviewNext").onclick=async e=>{
+  const button=e.currentTarget;button.disabled=true;
+  try{
+   const r=await api("channel_funnel_next",{preview:true,render:true});
+   if(!r.error&&active())showChannelPost(v.querySelector("#chNextPreview"),r.post);
+  }catch(err){if(active())toast(err.message)}finally{button.disabled=false}
+ };
+ v.querySelectorAll("[data-funnel-preview]").forEach(button=>button.onclick=async()=>{
+  const out=button.nextElementSibling;
+  if(!out.hidden){out.hidden=true;return}
+  button.disabled=true;
+  try{
+   const r=await api("channel_funnel_next",{preview:true,id:Number(button.dataset.funnelPreview)});
+   if(!r.error&&active())showChannelPost(out,r.post);
+  }catch(err){if(active())toast(err.message)}finally{button.disabled=false}
+ });
  v.querySelector("#chPublishNext").onclick=async e=>{
   const button=e.currentTarget;
   button.disabled=true;
   try{
-   const next=await api("channel_funnel_next",{preview:true});
+   const next=await api("channel_funnel_next",{preview:true,render:true});
    if(next.error||!active())return;
+   showChannelPost(v.querySelector("#chNextPreview"),next.post);
    if(!await ask(`Опубликовать сейчас в «${next.channel}» пост из слота ${next.when} (${next.zone})?`))return;
    const result=await api("channel_funnel_next",{slot:next.slot});
    if(result.ok&&active()){toast("Публикация отправлена");go("chan")}

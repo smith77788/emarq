@@ -189,7 +189,7 @@ async def posts(chat_id, limit=12):
 
 
 async def claim(post_id=None, now=None, *, profit_revision=None, profit_owner=None,
-                allow_legacy=True, allow_funnel=False, manual_owner=None):
+                allow_legacy=True, allow_funnel=False, manual_binding_owner=None):
     now = int(time.time()) if now is None else now
     async with connection() as db:
         await db.execute("BEGIN IMMEDIATE")
@@ -220,8 +220,8 @@ async def claim(post_id=None, now=None, *, profit_revision=None, profit_owner=No
             )).fetchone()
         else:
             row = await (await db.execute("SELECT * FROM editor_post WHERE id=? AND chat_id=? AND status IN ('queued','draft','failed')", (post_id, cfg['chat_id']))).fetchone()
-        if manual_owner is not None:
-            if (post_id is None or cfg["owner_id"] != manual_owner or not row
+        if manual_binding_owner is not None:
+            if (post_id is None or cfg["owner_id"] != manual_binding_owner or not row
                     or row["media_type"] != "funnel" or row["status"] != "queued"):
                 return None
             retry = await (await db.execute(

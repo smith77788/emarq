@@ -188,7 +188,7 @@ async def enqueue_due(cfg, language, now):
     return None
 
 
-async def enqueue_slot(cfg, language, now, slot, *, manual=False):
+def plan_slot(cfg, language, now, slot, *, manual=False):
     at, index = slot
     campaign, rotation = editorial(language, at, index, len(cfg["hours"].split(",")))
     edition = now.astimezone(at.tzinfo) if manual else at
@@ -203,5 +203,28 @@ async def enqueue_slot(cfg, language, now, slot, *, manual=False):
     if offer:
         promo, key = offer
         alternative = (key, promo.caption, packed(promo, rotation, date))
-    return await store.enqueue_funnel(cfg, int(at.timestamp()), campaign.caption,
-                                      packed(campaign, rotation, date), offer=alternative, manual=manual)
+    return {"body": campaign.caption, "media_id": packed(campaign, rotation, date)}, alternative
+
+
+async def enqueue_slot(cfg, language, now, slot, *, manual=False):
+    post, offer = plan_slot(cfg, language, now, slot, manual=manual)
+    return await store.enqueue_funnel(cfg, int(slot[0].timestamp()), post["body"], post["media_id"],
+                                      offer=offer, manual=manual)
+
+
+async def preview_slot(cfg, language, now, slot):
+    post, offer = plan_slot(cfg, language, now, slot, manual=True)
+    async with store.connection() as db:
+        queued = await (await db.execute(
+            "SELECT body,media_id FROM editor_post WHERE chat_id=? AND due_at=? "
+            "AND media_type='funnel' AND status='queued'", (cfg["chat_id"], int(slot[0].timestamp())),
+        )).fetchone()
+        if queued:
+            return queued
+        if offer:
+            reserved = await (await db.execute(
+                "SELECT 1 FROM editor_funnel_offer WHERE chat_id=? AND offer_key=?", (cfg["chat_id"], offer[0]),
+            )).fetchone()
+            if not reserved:
+                return {"body": offer[1], "media_id": offer[2]}
+    return post
