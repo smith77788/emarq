@@ -89,6 +89,53 @@ async def test_channel_funnel_claim_rotation_pause_and_attribution(request, monk
 
 
 @pytest.mark.asyncio
+async def test_deposit_posts_publish_without_an_offer_and_resume_after_sign_in(request, monkeypatch, tmp_path):
+    mint = request.getfixturevalue("oauth")
+    from bot import admin_access
+    from bot.editor import channel_funnel, service, store
+    from bot.services import channel_posts, runtime_flags
+
+    tuesday = datetime(2027, 1, 5, 18, 1, tzinfo=timezone.utc)
+    clock = SimpleNamespace(time=tuesday.timestamp)
+    monkeypatch.setattr(store, "_db_file", lambda: str(tmp_path / "deposits.db"))
+    monkeypatch.setattr(store, "time", clock)
+    monkeypatch.setattr(service, "time", clock)
+    monkeypatch.setattr(admin_access, "allowed", AsyncMock(return_value=True))
+    monkeypatch.setattr(runtime_flags, "pushes_halted", lambda: False)
+    monkeypatch.setattr(channel_posts, "promo", lambda: None)
+    monkeypatch.setattr(mint.settings, "bot_public_url", "https://t.me/FixtureMINTBot")
+
+    await store.init()
+    await store.attach(-10042, 42, "Fixture")
+    await store.schedule("UTC", "10:00,18:00")
+    await store.enable(True)
+    await store.configure_funnel(-10042, 42, True, "ru")
+
+    for language in ("ru", "en"):
+        for count in (1, 2, 3):
+            slots = [channel_funnel.editorial(language, tuesday + timedelta(days=day), i, count)
+                     for day in range(7) for i in range(count)]
+            deposits = [(post, creative) for post, creative in slots if post.kind == "deposit"]
+            assert len(deposits) == 2
+            assert len({post.caption for post, _ in deposits}) == 2
+            assert len({creative % 6 for _, creative in deposits}) == 2
+            assert all(post.expires is None for post, _ in deposits)
+
+    bot = SimpleNamespace(send_photo=AsyncMock(return_value=SimpleNamespace(message_id=150)))
+    await service.tick(bot, now=tuesday)
+    await service.tick(bot, now=tuesday)
+    bot.send_photo.assert_awaited_once()
+    message = bot.send_photo.await_args.kwargs
+    assert "Торговля связана с риском" not in message["caption"]
+    button = message["reply_markup"].inline_keyboard[0][0]
+    assert button.text == "Пополнить счёт"
+    payload = button.url.split("start=", 1)[1]
+    assert payload.startswith("bbch_")
+    assert await store.visit(payload, 123) == "deposit"
+    assert await store.followup(123) == "deposit"
+
+
+@pytest.mark.asyncio
 async def test_bonus_requires_live_terms_and_is_reserved_once(request, monkeypatch, tmp_path):
     request.getfixturevalue("oauth")
     from bot.editor import channel_funnel, store
@@ -376,8 +423,9 @@ async def test_connected_channel_uses_verified_publishing_rights_and_full_previe
     preview = await channel_web.handle("channel_funnel_next", publisher, {"preview": True, "render": True})
     assert preview["channel"] == "Existing channel"
     caption = preview["post"]["caption"]
-    assert caption.endswith("Торговля связана с риском убытков.")
-    assert all(text not in caption for text in ("Запись", "Сверь названия", "Кнопка ниже"))
+    assert all(text not in caption for text in (
+        "Запись", "Сверь названия", "Кнопка ниже", "Торговля связана с риском убытков.",
+    ))
     assert preview["post"]["buttons"] == ["Открыть MINT"]
     with Image.open(BytesIO(b64decode(preview["post"]["images"][0]))) as image:
         assert image.size == (800, 450)

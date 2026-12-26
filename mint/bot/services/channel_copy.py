@@ -249,7 +249,8 @@ def _until(p: Promo, lang: str) -> str:
             else f"Valid until {day_label(p.until, lang)}, inclusive.")
 
 
-def promo_caption(p: Promo, lang: str = "en", links: Links | None = None, style: str = "community") -> str:
+def promo_caption(p: Promo, lang: str = "en", links: Links | None = None, style: str = "community",
+                  *, include_risk: bool = True) -> str:
     """Two reference forms.
 
     community: «➡️➡️ MINT50 ⬅️⬅️ / AN EXCLUSIVE PROMO CODE FOR MY PARTNERS ☑️⭐ / …»
@@ -283,7 +284,7 @@ def promo_caption(p: Promo, lang: str = "en", links: Links | None = None, style:
     out = out.replace("\n\n\n", "\n\n").strip()
     if row:
         out += "\n\n" + row
-    return out + "\n\n" + RISK[lang]
+    return out + "\n\n" + RISK[lang] if include_risk else out
 
 
 # ─────────────────────────── button labels ───────────────────────────

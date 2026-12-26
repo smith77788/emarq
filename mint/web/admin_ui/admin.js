@@ -289,7 +289,7 @@ async function chan(v,active=()=>true){
  ${owner?`<h2>Автопубликация MINT</h2><div class="card ps-fields">
  <label class="ps-trade"><input id="chFunnel" type="checkbox" ${d.funnel?.enabled?"checked":""}><span>Публиковать новые материалы по расписанию</span></label>
  <label>Язык публикаций<select id="chFunnelLang"><option value="ru">Русский</option><option value="en">English</option></select></label>
- <div class="mut">Знакомство с приложением, разбор рынков, копитрейдинг и приглашения. Действующий депозитный бонус занимает один слот. На паузе канала публикаций нет.</div>
+ <div class="mut">Посты о пополнении выходят во вторник и пятницу в последний слот дня. Действующий депозитный бонус публикуется один раз.</div>
  <button id="chFunnelSave">Сохранить автопубликацию</button>
 </div>`:""}
  <h2>Очередь публикаций</h2><div class="card">${d.posts.map(p=>`<div class="ps-fields" style="border-bottom:1px solid var(--line)"><div><b>#${p.id}</b> · ${esc(p.status)} · ${dt(p.due_at)}</div><div class="ps-body">${esc(p.preview)}</div>${owner&&p.media_type==="funnel"?`<button class="ghost" data-funnel-preview="${p.id}">Показать баннер и кнопки</button><div class="ch-post-preview" hidden></div>`:""}${owner?(p.status==="uncertain"?`<button data-op="resolve" data-id="${p.id}" class="ghost">Проверено, не повторять</button>`:`<div class="line"><button data-op="send" data-id="${p.id}">Отправить</button><button data-op="cancel" data-id="${p.id}" class="ghost">Отменить</button></div><input type="datetime-local" id="when-${p.id}"><button data-op="schedule" data-id="${p.id}" class="ghost">Запланировать</button>`):""}</div>`).join("")||'<div class="mut">Очередь пуста</div>'}</div><div id="chMetrics"></div>`;

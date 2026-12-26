@@ -57,8 +57,8 @@ def copy_story(campaign):
     language = campaign.language
     steps = COPY_STEPS[language]
     lines = "\n".join(f"{i}. {head}" for i, (head, _) in enumerate(steps, 1))
-    footer = ("Копитрейдинг в MINT использует реальный счёт. Торговля связана с риском убытков."
-              if language == "ru" else "Copy trading in MINT uses a real account. Trading involves risk of loss.")
+    footer = ("Копитрейдинг в MINT использует реальный счёт."
+              if language == "ru" else "Copy trading in MINT uses a real account.")
     return replace(campaign, caption="\n\n".join((campaign.headline, lines, footer)),
                    button=mode_label("copy", language))
 

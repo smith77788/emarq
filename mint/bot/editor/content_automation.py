@@ -101,7 +101,8 @@ async def handle(action,uid,body):
             from bot.config import settings
             from bot.services.track_url import with_ref
 
-            links = {"promo_bonus": settings.platform_deposit_url,
+            links = {"deposit": settings.platform_deposit_url,
+                     "promo_bonus": settings.platform_deposit_url,
                      "promo_reminder": settings.platform_deposit_url,
                      "mini_app": settings.bot_public_url,
                      "feature": settings.broker_platform_url}

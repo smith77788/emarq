@@ -72,6 +72,32 @@ ANGLES = {
 }
 
 
+# The last scheduled edition on Tuesday and Friday is a funding post.
+DEPOSIT_DAYS = (1, 4)
+DEPOSIT_ANGLES = {
+    "ru": (
+        Angle("Пополнение счёта",
+              "Открой пополнение в боте, выбери доступный способ и укажи сумму. Перед подтверждением проверь детали платежа."),
+        Angle("Первый депозит",
+              "Войди в свой аккаунт, выбери способ оплаты и проверь сумму в форме пополнения. Статус платежа можно посмотреть в кабинете."),
+        Angle("Как пополнить баланс",
+              "В форме пополнения видны доступные способы оплаты. Выбери подходящий и сверь итоговую сумму перед оплатой."),
+        Angle("Пополнение из Telegram",
+              "Открой форму пополнения прямо из MINT. Если ещё нет аккаунта, сначала подтверди электронную почту."),
+    ),
+    "en": (
+        Angle("Fund your MINT account",
+              "Open the funding form in the bot, choose an available payment method, and enter an amount. Review the details before confirming."),
+        Angle("Your first MINT deposit",
+              "Sign in, choose a payment method, and review the amount in the deposit form. Check your payment status in the account area."),
+        Angle("Top up your balance",
+              "The funding form shows the payment methods available to you. Pick one and check your total before confirming."),
+        Angle("Deposits from Telegram",
+              "Open the deposit form from MINT. If you're new, confirm your email to set up your account first."),
+    ),
+}
+
+
 # Older queued editions may still carry these exact template paragraphs.
 _LEGACY_FOLLOW_UP = {
     "ru": (
@@ -106,6 +132,13 @@ def current_slot(cfg, now):
 
 def editorial(language, at, index, slot_count):
     rotation = at.date().toordinal() * slot_count + index
+    weekday = at.weekday()
+    if weekday in DEPOSIT_DAYS and index == slot_count - 1:
+        variants = DEPOSIT_ANGLES[language]
+        edition = at.date().toordinal() // 7 * len(DEPOSIT_DAYS) + DEPOSIT_DAYS.index(weekday)
+        angle = variants[edition % len(variants)]
+        campaign = campaign_posts.build("deposit", language, {"title": angle.title, "terms": angle.detail})
+        return campaign, edition
     stages = ANGLES[language]
     kind, angles = stages[rotation % len(stages)]
     angle = angles[(rotation // len(stages)) % len(angles)]
@@ -138,7 +171,7 @@ def live_offer(at, language):
     percent = f"+{promo.percent}%"
     from bot.services.channel_copy import promo_caption
     from bot.services.post_edit import plain
-    text = plain(promo_caption(promo, language, style="official"))
+    text = plain(promo_caption(promo, language, style="official", include_risk=False))
     if len(text) > 920:
         return None
     title = "Deposit bonus" if language == "en" else "Бонус к депозиту"
@@ -176,6 +209,15 @@ def unpack(post):
             default = ("Введи код при пополнении счёта." if language == "ru"
                        else "Enter the code when funding the account.")
             caption = caption.removesuffix(f"\n\n{default}")
+    if payload["kind"] in {"mini_app", "feature", "deposit", "referral", "promo_bonus", "copy_guide"}:
+        risk = {
+            "ru": ("Торговля связана с риском убытков.",
+                   "Прошлые результаты не гарантируют будущих. Можно потерять депозит."),
+            "en": ("Trading involves risk of loss.",
+                   "Past results don't guarantee future ones. You can lose your deposit."),
+        }
+        for boilerplate in risk[payload["language"]]:
+            caption = caption.removesuffix(f"\n\n{boilerplate}").removesuffix(f" {boilerplate}")
     return campaign_posts.Campaign(caption=caption, **payload), rotation
 
 
@@ -205,7 +247,7 @@ def plan_slot(cfg, language, now, slot, *, manual=False):
     at, index = slot
     campaign, rotation = editorial(language, at, index, len(cfg["hours"].split(",")))
     # A bonus gets one slot per configured offer, with editorial fallback.
-    offer = live_offer(at, language) if campaign.kind in {"feature", "market_grid"} else None
+    offer = live_offer(at, language) if campaign.kind in {"deposit", "feature", "market_grid"} else None
     if manual and offer and not live_offer(now, language):
         offer = None
     alternative = None

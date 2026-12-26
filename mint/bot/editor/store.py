@@ -301,8 +301,8 @@ def _entry_action(row, now, mode=None):
             return mode
     if row["category"] == "funnel_bonus" and spec["expires"] > now:
         return "deposit"
-    if row["category"] == "funnel" and spec["kind"] == "referral":
-        return "referral"
+    if row["category"] == "funnel" and spec["kind"] in {"deposit", "referral"}:
+        return spec["kind"]
     return None
 
 

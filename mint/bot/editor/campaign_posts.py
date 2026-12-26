@@ -13,6 +13,7 @@ from PIL import Image, ImageDraw, ImageFont
 from bot.editor.content_formats import promo_topic, wrap
 
 FORMATS = {
+    "deposit": "Пополнение счёта",
     "promo_bonus": "Бонус к депозиту",
     "promo_reminder": "Бонус · последние 3 часа",
     "contest": "Турнир",
@@ -28,6 +29,7 @@ REMINDER_SECONDS = 3 * 3600
 ART_DIR = Path(__file__).resolve().parents[1] / "assets" / "campaigns"
 FONT_DIR = Path(__file__).resolve().parents[3] / "assets" / "fonts"
 SCENES = {
+    "deposit": "bonus",
     "promo_bonus": "bonus", "promo_reminder": "reminder", "contest": "contest",
     "feature": "feature", "mini_app": "platform", "referral": "referral", "copy_guide": "copy_guide",
     "market_grid": "feature",
@@ -38,6 +40,7 @@ COLORS = {
 }
 
 LABELS = {
+    "deposit": ("Пополнить счёт", "Fund your account"),
     "promo_bonus": ("Пополнить с {code}", "Deposit with {code}"),
     "promo_reminder": ("Активировать {code}", "Activate {code}"),
     "contest": ("Участвовать", "Enter the contest"),
@@ -131,6 +134,7 @@ def build(kind, language, body, *, now=None):
     else:
         highlight = headline
         labels = {
+            "deposit": ("", ""),
             "feature": ("PLATFORM", "ПЛАТФОРМА"),
             "mini_app": ("TELEGRAM", "TELEGRAM"),
             "referral": ("REFERRALS", "РЕФЕРАЛЫ"),
@@ -146,9 +150,10 @@ def build(kind, language, body, *, now=None):
                         else "До запуска проверь размер позиции и допустимый риск.")
             terms = f"{terms}\n\n{guidance}"
         caption = f"{headline}\n\n{terms}"
-    risk = "Trading involves risk of loss." if en else "Торговля связана с риском убытков."
-    return Campaign(kind, language, headline, highlight, badge,
-                    f"{caption}\n\n{risk}", LABELS[kind][en].format(code=code), expires)
+    if kind in {"copy_guide", "contest"}:
+        risk = "Trading involves risk of loss." if en else "Торговля связана с риском убытков."
+        caption = f"{caption}\n\n{risk}"
+    return Campaign(kind, language, headline, highlight, badge, caption, LABELS[kind][en].format(code=code), expires)
 
 
 
@@ -192,7 +197,7 @@ def artwork(campaign, theme, *, creative=None, subtitle=''):
     x_offset = 568 if mirrored else 0
     if mirrored:
         image = image.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
-    accent = COLORS[theme]
+    accent = "#8BEFC4" if campaign.kind == "deposit" else COLORS[theme]
     # This scrim keeps the live words readable as scene lighting changes.
     fade = Image.new("L", (width, 1))
     columns = range(width - 1, -1, -1) if mirrored else range(width)
@@ -202,17 +207,23 @@ def artwork(campaign, theme, *, creative=None, subtitle=''):
     white, muted = "#F2FFF9", "#C5DBD5"
     x = 60 + x_offset
     draw.rounded_rectangle((x, 53, x + 10, 79), radius=5, fill=accent)
-    draw.text((x + 22, 53), "MINT TRADE", font=_font(26, "SemiBold"), fill=white, anchor="lt")
+    draw.text((x + 22, 53), "MINT TRADE", font=_font(25, "Medium"), fill=white, anchor="lt")
     en = campaign.language == "en"
     if campaign.kind in OFFERS:
-        highlight = _fit(draw, campaign.highlight, 535, 128)
+        highlight = _fit(draw, campaign.highlight, 535, 132)
         draw.text((x - 4, 170), campaign.highlight, font=highlight, fill=accent, anchor="lt")
-        draw.text((x, 310), campaign.headline, font=_fit(draw, campaign.headline, 535, 56), fill=white, anchor="lt")
+        draw.text((x, 310), campaign.headline, font=_fit(draw, campaign.headline, 535, 56, "Medium"), fill=white, anchor="lt")
         if campaign.badge:
-            code_font = _fit(draw, campaign.badge, 470, 50)
-            right = int(x + 52 + draw.textlength(campaign.badge, font=code_font))
-            draw.rounded_rectangle((x, 418, right, 502), radius=12, fill=accent)
-            draw.text((x + 26, 460), campaign.badge, font=code_font, fill="#071B17", anchor="lm")
+            code_label = "PROMO CODE" if en else "ПРОМОКОД"
+            label_font = _font(21, "SemiBold")
+            label_width = int(draw.textlength(code_label, font=label_font))
+            divider = x + 40 + label_width
+            code_font = _fit(draw, campaign.badge, 475 - label_width, 48)
+            right = int(divider + 36 + draw.textlength(campaign.badge, font=code_font))
+            draw.rounded_rectangle((x, 418, right, 497), radius=10, fill=accent)
+            draw.text((x + 20, 458), code_label, font=label_font, fill="#071B17", anchor="lm")
+            draw.line((divider, 434, divider, 481), fill="#38735B", width=1)
+            draw.text((divider + 16, 458), campaign.badge, font=code_font, fill="#071B17", anchor="lm")
         until = datetime.fromtimestamp(campaign.expires, timezone.utc).strftime("%d.%m · %H:%M UTC")
         label = "Ends " if en else "До "
         draw.text((x, 549), label + until, font=_font(31, "Medium"), fill=muted, anchor="lt")
@@ -220,14 +231,16 @@ def artwork(campaign, theme, *, creative=None, subtitle=''):
         if campaign.kind != "mini_app" and campaign.badge:
             draw.text((x, 158), campaign.badge, font=_font(26, "SemiBold"), fill=accent, anchor="lt")
         title_size = 82
-        lines = wrap(draw, campaign.headline, 520, _font(title_size))
+        title_weight = "SemiBold" if campaign.kind == "deposit" else "Medium"
+        lines = wrap(draw, campaign.headline, 532, _font(title_size, title_weight))
         while title_size > 38 and len(lines) > 3:
             title_size -= 4
-            lines = wrap(draw, campaign.headline, 520, _font(title_size))
-        top = (210 if subtitle else 291) - (len(lines) - 2) * 36
+            lines = wrap(draw, campaign.headline, 532, _font(title_size, title_weight))
+        top = (210 if subtitle else 285) - (len(lines) - 2) * 44
         for i, line in enumerate(lines):
-            draw.text((x, top + i * (title_size + 2)), line, font=_fit(draw, line, 520, title_size),
-                      fill=accent if i == len(lines) - 1 and len(lines) > 1 else white, anchor="lt")
+            is_accent = i == len(lines) - 1 and len(lines) > 1
+            draw.text((x, top + i * (title_size - 4)), line, font=_fit(draw, line, 532, title_size, title_weight),
+                      fill=accent if is_accent else white, anchor="lt")
         if subtitle:
             size = 36
             copy_lines = wrap(draw, subtitle, 510, _font(size, "Medium"))
