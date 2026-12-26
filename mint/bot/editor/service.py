@@ -2,16 +2,16 @@
 import asyncio
 import logging
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 from aiogram.exceptions import TelegramForbiddenError, TelegramBadRequest, TelegramRetryAfter
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, FSInputFile
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, BufferedInputFile, FSInputFile
 
 from bot.config import settings
-from bot.editor import store
+from bot.editor import campaign_posts, channel_funnel, store
 from bot.editor.content import ARTICLES, render
 from bot.premium_emoji import ROCKET
 
@@ -47,18 +47,22 @@ def validate_schedule(zone, clocks):
 
 async def seed():
     cfg = await store.channel()
-    if not cfg:
+    if not cfg or (await store.funnel_policy(cfg) or {}).get("enabled"):
         return
     for stamp, index in slots(cfg['timezone'], cfg['hours']):
         article = ARTICLES[index]
         await store.enqueue(cfg['chat_id'], render(article), article.category, stamp, index)
 
 
-def keyboard(post_id):
+def keyboard(post_id, caption=None):
     base = settings.bot_public_url.rstrip('/')
     if not base.startswith('https://t.me/'):
         raise ValueError('Actual Telegram bot identity is not initialized')
     url = f'{base}?start=bbch_{post_id}'
+    if caption:
+        return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+            text=caption, url=url, style="success",
+        )]])
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text='Открыть учебный режим', url=url, icon_custom_emoji_id=ROCKET)],
         [InlineKeyboardButton(text='Поделиться BinoDex App', url='https://t.me/share/url?url='+quote(url, safe='')+'&text='+quote('Знакомство с BinoDex App: учебная разминка и разбор шагов.', safe=''))],
@@ -74,17 +78,42 @@ async def notify_owner(bot, text):
             log.warning('Could not notify channel owner')
 
 
-async def deliver(bot, post_id=None, *, profit_revision=None, profit_owner=None):
-    if not settings.editor_posts_enabled:     # в канал идут только посты MINT
+async def deliver(bot, post_id=None, *, profit_revision=None, profit_owner=None, allow_legacy=None):
+    from bot.services.runtime_flags import pushes_halted
+
+    if pushes_halted():
         return False
+    allow_legacy = settings.editor_posts_enabled if allow_legacy is None else allow_legacy
     async with _publish_lock:
-        post = await store.claim(post_id, profit_revision=profit_revision, profit_owner=profit_owner)
+        post = await store.claim(post_id, profit_revision=profit_revision, profit_owner=profit_owner,
+                                 allow_legacy=allow_legacy, allow_funnel=True)
         if post is None:
             return False
         try:
-            kb = None if post['category'] == 'profit' else keyboard(post['id'])
+            funnel = post.get("media_type") == "funnel"
+            kb = None if funnel or post["category"] == "profit" else keyboard(post["id"])
             image = Path(__file__).resolve().parents[3] / 'assets/cards/in-market.jpg'
-            if post.get('media_type') == 'photo':
+            if funnel:
+                campaign, rotation, edition = channel_funnel.unpack(post)
+                if campaign.expires and campaign.expires <= time.time():
+                    await store.finish(post["id"], "missed", error="offer expired")
+                    return False
+                themes = ("premium", "neon", "terminal", "gold", "minimal")
+                theme = themes[rotation % len(themes)]
+                picture = await asyncio.to_thread(campaign_posts.artwork, campaign, theme,
+                                                  edition=edition, creative=rotation)
+                # Recheck after rendering, so a delayed offer is never sent.
+                if campaign.expires and campaign.expires <= time.time():
+                    await store.finish(post["id"], "missed", error="offer expired")
+                    return False
+                sent = await bot.send_photo(
+                    chat_id=post["chat_id"], photo=BufferedInputFile(picture, filename="mint-edition.png"),
+                    caption=campaign_posts.telegram_caption(
+                        campaign.caption, code=campaign.badge if campaign.expires else "",
+                    ), parse_mode="HTML",
+                    reply_markup=keyboard(post["id"], campaign.button),
+                )
+            elif post.get('media_type') == 'photo':
                 sent = await bot.send_photo(post['chat_id'], post['media_id'], caption=post['body'], parse_mode='HTML', reply_markup=kb)
             elif post.get('media_type') == 'video':
                 sent = await bot.send_video(post['chat_id'], post['media_id'], caption=post['body'], parse_mode='HTML', reply_markup=kb)
@@ -93,6 +122,9 @@ async def deliver(bot, post_id=None, *, profit_revision=None, profit_owner=None)
             else:
                 sent = await bot.send_message(post['chat_id'], post['body'], parse_mode='HTML', reply_markup=kb)
         except TelegramRetryAfter as exc:
+            if post.get("media_type") == "funnel":
+                await store.retry_funnel(post["id"], int(time.time()) + exc.retry_after + 2)
+                return False
             # Telegram explicitly rejected this request; no message was accepted.
             async with store.connection() as db:
                 if post['category'] == 'profit':
@@ -125,18 +157,38 @@ async def deliver(bot, post_id=None, *, profit_revision=None, profit_owner=None)
         return True
 
 
-async def scheduler(bot):
+async def tick(bot, *, legacy=False, seed_legacy=False, now=None):
+    from bot import admin_access
+    from bot.services.runtime_flags import pushes_halted
+
+    if pushes_halted():
+        return
+    cfg = await store.channel()
+    if not cfg or not cfg["enabled"]:
+        return
+    autopilot = await store.funnel_policy(cfg)
+    if autopilot and autopilot["enabled"]:
+        if not await admin_access.allowed(cfg["owner_id"], "owner"):
+            return
+        await channel_funnel.enqueue_due(cfg, autopilot["language"], now or datetime.now(timezone.utc))
+    elif legacy:
+        if seed_legacy:
+            await seed()
+    else:
+        return
+    await deliver(bot, allow_legacy=legacy)
+
+
+async def scheduler(bot, *, legacy_enabled=False):
     last_seed = 0
     log.info("BinoDex App channel editor scheduler started")
     while True:
         try:
-            if not settings.editor_posts_enabled:
-                await asyncio.sleep(30)
-                continue
-            if time.time() - last_seed >= 3600:
-                await seed()
+            legacy = legacy_enabled and settings.editor_posts_enabled
+            reseed = legacy and time.time() - last_seed >= 3600
+            await tick(bot, legacy=legacy, seed_legacy=reseed)
+            if reseed:
                 last_seed = time.time()
-            await deliver(bot)
         except Exception:
-            log.exception('Channel editor tick failed')
+            log.exception("Channel editor tick failed")
         await asyncio.sleep(30)

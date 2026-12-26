@@ -63,3 +63,36 @@ file IDs and ambiguous/explicit failures. The actual dispatcher smoke covers
 Until the owner selects a channel, no external channel posts are sent and the
 editor has no target. Channel creation/connection and actual channel delivery
 must be verified after that user-account step.
+
+## MINT channel autopublishing
+
+In **Administration → Channel**, connect a channel you own, choose its time
+zone and one to three publication times, resume the channel, and enable MINT
+autopublishing. This is a separate opt-in from draft automation in Content
+Studio. Once active it uses the connected channel only, and replaces the
+editor's old templated slots. The channel pause and broadcast emergency stop
+also stop new MINT posts. External sources and the separate results autopost
+scheduler have their own controls.
+
+The cycle starts with a way into the app, follows with a lesson about markets
+or reading results, shows practical steps for copy trading, and includes an
+invitation post. The artwork changes layout, accent and scene crop, and the
+headline, educational angle and edition date change with the schedule. New
+versions are composed locally from original MINT scenes and a Russian or
+English editorial library. No model subscription or broker trade data is
+needed. The library is finite and its themes recur over time.
+
+If the existing channel settings contain a valid promo code, percentage,
+terms and an explicit expiration date, the next eligible market slot can
+publish it instead of the lesson. An offer is reserved once per channel for
+that code and expiration. The scheduler skips expired offers before sending.
+The CTA opens the MINT bot, where a signed-in lead can open the deposit form.
+The post explains that the reader must enter the code. Dates with no exact
+time do not generate hourly countdowns.
+
+Links use the existing `bbch_<post_id>` source attribution. The channel
+dashboard reports unique starts and first-touch registrations and first
+deposits confirmed by provider postbacks after a start. It does not count
+channel impressions. Uncertain deliveries pause the queue instead of
+resending a potentially published message. An explicit Telegram rate limit
+retries the same slot within its normal publication window.
