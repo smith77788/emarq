@@ -53,7 +53,8 @@ def _publication_preview(post):
     keyboard = service.campaign_buttons(0, campaign)
     sections = product_story.sections(campaign)
     preview = {"images": pictures, "caption": campaign.caption, "format": campaign.kind,
-               "buttons": [button.text for row in keyboard.inline_keyboard for button in row]}
+               "buttons": [button.text for row in keyboard.inline_keyboard for button in row],
+               "button_styles": [button.style for row in keyboard.inline_keyboard for button in row]}
     if sections:
         preview.update(format=campaign.kind, title=campaign.headline, intro=product_story.introduction(campaign),
                        footer=product_story.footer(campaign), sections=sections)
@@ -162,10 +163,14 @@ async def _future_queue(cfg, body):
 
 async def _quick_publish(cfg, uid, body):
     op = body.get("op")
-    if op not in ("preview", "save", "send"):
+    if op not in ("preview", "save", "send", "test"):
         raise ValueError("Выбери действие с публикацией.")
     policy = await store.funnel_policy(cfg)
     language = (policy or {}).get("language", "ru")
+    bot_enabled = bool(((policy or {}).get("program") or {}).get("feed_since"))
+    audience = body.get("audience", "both" if bot_enabled else "channel")
+    if audience not in ("channel", "both") or (audience == "both" and not bot_enabled):
+        raise ValueError("Рассылка в бот выключена. Обнови предпросмотр.")
     request_id = body.get("request_id")
     if request_id is None and op == "preview":
         stamp = int(time.time()) // 86400
@@ -200,6 +205,7 @@ async def _quick_publish(cfg, uid, body):
         campaign, _ = offer
     else:
         campaign = channel_funnel.quick_campaign(kind, language, rotation)
+    campaign = replace(campaign, channel_only=audience == "channel")
     text, media = campaign.caption, channel_funnel.packed(campaign, rotation)
     if "caption" in body:
         if product_story.sections(campaign):
@@ -207,10 +213,22 @@ async def _quick_publish(cfg, uid, body):
         text, media = _edited_content({"body": text, "media_id": media, "media_type": "funnel"}, body)
     revision = store.funnel_revision(cfg["chat_id"], 0, text, media)
     if op == "preview":
-        return {"request_id": request_id, "revision": revision, "channel": cfg["title"],
+        return {"request_id": request_id, "revision": revision, "channel": cfg["title"], "audience": audience,
                 "post": await asyncio.to_thread(_publication_preview, {"body": text, "media_id": media})}
     if body.get("revision") != revision:
         raise ValueError("Пост изменился. Обнови предпросмотр.")
+    if op == "test":
+        campaign, rotation = channel_funnel.unpack({"body": text, "media_id": media})
+        bot = admin_ops._bot()
+        try:
+            pictures = await asyncio.to_thread(service.campaign_images, campaign, rotation)
+            if campaign.expires and campaign.expires <= time.time():
+                raise ValueError("Срок акции вышел. Обнови предпросмотр.")
+            await service.send_campaign(bot, uid, 0, campaign, pictures)
+        finally:
+            await bot.session.close()
+        await admin_access.audit(uid, "channel_quick_test")
+        return {"ok": True}
     if op == "send" and (not cfg["enabled"] or runtime_flags.pushes_halted()):
         raise ValueError("Отправка приостановлена. Публикацию можно сохранить как черновик.")
     row = await store.quick_draft(cfg, request_id, text, media)
@@ -233,6 +251,21 @@ async def _quick_publish(cfg, uid, body):
     if not sent:
         raise ValueError(f"Отправка не подтверждена. Проверь пост #{pid} в очереди.")
     return {"ok": True, "id": pid}
+
+
+def _validated_slots(value, hours):
+    if not isinstance(value, dict) or set(value) - set(hours.split(",")):
+        raise ValueError("Время слота изменилось. Обнови настройки расписания.")
+    slots = {}
+    for hour, rule in value.items():
+        if not isinstance(rule, dict) or type(rule.get("channel_only")) is not bool:
+            raise ValueError("Некорректное правило слота.")
+        topic = rule.get("topic")
+        if topic is not None and (not isinstance(topic, str) or topic not in channel_funnel.TOPICS):
+            raise ValueError("Выбери тему из списка.")
+        if topic or rule["channel_only"]:
+            slots[hour] = {"topic": topic, "channel_only": rule["channel_only"]}
+    return slots
 
 
 def _validated_contest(value, language):
@@ -307,7 +340,8 @@ async def handle(action, uid, body):
                 feed_since = (prior or int(time.time())) if feed and enabled and not program["review"] else 0
                 program = {**{key: program[key] for key in ("topics", "offers", "review")},
                            "contest": saved if saved == contest else _validated_contest(contest, language),
-                           "feed": feed, "feed_since": feed_since}
+                           "feed": feed, "feed_since": feed_since,
+                           "slots": _validated_slots(program.get("slots", {}), cfg["hours"])}
             if not await store.configure_funnel(cfg["chat_id"], cfg["owner_id"], enabled, language, program):
                 raise ValueError("Подключённый канал изменился.")
             await admin_access.audit(uid, "channel_funnel_on" if enabled else "channel_funnel_off")

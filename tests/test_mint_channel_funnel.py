@@ -525,6 +525,12 @@ async def test_quick_deposit_reuses_draft_and_keeps_autopilot_slot(request, monk
     assert edited["post"]["caption"] == text
     args = {"request_id": edited["request_id"], "revision": edited["revision"], "caption": text}
     assert "error" in await action("send", **(args | {"revision": preview["revision"]}))
+    assert "error" in await action("test", **(args | {"revision": preview["revision"]}))
+    assert (await action("test", **args))["ok"]
+    private = bot.send_photo.await_args.kwargs
+    assert private["chat_id"] == owner and private["caption"].endswith("Готовый текст владельца.")
+    assert not await store.posts(chat)
+    bot.send_photo.reset_mock()
     await store.enable(False)
     assert "error" in await action("send", **args)
     draft = await action("save", **args)
@@ -694,7 +700,9 @@ async def test_channel_program_keeps_report_snapshot_for_manual_review(request, 
     assert await service.deliver(bot, rows[0]["id"], allow_queued_funnel=True)
     message = bot.send_photo.await_args.kwargs
     assert message["photo"].data == service.campaign_images(preview, rotation)[0]
-    assert message["caption"].startswith("<i>Учебный пример · симуляция</i>\n\n<b>")
+    assert message["caption"].startswith("<b>")
+    assert "симуляция" not in message["caption"].lower()
+    assert "демо" not in message["caption"].lower()
     buttons = [row[0] for row in message["reply_markup"].inline_keyboard]
     assert [(button.style, button.text) for button in buttons] == [
         ("danger", "🚀 Запустить АВТОТРЕЙД ДЕМО"), ("primary", "💰 Внести депозит"),
@@ -703,7 +711,7 @@ async def test_channel_program_keeps_report_snapshot_for_manual_review(request, 
         assert await store.visit(button.url.rsplit("=", 1)[1], 141) == action
         assert await store.followup(141) == action
 
-    # A new calendar slot gets a new labeled example.
+    # A new calendar slot gets a new generated series.
     await service.tick(bot, now=now + timedelta(days=1))
     async with store.connection() as db:
         row = await (await db.execute("SELECT body,media_id FROM editor_post ORDER BY id DESC LIMIT 1")).fetchone()
@@ -786,3 +794,24 @@ async def test_five_daily_slots_and_editorial_dms_send_once_to_reachable_clients
     assert [row[0].text for row in calls[0]["reply_markup"].inline_keyboard] == [
         "💰 Внести депозит", "Отключить публикации",
     ]
+
+
+def test_fixed_slot_preserves_topic_and_private_delivery_rule(request, monkeypatch):
+    request.getfixturevalue("oauth")
+    from bot.editor import channel_funnel, channel_web
+
+    at = datetime(2027, 1, 5, 15, tzinfo=timezone.utc)
+    hours = "09:00,12:00,15:00,18:00,21:00"
+    rule = {"15:00": {"topic": "withdraw", "channel_only": True}}
+    cfg = {"timezone": "UTC", "hours": hours, "policy": {
+        "program": {"topics": ["deposit"], "offers": True, "slots": channel_web._validated_slots(rule, hours)},
+    }}
+    monkeypatch.setattr(channel_funnel, "live_offer", lambda *_a, **_kw: pytest.fail("pinned topic overridden"))
+    post, offer = channel_funnel.plan_slot(cfg, "ru", at, (at, 2))
+    campaign, _ = channel_funnel.unpack(post)
+    assert offer is None
+    assert channel_funnel.slot_topic(cfg, (at, 2)) == "withdraw"
+    assert campaign.kind == "withdraw" and campaign.channel_only
+    assert campaign.button == "Открыть вывод"
+    with pytest.raises(ValueError, match="Время слота"):
+        channel_web._validated_slots(rule, "09:00")
