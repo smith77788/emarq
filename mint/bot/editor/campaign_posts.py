@@ -5,6 +5,7 @@ from decimal import Decimal
 from functools import lru_cache
 from html import escape
 from io import BytesIO
+from random import Random
 from pathlib import Path
 import re
 
@@ -223,7 +224,7 @@ def telegram_caption(text, *, code=""):
 def publication_caption(campaign, *, premium=False):
     if campaign.rich and campaign.rich.get("style") == "post":
         from bot.editor.rich_posts import caption_html
-        return caption_html(campaign.caption, premium=premium)
+        return caption_html(campaign.caption, premium=premium, layout=campaign.rich.get("layout"))
     return telegram_caption(campaign.caption, code=campaign.badge if campaign.expires else "")
 
 
@@ -233,29 +234,57 @@ def _font(size, weight="Bold"):
     return ImageFont.truetype(str(folder / f"Gilroy-{weight}.ttf"), size)
 
 
-def _fit(draw, text, width, size, weight="Bold"):
-    while size > 18 and draw.textlength(text, font=_font(size, weight)) > width:
+_SCRIPTS = {"am": "Ethiopic", "ar": "Arabic", "bn": "Bengali", "fa": "Arabic", "he": "Hebrew",
+            "hi": "Devanagari", "th": "Thai", "ur": "Arabic"}
+
+
+@lru_cache(maxsize=128)
+def headline_font(size, weight, language):
+    if language in {"ru", "en"}:
+        return _font(size, weight)
+    try:
+        if language in {"ja", "ko"}:
+            return ImageFont.truetype("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", size,
+                                      index=0 if language == "ja" else 1)
+        script = _SCRIPTS.get(language, "")
+        return ImageFont.truetype(f"/usr/share/fonts/truetype/noto/NotoSans{script}-Regular.ttf", size)
+    except OSError:
+        return _font(size, weight)
+
+
+def _fit(draw, text, width, size, weight="Bold", language="en"):
+    while size > 18 and draw.textlength(text, font=headline_font(size, weight, language)) > width:
         size -= 1
-    return _font(size, weight)
+    return headline_font(size, weight, language)
 
 
 def artwork(campaign, theme, *, creative=None, subtitle="", scene=None):
     """Overlay exact campaign text on an original 16:9 MINT scene."""
+    rng = Random(creative) if creative is not None else None
+    composition = (campaign.rich or {}).get("composition")
     if scene is None:
-        scene = SCENES[campaign.kind]
-        if campaign.kind == "deposit" and creative is not None and creative % 4 in {2, 3}:
-            scene = "deposit-aurora"
+        scenes = {
+            "deposit": ("bonus", "deposit-aurora"),
+            "copy_guide": ("copy_guide", "copy-leader"),
+            "market_grid": ("market-cover", "feature"),
+        }.get(campaign.kind, (SCENES[campaign.kind],))
+        scene = rng.choice(scenes) if rng else scenes[0]
     with Image.open(ART_DIR / f"{scene}.jpg") as source:
         image = source.convert("RGB")
     width, height = image.size
-    variant = 0 if creative is None else creative % 3
-    if variant:
-        image = image.crop((40 * variant, 20 * variant, width - 8 * variant, height - 17 * variant))
+    if rng:
+        zoom = rng.uniform(.08, .15) if composition == "closeup" else rng.uniform(0, .08)
+        dx, dy = round(width * zoom), round(height * zoom)
+        left = rng.randint(0, dx)
+        top = rng.randint(0, dy)
+        image = image.crop((left, top, width - dx + left, height - dy + top))
         image = image.resize((width, height), Image.Resampling.LANCZOS)
-    mirrored = creative is not None and creative % 2 == 1
+    mirrored = rng is not None and bool(rng.getrandbits(1))
     x_offset = 568 if mirrored else 0
     if mirrored:
         image = image.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    if rng and theme != "premium":
+        image = Image.blend(image, Image.new("RGB", image.size, COLORS[theme]), rng.uniform(.035, .095))
     accent = "#8BEFC4" if campaign.kind == "deposit" else COLORS[theme]
     # This scrim keeps the live words readable as scene lighting changes.
     fade = Image.new("L", (width, 1))
@@ -291,15 +320,15 @@ def artwork(campaign, theme, *, creative=None, subtitle="", scene=None):
             draw.text((x, 158), campaign.badge, font=_font(26, "SemiBold"), fill=accent, anchor="lt")
         title_size = 82
         title_weight = "SemiBold" if campaign.kind in {"deposit", "withdraw", "autotrade"} else "Medium"
-        lines = wrap(draw, campaign.headline, 532, _font(title_size, title_weight))
+        lines = wrap(draw, campaign.headline, 532, headline_font(title_size, title_weight, campaign.language))
         while title_size > 38 and len(lines) > 3:
             title_size -= 4
-            lines = wrap(draw, campaign.headline, 532, _font(title_size, title_weight))
+            lines = wrap(draw, campaign.headline, 532, headline_font(title_size, title_weight, campaign.language))
         top = 226 if subtitle else 285 - (len(lines) - 2) * 44
         for i, line in enumerate(lines):
             is_accent = i == len(lines) - 1 and len(lines) > 1
             face = "BoldItalic" if is_accent and campaign.kind in {"feature", "mini_app", "copy_guide", "market_grid"} else title_weight
-            draw.text((x, top + i * (title_size - 4)), line, font=_fit(draw, line, 532, title_size, face),
+            draw.text((x, top + i * (title_size - 4)), line, font=_fit(draw, line, 532, title_size, face, campaign.language),
                       fill=accent if is_accent else white, anchor="lt")
         if subtitle:
             size = 36

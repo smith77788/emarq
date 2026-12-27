@@ -49,7 +49,7 @@ class I18nMiddleware(BaseMiddleware):
                     if want != saved:
                         await set_pref(user.id, "lang", want)
                         lang = want
-                if lang == "ru" and cc and cc not in _RU_GEO:
+                if lang == "ru" and cc and cc not in _RU_GEO and not (lead or {}).get("lang_locked"):
                     lang = "en"
             except Exception as exc:  # noqa: BLE001 — never block the update over i18n
                 logger.debug("i18n middleware lookup failed: %s", exc)
