@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import asyncio
 import html
-from itertools import product
 import json
 import logging
 import re
@@ -92,11 +91,7 @@ def compose(base: str, hook: str | None, cta: str | None) -> str:
                 stop -= 1
             lines[stop:stop] = ["", new]
     if hook:
-        line = html.escape(hook, quote=False)
-        if lines and "<b>" in lines[0] and ("$" in lines[0]):
-            lines.insert(1, line)
-        else:
-            lines = [f"<b>{line}</b>", "", *lines]
+        lines = ["<b>" + html.escape(hook, quote=False) + "</b>", ""] + lines
     return "\n".join(lines)
 
 
@@ -149,10 +144,13 @@ async def _ai(kind: str, lang: str, up: bool, n: int, wait_s: float) -> list[tup
     return parse(raw, up)
 
 
-def _fixed(lang: str, up: bool) -> list[tuple[str, str]]:
-    pairs = list(product(HOOKS[(lang, up)], CTAS[lang]))
-    secrets.SystemRandom().shuffle(pairs)
-    return pairs
+def _fixed(lang: str, up: bool, n: int, avoid: set[str]) -> list[tuple[str, str]]:
+    hooks = [h for h in HOOKS[(lang, up)] if h not in avoid] or list(HOOKS[(lang, up)])
+    ctas = list(CTAS[lang])
+    rnd = secrets.SystemRandom()
+    rnd.shuffle(hooks)
+    rnd.shuffle(ctas)
+    return [(hooks[i % len(hooks)], ctas[i % len(ctas)]) for i in range(n)]
 
 
 async def variants(base: str, kind: str, lang: str, n: int = 3, *, keep_base: bool = True,
@@ -163,16 +161,12 @@ async def variants(base: str, kind: str, lang: str, n: int = 3, *, keep_base: bo
         return [base]
     up = positive(base)
     want = n - (1 if keep_base else 0)
-    if want <= 0:
-        return [base]
-    pairs = await _ai(kind, lang, up, want, wait_s)
+    pairs = (await _ai(kind, lang, up, want, wait_s))[:want] if want > 0 else []
+    seen = set(avoid) | {h for h, _c in pairs}
+    pairs += _fixed(lang, up, want - len(pairs), seen) if want > len(pairs) else []
     out = [base] if keep_base else []
-    seen = {base, *avoid}
-    for hook, cta in [*pairs, *_fixed(lang, up)]:
+    for hook, cta in pairs:
         text = compose(base, hook, cta)
-        if text not in seen:
+        if text not in out and text not in avoid:
             out.append(text)
-            seen.add(text)
-            if len(out) >= n:
-                break
     return out or [base]

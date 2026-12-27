@@ -245,12 +245,12 @@ async def channel(page=0, history=False) -> dict:
         mode = ("review" if (program or {}).get("review") else "auto") if funnel_enabled else "manual"
     delivery = {
         "mode": mode,
-        "today": {"channel": delivered[0], "dm": delivered[1], "dm_failed": delivered[2],
-                  "scheduled": len(cfg["hours"].split(","))},
         "next": slot[0].strftime("%d.%m.%Y %H:%M") if slot else None,
         "last": datetime.fromtimestamp(last["sent_at"], zone).strftime("%d.%m.%Y %H:%M") if last else None,
     }
     return {"connected": True, "title": cfg["title"], "enabled": bool(cfg["enabled"]), "delivery": delivery,
+            "today": {"channel": delivered[0], "dm": delivered[1], "dm_failed": delivered[2],
+                      "scheduled": len(cfg["hours"].split(","))},
             "funnel": {"enabled": funnel_enabled, "language": language, "program": program,
                        "topics": channel_funnel.TOPICS, "defaults": channel_funnel.DEFAULT_TOPICS},
             "timezone": cfg["timezone"], "hours": cfg["hours"], "posts": posts, "upcoming": upcoming,

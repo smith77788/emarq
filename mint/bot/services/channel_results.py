@@ -287,21 +287,17 @@ def demo_note(style: str | None = None) -> bool:
 
 def series_caption(s: Summary, lang: str = "en", style: str | None = None) -> str:
     from bot.services import channel_copy
-    return channel_copy.series_edition(s, lang, cards(style).MAX_SERIES_CARDS,
-                                       edition=s.trades[-1].id, demo_note=demo_note(style))
+    return channel_copy.series_caption(s, lang, cards(style).MAX_SERIES_CARDS, demo_note=demo_note(style))
 
 
 def day_caption(s: Summary, lang: str = "en", help_line: bool = False, style: str | None = None) -> str:
     from bot.services import channel_copy
-    edition = datetime.fromtimestamp(s.trades[-1].close_ts, KYIV).date().toordinal()
-    return channel_copy.stats_edition(s, lang, edition=edition, help_line=help_line, demo_note=demo_note(style))
+    return channel_copy.stats_caption(s, lang, help_line=help_line, demo_note=demo_note(style))
 
 
 def week_caption(s: Summary, lang: str = "en", help_line: bool = False, style: str | None = None) -> str:
     from bot.services import channel_copy
-    date = datetime.fromtimestamp(s.trades[-1].close_ts, KYIV).date()
-    return channel_copy.stats_edition(s, lang, edition=(date.toordinal() - 1) // 7,
-                                     help_line=help_line, demo_note=demo_note(style))
+    return channel_copy.stats_caption(s, lang, week=True, help_line=help_line, demo_note=demo_note(style))
 
 
 def table_caption(s: Summary, lang: str = "en", style: str | None = None) -> str:

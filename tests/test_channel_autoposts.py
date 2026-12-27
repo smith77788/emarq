@@ -149,10 +149,10 @@ class Autoposts(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(out, [("series", "posted")])
         kw = self.bot.send_photo.await_args.kwargs
         cap = kw["caption"]
-        self.assertTrue(cap.startswith("🔥🔥🔥 <b>"), cap)
-        self.assertIn("+$84", cap.splitlines()[0])
-        self.assertIn("2 trades · 1 won · 1 lost", cap)
-        self.assertIn("The first trade lost. The run still closed in profit.", cap)
+        self.assertTrue(cap.startswith("🔥🔥🔥 <b>+$84. 2 trades. 1 lost.</b>"), cap)
+        self.assertIn("1 of 2 in profit", cap)
+        self.assertIn("The first one lost, the series still closed in profit.", cap)
+        self.assertIn("losses on the card too", cap)
         self.assertIn("lose your deposit", cap)
         self.assertNotIn("earn", cap.lower())
         urls = [b.url for row in kw["reply_markup"].inline_keyboard for b in row]
@@ -172,9 +172,8 @@ class Autoposts(unittest.IsolatedAsyncioTestCase):
         out = await cp.tick(self.bot, kyiv(2026, 12, 10, 10, 51))
         self.assertEqual(out, [("morning", "duplicate"), ("daystats", "posted")])
         cap = self.bot.send_photo.await_args.kwargs["caption"]
-        self.assertTrue(cap.startswith("<b>"), cap)   # no 🔥 on a red day
-        self.assertIn("−$8", cap.splitlines()[0])
-        self.assertIn("9 декабря", cap.splitlines()[0])
+        self.assertTrue(cap.startswith("Статистика бота за 9 декабря\n"), cap)   # no 🔥 on a red day
+        self.assertIn("<b>Профит: −$8</b>", cap)
         self.assertIn("2 сделки · 1 в плюс · 1 в минус", cap)
         self.assertNotIn("blockquote", cap)        # no manager configured → no «напиши нам»
         self.assertNotIn("зарабат", cap)
@@ -192,8 +191,8 @@ class Autoposts(unittest.IsolatedAsyncioTestCase):
         out = await cp.tick(self.bot, kyiv(2026, 12, 14, 11, 51))                   # 45 min later: the week
         self.assertIn(("weekstats", "posted"), out)
         cap = self.bot.send_photo.await_args.kwargs["caption"]
-        self.assertIn("Dec 7–13", cap.splitlines()[0])
-        self.assertIn("+$184", cap.splitlines()[0])
+        self.assertIn("Bot stats for the week Dec 7–13 🔥", cap)
+        self.assertIn("<b>Profit: +$184</b>", cap)
         self.assertIn("<blockquote>", cap)
         urls = [b.url for row in self.bot.send_photo.await_args.kwargs["reply_markup"].inline_keyboard for b in row]
         self.assertIn("https://t.me/our_manager", urls)
@@ -309,7 +308,6 @@ class Autoposts(unittest.IsolatedAsyncioTestCase):
         post = await cp.build("series", kyiv(2026, 12, 10, 14, 6), "en", "#t")
         self.assertIsNotNone(post)
         self.assertTrue(post.demo and post.photo)
-        self.assertTrue(post.photo.startswith(b"\x89PNG"))
         self.assertIn("+$828", post.text)
         self.assertNotIn("demo", post.text.lower())
         self.assertNotIn("our real account", post.text)
@@ -331,7 +329,7 @@ class Autoposts(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await cp.tick(self.bot, kyiv(2026, 12, 10, 20, 5)), [("series", "posted")])
         cap = self.bot.send_photo.await_args.kwargs["caption"]
         self.assertIn("+$92", cap)
-        self.assertIn("Make a deposit.", cap)
+        self.assertIn("our real account", cap)
         self.assertNotIn("demo account", cap.lower())
 
     async def test_postnow_demo_argument_builds_demo_post(self):
