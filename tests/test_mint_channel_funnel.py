@@ -498,9 +498,10 @@ async def test_quick_deposit_reuses_draft_and_keeps_autopilot_slot(request, monk
     mint = request.getfixturevalue("oauth")
     from bot import admin_access
     from bot.editor import channel_funnel, channel_web, store
-    from bot.services import admin_ops, runtime_flags
+    from bot.services import admin_ops, post_edit, runtime_flags
 
     now = datetime(2027, 1, 5, 10, tzinfo=timezone.utc)
+    monkeypatch.setattr(channel_web, "token_hex", lambda length: "0" * (length * 2 - 1) + "1")
     monkeypatch.setattr(channel_web, "datetime", SimpleNamespace(now=lambda tz: now.astimezone(tz)))
     monkeypatch.setattr(store, "time", SimpleNamespace(time=now.timestamp))
     monkeypatch.setattr(store, "_db_file", lambda: str(tmp_path / "quick.db"))
@@ -535,7 +536,7 @@ async def test_quick_deposit_reuses_draft_and_keeps_autopilot_slot(request, monk
     assert "error" in await action("test", **(args | {"revision": preview["revision"]}))
     assert (await action("test", **args))["ok"]
     private = bot.send_photo.await_args.kwargs
-    assert private["chat_id"] == owner and private["caption"].endswith("Готовый текст владельца.")
+    assert private["chat_id"] == owner and post_edit.plain(private["caption"]) == text
     assert not await store.posts(chat)
     bot.send_photo.reset_mock()
     await store.enable(False)
@@ -549,7 +550,8 @@ async def test_quick_deposit_reuses_draft_and_keeps_autopilot_slot(request, monk
     bot.send_photo.assert_awaited_once()
     sent = bot.send_photo.await_args.kwargs
     assert sent["chat_id"] == chat
-    assert sent["caption"].endswith("Готовый текст владельца.")
+    assert post_edit.plain(sent["caption"]) == text
+    assert "<blockquote>" in sent["caption"]
     payload = sent["reply_markup"].inline_keyboard[0][0].url.split("start=")[1]
     assert await store.visit(payload, 555) == "deposit"
     assert await channel_funnel.next_manual_slot(await store.channel(), now) == before
