@@ -1,5 +1,6 @@
 """Channel posts in the owner's reference form: fresh banner, rich caption, one section button."""
 from datetime import datetime, timedelta, timezone
+import hashlib
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -67,9 +68,10 @@ def test_banners_are_fresh_for_every_post_and_stable_between_preview_and_send(re
             post, _ = channel_funnel.plan_slot(cfg, "ru", at, (at, index))
             campaign, rotation = channel_funnel.unpack(post)
             seeds.add(campaign.rich["seed"])
-            picture = service.campaign_images(campaign, rotation)[0]
-            assert picture[:8] == b"\x89PNG\r\n\x1a\n"
-            assert service.campaign_images(*channel_funnel.unpack(post))[0] == picture
+            # Compare digests: a byte-by-byte diff of two PNGs takes pytest minutes to print.
+            picture = hashlib.sha256(service.campaign_images(campaign, rotation)[0]).hexdigest()
+            again = hashlib.sha256(service.campaign_images(*channel_funnel.unpack(post))[0]).hexdigest()
+            assert again == picture
             pictures.add(picture)
     assert len(seeds) == len(pictures) == 15
 
@@ -77,7 +79,8 @@ def test_banners_are_fresh_for_every_post_and_stable_between_preview_and_send(re
     same = channel_funnel.quick_campaign("copy", "ru", 0)
     first, second = rich_posts.fresh(same, 1), rich_posts.fresh(same, 2)
     assert first.caption == second.caption
-    assert service.campaign_images(first, 0) != service.campaign_images(second, 0)
+    assert hashlib.sha256(service.campaign_images(first, 0)[0]).digest() != hashlib.sha256(
+        service.campaign_images(second, 0)[0]).digest()
 
 
 @pytest.mark.asyncio

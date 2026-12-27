@@ -91,8 +91,10 @@ def _background(rng, lights):
             strength = rng.uniform(.22, .38)
             mask = _soft((W, H), beam, rng.uniform(70, 110)).point(lambda v, k=strength: int(v * k))
             image.paste(color, (0, 0, W, H), mask)
-    # Fine grain keeps large dark areas from banding.
-    grain = Image.effect_noise((W, H), 22).point(lambda v: 128 + (v - 128) // 4)
+    # Fine grain keeps large dark areas from banding. It comes from the seed too (effect_noise does not),
+    # so the published post is the exact picture the owner previewed.
+    small = Image.frombytes("L", (W // 2, H // 2), rng.randbytes(W // 2 * H // 2))
+    grain = small.resize((W, H), Image.Resampling.NEAREST).point(lambda v: 128 + (v - 128) // 22)
     return ImageChops.add(image, Image.merge("RGB", (grain,) * 3), 1, -128)
 
 
