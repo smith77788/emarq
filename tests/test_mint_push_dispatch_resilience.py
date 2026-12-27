@@ -166,7 +166,7 @@ class Resilience(unittest.IsolatedAsyncioTestCase):
     async def test_pushdiag_owner_only(self):
         from bot.services import push_diag
         from bot.autopilot import core
-        msg = SimpleNamespace(from_user=SimpleNamespace(id=999), chat=SimpleNamespace(type="private"),
+        msg = SimpleNamespace(from_user=SimpleNamespace(id=999), chat=SimpleNamespace(type="private", id=999),
                               answer=AsyncMock())
         with patch.object(core, "is_owner", AsyncMock(return_value=False)):
             await push_diag.cmd_pushdiag(msg)
