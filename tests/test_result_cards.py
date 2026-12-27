@@ -147,6 +147,9 @@ class Copy(unittest.TestCase):
         ])
         self.assertEqual(copy.buttons_for("weekstats", "ru", {"help"}), [("help", "JOIN US", None)])
         self.assertEqual(copy.split_icon("🟢 LET'S GO"), ("LET'S GO", pe.GREEN))
+        self.assertEqual(copy.buttons_for("promo", "ru", {"bonus", "demo"}), [
+            ("bonus", "🎁 Активировать бонус", "success"),
+        ])
 
 class Render(unittest.TestCase):
     def test_cards_render(self):

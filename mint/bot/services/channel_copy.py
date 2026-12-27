@@ -279,13 +279,13 @@ def promo_caption(p: Promo, lang: str = "en", links: Links | None = None, style:
     until = _until(p, lang)
     if style == "official":
         if lang == "ru":
-            headline = f"🎁 Удвойте депозит с {html.escape(p.code)}" if p.percent == 100 else "🎁 Новый бонус к депозиту"
+            headline = f"🎁 Удвойте депозит с {html.escape(p.code)}" if p.percent == 100 else f"🎁 Новый бонус: +{p.percent}% к депозиту"
             copy = f"Нажмите на {code}, чтобы скопировать код 👇"
         else:
-            headline = f"🎁 Double your deposit with {html.escape(p.code)}" if p.percent == 100 else "🎁 New bonus just dropped!"
+            headline = f"🎁 Double your deposit with {html.escape(p.code)}" if p.percent == 100 else f"🎁 New bonus: +{p.percent}% on your deposit"
             copy = f"Tap {code} to copy the code 👇"
         lead = deposit_offer_line(lang, code, p.percent, p.min_deposit, p.max_bonus)
-        lines = [headline, "", lead, "", terms, until, "", copy]
+        lines = [headline, "", lead, "", until, terms, "", copy]
     else:
         if lang == "ru":
             lines = [f"➡️➡️ {code} ⬅️⬅️", "", "<b>ПРОМОКОД ДЛЯ НАШЕГО КОМЬЮНИТИ</b> ✅⭐", "",
@@ -333,7 +333,7 @@ LAYOUT = {
     "daytrades": (("demo", "danger"), ("deposit", "primary")),
     "daystats": (("demo", "danger"), ("deposit", "primary"), ("help", "primary")),
     "weekstats": (("demo", "danger"), ("deposit", "primary"), ("help", "primary")),
-    "promo": (("bonus", "success"), ("demo", None)),
+    "promo": (("bonus", "success"),),
 }
 
 

@@ -139,18 +139,19 @@ def test_deposit_caption_speaks_like_a_post_and_preserves_owner_edits(request):
     request.getfixturevalue("oauth")
     from bot.editor import campaign_posts, channel_funnel
 
-    assert channel_funnel.quick_campaign("deposit", "en", 1).caption.startswith("want in on copy trading?\n\n")
+    assert channel_funnel.quick_campaign("deposit", "en", 1).caption.startswith("Want in on copy trading? Get started.\n\n")
     for language in ("ru", "en"):
-        for index, old in enumerate(channel_funnel._LEGACY_DEPOSIT_ANGLES[language]):
-            current = channel_funnel.deposit_campaign(language, index)
-            assert current.caption != f"{old.title}\n\n{old.detail}"
-            assert "👇" in current.caption
-            original = campaign_posts.build("deposit", language, {"title": old.title, "terms": old.detail})
-            media = channel_funnel.packed(original, index)
-            upgraded, _ = channel_funnel.unpack({"body": original.caption, "media_id": media})
-            assert upgraded == current
-            edited, _ = channel_funnel.unpack({"body": original.caption + " My edit.", "media_id": media})
-            assert edited.caption.endswith(" My edit.")
+        for variants in (channel_funnel._LEGACY_DEPOSIT_ANGLES, channel_funnel._PREVIOUS_DEPOSIT_ANGLES):
+            for index, old in enumerate(variants[language]):
+                current = channel_funnel.deposit_campaign(language, index)
+                assert current.caption != f"{old.title}\n\n{old.detail}"
+                assert "👇" in current.caption
+                original = campaign_posts.build("deposit", language, {"title": old.title, "terms": old.detail})
+                media = channel_funnel.packed(original, index)
+                upgraded, _ = channel_funnel.unpack({"body": original.caption, "media_id": media})
+                assert upgraded == current
+                edited, _ = channel_funnel.unpack({"body": original.caption + " My edit.", "media_id": media})
+                assert edited.caption.endswith(" My edit.")
 
 
 @pytest.mark.asyncio
