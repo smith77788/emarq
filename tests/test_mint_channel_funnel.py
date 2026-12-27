@@ -128,7 +128,10 @@ async def test_deposit_posts_publish_without_an_offer_and_resume_after_sign_in(r
     message = bot.send_photo.await_args.kwargs
     assert "Торговля связана с риском" not in message["caption"]
     button = message["reply_markup"].inline_keyboard[0][0]
-    assert button.text == "💰 Внести депозит"
+    # Reference form: the glyph becomes the button's premium icon.
+    from bot import premium_emoji
+    assert (button.text, button.icon_custom_emoji_id) == ("Внести депозит", premium_emoji.MONEY)
+    assert "✅" in message["caption"] and "<b>" in message["caption"]
     payload = button.url.split("start=", 1)[1]
     assert payload.startswith("bbch_")
     assert await store.visit(payload, 123) == "deposit"
@@ -139,7 +142,7 @@ def test_deposit_caption_speaks_like_a_post_and_preserves_owner_edits(request):
     request.getfixturevalue("oauth")
     from bot.editor import campaign_posts, channel_funnel
 
-    assert channel_funnel.quick_campaign("deposit", "en", 1).caption.startswith("want in on copy trading?\n\n")
+    assert channel_funnel.quick_campaign("deposit", "en", 1).caption.startswith("🚀 Ready for a real account?\n\n")
     for language in ("ru", "en"):
         for variants in (channel_funnel._LEGACY_DEPOSIT_ANGLES, channel_funnel._PREVIOUS_DEPOSIT_ANGLES,
                          channel_funnel._DIRECT_DEPOSIT_ANGLES):
@@ -459,7 +462,8 @@ async def test_connected_channel_uses_verified_publishing_rights_and_full_previe
     assert all(text not in caption for text in (
         "Запись", "Сверь названия", "Кнопка ниже", "Торговля связана с риском убытков.",
     ))
-    assert preview["post"]["buttons"] == ["🟢 ПОЕХАЛИ"]
+    assert preview["post"]["buttons"] == ["⚡ Открыть демо"]
+    assert preview["post"]["caption_html"].startswith("🚀 <b>")
     with Image.open(BytesIO(b64decode(preview["post"]["images"][0]))) as image:
         assert image.size == (800, 450)
     bot.send_photo.assert_not_awaited()
@@ -478,7 +482,8 @@ async def test_connected_channel_uses_verified_publishing_rights_and_full_previe
     assert result["ok"]
     bot.send_photo.assert_awaited_once()
     assert bot.send_photo.await_args.kwargs["chat_id"] == chat_id
-    assert preview["post"]["caption"].splitlines()[-1] in bot.send_photo.await_args.kwargs["caption"]
+    last = preview["post"]["caption"].splitlines()[-1].removeprefix("✅ ")
+    assert last in bot.send_photo.await_args.kwargs["caption"]
     assert (await store.channel())["owner_id"] == saved_owner
     admin_access.audit.assert_any_await(publisher, "channel_funnel_send_now", result["id"])
     assert (await admin_data.channel())["delivery"] == {
@@ -843,6 +848,6 @@ def test_fixed_slot_preserves_topic_and_private_delivery_rule(request, monkeypat
     assert offer is None
     assert channel_funnel.slot_topic(cfg, (at, 2)) == "withdraw"
     assert campaign.kind == "withdraw" and campaign.channel_only
-    assert campaign.button == "Открыть вывод"
+    assert campaign.button == "💸 Открыть вывод"
     with pytest.raises(ValueError, match="Время слота"):
         channel_web._validated_slots(rule, "09:00")

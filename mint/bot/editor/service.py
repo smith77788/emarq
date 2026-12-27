@@ -16,7 +16,7 @@ from aiogram.types import (
 )
 
 from bot.config import settings
-from bot.editor import campaign_posts, channel_funnel, product_story, store
+from bot.editor import banner_art, campaign_posts, channel_funnel, product_story, rich_posts, store
 from bot.editor.content import ARTICLES, render
 from bot.premium_emoji import ROCKET
 
@@ -87,6 +87,8 @@ def campaign_images(campaign, rotation):
     """Used by the Telegram sender and the owner preview."""
     if campaign.report_image:
         return [b64decode(campaign.report_image)]
+    if campaign.rich:
+        return [banner_art.render(campaign)]
     themes = ("premium", "neon", "terminal", "gold", "minimal")
     theme = "premium" if campaign.kind in {"mini_app", "market_grid", "copy_guide"} else themes[rotation % len(themes)]
     slides = product_story.slides(campaign) or [(campaign, "")]
@@ -100,7 +102,25 @@ def campaign_images(campaign, rotation):
     ]
 
 
-def campaign_buttons(post_id, campaign):
+def _post_button(post_id, campaign, premium):
+    """One button like the reference post: brand-green, a premium icon, opens the post's section."""
+    from bot.services.channel_copy import split_icon
+
+    url = keyboard(post_id, "BinoDex App").inline_keyboard[0][0].url
+    mode = (campaign.rich or {}).get("mode")
+    if mode and mode in product_story.allowed_destinations(campaign.kind):
+        url = f"{url}_{mode}"
+    text, icon = split_icon(campaign.button)
+    if premium and icon:
+        return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+            text=text, url=url, style="success", icon_custom_emoji_id=icon,
+        )]])
+    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=campaign.button, url=url, style="success")]])
+
+
+def campaign_buttons(post_id, campaign, *, premium=False):
+    if rich_posts.is_post(campaign) and not campaign.destination:
+        return _post_button(post_id, campaign, premium)
     if campaign.destination:
         return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
             text=campaign.button, url=campaign.destination, style="success",
@@ -183,12 +203,24 @@ async def send_campaign(bot, chat_id, post_id, campaign, pictures, *, reply_mark
             chat_id=chat_id, rich_message=story_message(post_id, campaign, pictures), **kwargs,
         )
     picture = pictures[0]
-    photo = BufferedInputFile(picture, filename="mint-edition.png") if isinstance(picture, bytes) else picture
-    return await bot.send_photo(
-        chat_id=chat_id, photo=photo,
-        caption=campaign_posts.publication_caption(campaign), parse_mode="HTML",
-        reply_markup=reply_markup if reply_markup else campaign_buttons(post_id, campaign),
-    )
+    photo = BufferedInputFile(picture, filename="binodex-post.png") if isinstance(picture, bytes) else picture
+    # Reference-form posts go with BinoDex App premium emoji first. A bot without the right to custom
+    # emoji in this chat gets a Bad Request; the same post then goes with ordinary emoji.
+    from bot.services.channel_posts import premium_on
+
+    tries = (True, False) if rich_posts.is_post(campaign) and premium_on() else (False,)
+    for premium in tries:
+        try:
+            return await bot.send_photo(
+                chat_id=chat_id, photo=photo,
+                caption=campaign_posts.publication_caption(campaign, premium=premium), parse_mode="HTML",
+                reply_markup=reply_markup if reply_markup else campaign_buttons(post_id, campaign, premium=premium),
+            )
+        except TelegramBadRequest:
+            if not premium:
+                raise
+            log.warning("Channel post: premium emoji refused, sending ordinary emoji")
+    raise RuntimeError("unreachable")
 
 
 async def notify_owner(bot, text):

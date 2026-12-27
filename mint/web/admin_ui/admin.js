@@ -262,12 +262,12 @@ async function sys(v){const s=await api("system");const up=s.uptime_s;
 // ─────────── Канал ───────────
 let CH_QUEUE={page:0,history:false}, CH_TAB="publish", CH_LIBRARY="actions", CH_DAY="";
 const CHANNEL_LIBRARY=[
- ["actions","Действия",[["deposit","Внести депозит","Пополнение счёта"],["withdraw","Вывести средства","Путь к форме вывода"],["referral","Пригласить друзей","Реферальная программа"],["mini_app","Открыть MINT","Приложение в Telegram"]]],
+ ["actions","Действия",[["deposit","Внести депозит","Пополнение счёта"],["withdraw","Вывести средства","Путь к форме вывода"],["referral","Пригласить друзей","Реферальная программа"],["mini_app","Открыть BinoDex App","Приложение в Telegram"]]],
  ["trading","Торговля",[["series","Серия сделок","Карточки закрытий"],["daystats","Итоги дня","График и статистика"],["weekstats","Итоги недели","График и статистика"],["autotrade","Автотрейд","Запуск через бота"],["copy","Копитрейдинг","Инструкция по шагам"],["markets","Четыре рынка","Обзор с кнопками"]]],
  ["offers","Акции",[["bonus","Бонус на депозит","Процент, код и условия"],["reminder","Последние часы","Напоминание перед окончанием"],["contest","Торговый турнир","Призовой фонд и участие"]]],
 ];
 const CHANNEL_PLANS=[
- ["intro","Знакомство с MINT",["mini_app","markets","autotrade","copy","referral","deposit"]],
+ ["intro","Знакомство с BinoDex App",["mini_app","markets","autotrade","copy","referral","deposit"]],
  ["trading","Вовлечение в торговлю",["series","autotrade","markets","copy","daystats","deposit","weekstats"]],
  ["funding","Пополнение и возврат",["mini_app","deposit","withdraw","autotrade","copy","referral","bonus"]],
 ];
@@ -276,7 +276,7 @@ async function chan(v,active=()=>true){
  if(!d.connected){v.innerHTML=owner?'<div class="card ps-fields"><label>Канал<input id="chTarget" placeholder="@username или -100…"></label><div class="mut">Добавь бота администратором с правом публикации. Автопостинг при подключении не включается.</div><button id="chConnect">Подключить канал</button></div>':'<div class="card empty">Канал не подключён</div>';if(owner)v.querySelector("#chConnect").onclick=async()=>{const r=await api("channel_connect",{target:v.querySelector("#chTarget").value});if(r.ok)go("chan")};return}
  const delivery=d.delivery;
  const states={
-  auto:["Автопилот включён","MINT готовит посты по расписанию."],
+  auto:["Автопилот включён","BinoDex App готовит посты по расписанию."],
   manual:["Ручной режим","Расписание не запускает генерацию."],
   review:["На проверку","По расписанию новые публикации сохраняются в черновики."],
   paused:["Канал на паузе","Включи отправку переключателем рядом с названием канала."],
@@ -534,17 +534,18 @@ async function chan(v,active=()=>true){
   const actions=(labels,styles=post.button_styles||[])=>`<div class="ch-preview-actions">${labels.map((text,i)=>`<span data-style="${esc(styles[i]||"success")}">${esc(text)}</span>`).join("")}</div>`;
   const cover=`<div class="ch-preview-images">${picture(post.images[0],0)}</div>`;
   const heading=`<h3>${esc(post.title)}</h3>`, intro=`<p>${esc(post.intro)}</p>`, footer=post.footer?`<blockquote>${esc(post.footer)}</blockquote>`:"";
-  if(post.format==="copy_guide"){
+  if(post.sections&&post.format==="copy_guide"){
    const steps=post.sections.map(([title,detail],i)=>`<section><h4>${String(i+1).padStart(2,"0")}. ${esc(title)}</h4>${picture(post.images[i+1],i+1)}<p>${esc(detail)}</p></section>`).join("");
    out.innerHTML=`<div class="ch-rich-preview">${heading}${cover}${intro}${steps}${footer}${actions(post.buttons)}</div>`;
-  }else if(post.format==="market_grid"){
+  }else if(post.sections&&post.format==="market_grid"){
    const slides=`<div class="ch-preview-images ch-preview-slideshow" tabindex="0" role="region" aria-label="Карточки рынков">${post.images.map(picture).join("")}</div>`;
    const markets=post.buttons.length===post.sections.length?post.sections.map(([,detail],i)=>
     `${actions([post.buttons[i]])}<blockquote>${esc(detail)}</blockquote>`).join(""):actions(post.buttons);
    out.innerHTML=`<div class="ch-rich-preview">${heading}${intro}${slides}${markets}${footer}</div>`;
   }else{
    const [headline,...body]=post.caption.split("\n");
-   out.innerHTML=`${cover}<div class="ps-body"><strong>${esc(headline)}</strong>${esc("\n"+body.join("\n"))}</div>${actions(post.buttons)}`;
+   // caption_html is built on the server from escaped text and holds only <b>.
+   out.innerHTML=`${cover}<div class="ps-body">${post.caption_html||`<strong>${esc(headline)}</strong>${esc("\n"+body.join("\n"))}`}</div>${actions(post.buttons)}`;
   }
   if(post.note)out.insertAdjacentHTML("afterbegin",`<p class="mut">${esc(post.note)}</p>`);
   out.hidden=false;
