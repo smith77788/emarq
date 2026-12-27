@@ -149,15 +149,17 @@ def build(kind, language, body, *, now=None):
                   f"До {deadline}.\nУсловия: {source}")
         if kind == "contest" and code:
             lead += f" Promo code: {code}." if en else f" Промокод: {code}."
-        caption_title = headline
-        copy_hint = ""
-        if kind != "contest":
+        if kind == "contest":
+            caption = f"{headline}\n\n{lead}\n\n{terms}\n\n{footer}"
+        else:
+            title = f"Get {highlight} on your deposit" if en else f"Заберите {highlight} к депозиту"
             if percent == "100":
-                caption_title = f"Double your deposit with {code}" if en else f"Удвойте депозит с {code}"
-                if kind == "promo_reminder":
-                    caption_title = f"Final hours: double your deposit with {code}" if en else f"Последние часы: удвойте депозит с {code}"
-            copy_hint = f"\n\nTap {code} to copy the code 👇" if en else f"\n\nНажмите на {code}, чтобы скопировать код 👇"
-        caption = f"{caption_title}\n\n{lead}\n\n{terms}\n\n{footer}{copy_hint}"
+                title = f"Double your deposit with {code}" if en else f"Удвойте депозит с {code}"
+            if kind == "promo_reminder":
+                prefix = "Final hours" if en else "Последние часы"
+                title = f"{prefix}: {title[0].lower()}{title[1:]}"
+            copy_hint = f"Tap {code} to copy the code 👇" if en else f"Нажмите на {code}, чтобы скопировать код 👇"
+            caption = f"{title}\n\n{lead}\n\n{footer}\n\n{terms}\n\n{copy_hint}"
     else:
         highlight = headline
         labels = {

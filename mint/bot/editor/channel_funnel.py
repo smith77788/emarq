@@ -99,7 +99,7 @@ _LEGACY_DEPOSIT_ANGLES = {
 }
 
 
-DEPOSIT_ANGLES = {
+_PREVIOUS_DEPOSIT_ANGLES = {
     "ru": (
         Angle("Хочешь подключиться? 👇",
               "Готов перейти на реальный счёт? Нажми «Внести депозит» и пополни счёт в MINT."),
@@ -119,6 +119,29 @@ DEPOSIT_ANGLES = {
               "If you've tried the demo and you're ready for a live account, top up in MINT 👇"),
         Angle("Let's go 👇",
               "Want to get connected to copy trading? Start by funding your MINT account."),
+    ),
+}
+
+DEPOSIT_ANGLES = {
+    "ru": (
+        Angle("Готов к реальному счёту? Пора действовать.",
+              "Пополняй баланс MINT сейчас. Жми кнопку ниже 👇"),
+        Angle("Хочешь копировать сделки? Подключайся.",
+              "Внеси депозит в MINT и выбери, чьи сделки будешь копировать 👇"),
+        Angle("Освоился на демо? Переходи на реальный счёт.",
+              "Пополняй счёт в MINT и начинай, когда будешь готов 👇"),
+        Angle("Внеси депозит прямо из Telegram.",
+              "Готов стартовать? Открывай пополнение в MINT 👇"),
+    ),
+    "en": (
+        Angle("Ready to go live? Make your move.",
+              "Fund your MINT account now. Tap below 👇"),
+        Angle("Want in on copy trading? Get started.",
+              "Make a deposit in MINT and choose whose trades to follow 👇"),
+        Angle("Done with demo? Go live when you’re ready.",
+              "Top up your MINT account to get started 👇"),
+        Angle("Make a deposit right from Telegram.",
+              "Ready to start? Open MINT and fund your account 👇"),
     ),
 }
 
@@ -266,9 +289,11 @@ def unpack(post):
         for boilerplate in risk[payload["language"]]:
             caption = caption.removesuffix(f"\n\n{boilerplate}").removesuffix(f" {boilerplate}")
     if payload["kind"] == "deposit":
-        for index, old in enumerate(_LEGACY_DEPOSIT_ANGLES[payload["language"]]):
-            if caption == f"{old.title}\n\n{old.detail}":
-                return deposit_campaign(payload["language"], index), rotation
+        language = payload["language"]
+        for variants in (_LEGACY_DEPOSIT_ANGLES, _PREVIOUS_DEPOSIT_ANGLES):
+            for index, old in enumerate(variants[language]):
+                if caption == f"{old.title}\n\n{old.detail}":
+                    return deposit_campaign(language, index), rotation
     return campaign_posts.Campaign(caption=caption, **payload), rotation
 
 
