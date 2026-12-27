@@ -139,9 +139,10 @@ def test_deposit_caption_speaks_like_a_post_and_preserves_owner_edits(request):
     request.getfixturevalue("oauth")
     from bot.editor import campaign_posts, channel_funnel
 
-    assert channel_funnel.quick_campaign("deposit", "en", 1).caption.startswith("Want in on copy trading? Get started.\n\n")
+    assert channel_funnel.quick_campaign("deposit", "en", 1).caption.startswith("want in on copy trading?\n\n")
     for language in ("ru", "en"):
-        for variants in (channel_funnel._LEGACY_DEPOSIT_ANGLES, channel_funnel._PREVIOUS_DEPOSIT_ANGLES):
+        for variants in (channel_funnel._LEGACY_DEPOSIT_ANGLES, channel_funnel._PREVIOUS_DEPOSIT_ANGLES,
+                         channel_funnel._DIRECT_DEPOSIT_ANGLES):
             for index, old in enumerate(variants[language]):
                 current = channel_funnel.deposit_campaign(language, index)
                 assert current.caption != f"{old.title}\n\n{old.detail}"
@@ -152,6 +153,16 @@ def test_deposit_caption_speaks_like_a_post_and_preserves_owner_edits(request):
                 assert upgraded == current
                 edited, _ = channel_funnel.unpack({"body": original.caption + " My edit.", "media_id": media})
                 assert edited.caption.endswith(" My edit.")
+
+
+def test_deposit_rotation_covers_nearly_five_years_without_repeating(request):
+    request.getfixturevalue("oauth")
+    from bot.editor import channel_funnel
+
+    for language in ("ru", "en"):
+        captions = {channel_funnel.deposit_campaign(language, edition).caption for edition in range(512)}
+        assert len(captions) == 512
+        assert all(caption.count("👇") == 1 and len(caption) < 280 for caption in captions)
 
 
 @pytest.mark.asyncio
@@ -268,6 +279,9 @@ def test_copy_story_uses_real_cabinet_terms(request):
         assert ("реальный счёт" if lang == "ru" else "real account") in story.caption
         assert all(card.headline and card.badge for card, _ in cards)
         assert all(detail for _, detail in cards[1:])
+        assert all(slide_line != detail for (_, slide_line), (_, detail)
+                   in zip(cards[1:], product_story.sections(story), strict=True))
+        assert product_story.footer(story) != product_story.footer(product_story.copy_story(post, edition=1))
 
 
 @pytest.mark.asyncio
@@ -610,7 +624,7 @@ def test_copy_guide_serializes_vertical_photos_and_tracked_cta(request, monkeypa
     message = service.story_message(41, campaign, pictures)
     mirror = product_story.copy_story(campaign, mirror=True)
     secondary = service.story_message(41, mirror, pictures).blocks[-1].buttons[0]
-    assert secondary.text == "📊 MIRROR TRADES" and secondary.url.endswith("?start=bbch_41_copy")
+    assert secondary.text == "📊 MIRROR MY TRADES" and secondary.url.endswith("?start=bbch_41_copy")
     files = {}
     session = AiohttpSession()
     wire = json.loads(session.prepare_value(message, SimpleNamespace(default=DefaultBotProperties()), files))
@@ -645,3 +659,130 @@ def test_queued_edition_uses_clean_public_copy(request):
     rendered, rotation = channel_funnel.unpack({"media_id": json.dumps(payload), "body": legacy})
     assert rotation == 12
     assert rendered.caption == campaign.caption
+
+
+@pytest.mark.asyncio
+async def test_channel_program_keeps_report_snapshot_for_manual_review(request, monkeypatch, tmp_path):
+    mint = request.getfixturevalue("oauth")
+    from bot import admin_access
+    from bot.editor import channel_funnel, service, store
+    from bot.services import channel_posts, runtime_flags
+
+    source = AsyncMock(side_effect=AssertionError("editorial examples must never read real account results"))
+    monkeypatch.setattr(channel_posts, "build", source)
+    monkeypatch.setattr(store, "_db_file", lambda: str(tmp_path / "program.db"))
+    monkeypatch.setattr(runtime_flags, "pushes_halted", lambda: False)
+    monkeypatch.setattr(admin_access, "allowed", AsyncMock(return_value=True))
+    monkeypatch.setattr(mint.settings, "bot_public_url", "https://t.me/FixtureMINTBot")
+    await store.init()
+    await store.attach(-10042, 42, "Fixture")
+    await store.schedule("UTC", "10:00")
+    await store.enable(True)
+    program = {"topics": ["series"], "review": True, "offers": False}
+    await store.configure_funnel(-10042, 42, True, "ru", program)
+    now = datetime(2027, 1, 6, 10, 1, tzinfo=timezone.utc)
+    bot = SimpleNamespace(send_photo=AsyncMock(return_value=SimpleNamespace(message_id=601)))
+    await service.tick(bot, now=now)
+    await service.tick(bot, now=now)
+    bot.send_photo.assert_not_awaited()
+    source.assert_not_awaited()
+    rows = await store.metrics(-10042)
+    assert len(rows) == 1 and rows[0]["status"] == "draft"
+    async with store.connection() as db:
+        draft = await (await db.execute("SELECT body,media_id FROM editor_post")).fetchone()
+    preview, rotation = channel_funnel.unpack(draft)
+    assert await service.deliver(bot, rows[0]["id"], allow_queued_funnel=True)
+    message = bot.send_photo.await_args.kwargs
+    assert message["photo"].data == service.campaign_images(preview, rotation)[0]
+    assert message["caption"].startswith("<i>Учебный пример · симуляция</i>\n\n<b>")
+    buttons = [row[0] for row in message["reply_markup"].inline_keyboard]
+    assert [(button.style, button.text) for button in buttons] == [
+        ("danger", "🚀 Запустить АВТОТРЕЙД ДЕМО"), ("primary", "💰 Внести депозит"),
+    ]
+    for button, action in zip(buttons, ("autotrade", "deposit"), strict=True):
+        assert await store.visit(button.url.rsplit("=", 1)[1], 141) == action
+        assert await store.followup(141) == action
+
+    # A new calendar slot gets a new labeled example.
+    await service.tick(bot, now=now + timedelta(days=1))
+    async with store.connection() as db:
+        row = await (await db.execute("SELECT body,media_id FROM editor_post ORDER BY id DESC LIMIT 1")).fetchone()
+    newer, _ = channel_funnel.unpack(row)
+    assert newer.kind == "series"
+    assert newer.report_image != preview.report_image
+
+
+def test_channel_program_conditions_and_product_categories(request, monkeypatch):
+    request.getfixturevalue("oauth")
+    from bot.editor import channel_funnel, channel_web, service
+    from bot.services import channel_copy, channel_posts
+
+    for topic in ("mini_app", "markets", "autotrade", "copy", "deposit", "withdraw", "referral"):
+        for language in ("ru", "en"):
+            campaign = channel_funnel.quick_campaign(topic, language, 8)
+            assert campaign.caption and campaign.button
+            assert service.campaign_images(campaign, 8)[0].startswith(b"\x89PNG")
+
+    contest = {"title": "Winter Contest", "terms": "Eligibility and all required entry conditions.",
+               "prize_pool": "500000", "expires": "2099-12-31T18:00:00+00:00",
+               "source": "https://example.test/rules", "join": "https://example.test/join"}
+    program = {"contest": channel_web._validated_contest(contest, "en")}
+    now = datetime(2099, 12, 30, tzinfo=timezone.utc)
+    offer, _ = channel_funnel.live_contest(program, "en", now)
+    assert "$500,000" in offer.caption
+    assert service.campaign_buttons(0, offer).inline_keyboard[0][0].url == contest["join"]
+    assert channel_funnel.live_contest(program, "en", now + timedelta(days=2)) is None
+
+    promo = channel_copy.Promo("FIXTURE100", 100, "Configured offer conditions.", date(2099, 12, 30))
+    monkeypatch.setattr(channel_posts, "promo", lambda: promo)
+    assert channel_funnel.live_offer(now, "ru", reminder=True) is None
+    offer, _ = channel_funnel.live_offer(now + timedelta(hours=21), "ru", reminder=True)
+    assert offer.caption.startswith("⏰ Последние часы: удвойте депозит с FIXTURE100")
+
+
+@pytest.mark.asyncio
+async def test_five_daily_slots_and_editorial_dms_send_once_to_reachable_clients(request, monkeypatch, tmp_path):
+    mint = request.getfixturevalue("oauth")
+    from bot import admin_access
+    from bot.db.database import SCHEMA as LEADS_SCHEMA
+    from bot.editor import bot_feed, channel_funnel, service, store
+    from bot.services import runtime_flags
+
+    monkeypatch.setattr(store, "_db_file", lambda: str(tmp_path / "dms.db"))
+    monkeypatch.setattr(runtime_flags, "pushes_halted", lambda: False)
+    monkeypatch.setattr(admin_access, "allowed", AsyncMock(return_value=True))
+    monkeypatch.setattr(mint.settings, "bot_public_url", "https://t.me/FixtureMINTBot")
+
+    await store.init()
+    await store.attach(-10042, 42, "Fixture")
+    await store.enable(True)
+    now = int(bot_feed.time.time())
+    program = {"topics": ["deposit"], "review": False, "offers": False, "feed_since": now - 5}
+    await store.configure_funnel(-10042, 42, True, "ru", program)
+    hours = (await store.channel())["hours"].split(",")
+    assert len(hours) >= 5 and {"10:00", "18:00"} <= set(hours)
+    async with store.connection() as db:
+        await db.executescript(LEADS_SCHEMA)
+        await db.execute("ALTER TABLE leads ADD relaunch_at INTEGER NOT NULL DEFAULT 0")
+        await db.execute("CREATE TABLE retention_optout(tg_id INTEGER PRIMARY KEY)")
+        await db.executemany("INSERT INTO leads(tg_id,created_at,updated_at,relaunch_at) VALUES(?,?,?,?)",
+                             [(1, now-10, now, 0), (2, now-10, now, -1), (3, now-10, now, 0),
+                              (4, now-10, now, 0), (5, now+100, now, 0), (6, now-10, now, 0)])
+        await db.execute("INSERT INTO retention_optout VALUES(4)")
+        await db.commit()
+    await bot_feed._mute(3, True)
+
+    campaign = channel_funnel.deposit_campaign("ru", 1)
+    pid = await store.enqueue(-10042, campaign.caption, "funnel", now, media_type="funnel",
+                              media_id=channel_funnel.packed(campaign, 1))
+    sender = SimpleNamespace(send_photo=AsyncMock(return_value=SimpleNamespace(message_id=84)))
+    assert await service.deliver(sender, pid, allow_queued_funnel=True)
+    bot = SimpleNamespace(copy_message=AsyncMock())
+    await bot_feed.tick(bot)
+    await bot_feed.tick(bot)
+    calls = [call.kwargs for call in bot.copy_message.await_args_list]
+    assert [call["chat_id"] for call in calls] == [1, 6]
+    assert all(call["from_chat_id"] == -10042 and call["message_id"] == 84 for call in calls)
+    assert [row[0].text for row in calls[0]["reply_markup"].inline_keyboard] == [
+        "💰 Внести депозит", "Отключить публикации",
+    ]

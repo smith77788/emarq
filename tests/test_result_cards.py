@@ -82,6 +82,20 @@ class Copy(unittest.TestCase):
         self.assertTrue(cap.startswith("🔥🔥🔥 <b>+$1 350. 5 сделок. Ни одного минуса.</b>"), cap)
         self.assertIn("👇", cap)
 
+    def test_series_editions_keep_the_real_result_on_the_first_line(self):
+        captions = {copy.series_edition(self.mixed, "ru", 3, edition=i) for i in range(512)}
+        # When the card can only show part of a series the factual note replaces the detail pool.
+        self.assertEqual(len(captions), 64)
+        for text in captions:
+            self.assertIn("+$780", text.splitlines()[0])
+            self.assertIn("AUD/NZD OTC", text)
+            self.assertIn("5 сделок · 4 в плюс · 1 в минус", text)
+            self.assertIn("последние 3 из 5", text)
+            self.assertIn("Внеси депозит.", text)
+        red = copy.series_edition(self.red, "ru", 3, edition=1)
+        self.assertIn("−$8", red.splitlines()[0])
+        self.assertNotIn("🔥", red)
+
     def test_premium_emoji_wrap_keeps_fallback(self):
         from bot import premium_emoji as pe
         cap = copy.series_caption(self.win, "ru")

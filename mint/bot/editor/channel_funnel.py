@@ -1,11 +1,14 @@
 """Scheduled editorial funnel for the owner's connected channel."""
+import asyncio
+from base64 import b64encode
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 import json
 import re
 from zoneinfo import ZoneInfo
 
-from bot.editor import campaign_posts, product_story, store
+from bot.editor import campaign_posts, channel_examples, product_story, store
+from bot.services import reference_copy
 
 
 @dataclass(frozen=True)
@@ -122,7 +125,7 @@ _PREVIOUS_DEPOSIT_ANGLES = {
     ),
 }
 
-DEPOSIT_ANGLES = {
+_DIRECT_DEPOSIT_ANGLES = {
     "ru": (
         Angle("Готов к реальному счёту? Пора действовать.",
               "Пополняй баланс MINT сейчас. Жми кнопку ниже 👇"),
@@ -170,6 +173,82 @@ _LEGACY_FOLLOW_UP = {
 }
 
 
+TOPICS = {
+    "mini_app": "Приложение в Telegram",
+    "markets": "Режимы торговли",
+    "autotrade": "Автотрейд",
+    "copy": "Копитрейдинг",
+    "deposit": "Пополнение",
+    "withdraw": "Вывод средств",
+    "referral": "Приглашения и награды",
+    "series": "Серия сделок · симуляция",
+    "daystats": "Итоги дня · симуляция",
+    "weekstats": "Итоги недели · симуляция",
+    "contest": "Турнир",
+    "reminder": "Бонус · последние часы",
+}
+REPORTS = frozenset({"series", "daystats", "weekstats"})
+DEFAULT_TOPICS = tuple(topic for topic in TOPICS if topic not in {"contest", "reminder"})
+
+
+PRODUCT_POSTS = {
+    "ru": {
+        "autotrade": ("Автотрейд на демо", "🚀 Запустить АВТОТРЕЙД ДЕМО", (
+            Angle("Хочешь посмотреть, как торгует бот?", "Запусти демо, выбери пару и посмотри, как сделки появляются в истории 👇"),
+            Angle("Проверь автотрейд на своей паре", "Открывай демо. Настрой сумму сделки и проверь результат в истории 👇"),
+            Angle("Автотрейд от входа до закрытия", "Хочешь увидеть весь процесс? Запускай демо в MINT 👇"),
+        )),
+        "withdraw": ("Вывод средств", "Открыть вывод", (
+            Angle("Вывод средств из Telegram", "Открой форму вывода в MINT. Сумма, доступный способ и условия отображаются перед подтверждением 👇"),
+            Angle("Где посмотреть статус вывода?", "Открой историю в кабинете MINT. Если хочешь оформить новый вывод, жми кнопку ниже 👇"),
+            Angle("Хочешь вывести средства?", "Переходи в форму вывода. Проверь реквизиты и итоговую сумму перед подтверждением 👇"),
+        )),
+    },
+    "en": {
+        "autotrade": ("Try autotrading", "🚀 LAUNCH AUTOTRADE DEMO", (
+            Angle("Want to see the bot trade?", "Run the demo, pick a pair and watch the trades appear in your history 👇"),
+            Angle("Try autotrading on a pair you know", "Open the demo, choose your trade size and check the result in your history 👇"),
+            Angle("Autotrading from entry to close", "Want to see the full workflow? Launch the demo in MINT 👇"),
+        )),
+        "withdraw": ("Withdraw funds", "OPEN WITHDRAWALS", (
+            Angle("Withdraw funds from Telegram", "Open withdrawals in MINT. Review the available method, amount and terms before confirming 👇"),
+            Angle("Where’s my withdrawal status?", "Check your history in MINT. To request a new withdrawal, tap below 👇"),
+            Angle("Ready to withdraw?", "Open withdrawals and check your details and the final amount before confirming 👇"),
+        )),
+    },
+}
+
+
+def program_campaign(topic, language, edition):
+    if topic == "contest":
+        topic = "markets"
+    if topic == "reminder":
+        topic = "deposit"
+    if topic in REPORTS:
+        # The actual card is only available after the source trades close.
+        topic = "autotrade" if topic == "series" else "copy"
+    if topic == "deposit":
+        return deposit_campaign(language, edition)
+    if topic == "markets":
+        return product_story.market_story(language, edition=edition)
+    if topic in PRODUCT_POSTS[language]:
+        banner, action, angles = PRODUCT_POSTS[language][topic]
+        angle = angles[edition % len(angles)]
+        return campaign_posts.Campaign(topic, language, banner, banner, "", f"{angle.title}\n\n{angle.detail}",
+                                       action, None)
+    kind = "copy_guide" if topic == "copy" else topic
+    angles = next(angles for name, angles in ANGLES[language] if name == kind)
+    angle = angles[edition % len(angles)]
+    campaign = campaign_posts.build(kind, language, {"title": angle.title, "terms": angle.detail})
+    if topic == "copy":
+        return product_story.copy_story(campaign, edition=edition // len(angles), mirror=edition % 2 == 1)
+    if topic == "referral":
+        detail = ("Пригласи друга по личной ссылке. После его первого подтверждённого пополнения тебе начислят Минты. Условия — в разделе приглашений 👇"
+                  if language == "ru" else "Share your invite. Your friend’s first confirmed deposit earns you Mints. Open referrals for the terms 👇")
+        return replace(campaign, caption=f"{campaign.headline}\n\n{detail}")
+    return campaign
+
+
 def current_slot(cfg, now):
     local = now.astimezone(ZoneInfo(cfg["timezone"]))
     for index, clock in enumerate(cfg["hours"].split(",")):
@@ -182,28 +261,33 @@ def current_slot(cfg, now):
 
 
 def deposit_campaign(language, edition):
-    variants = DEPOSIT_ANGLES[language]
-    angle = variants[edition % len(variants)]
-    campaign = campaign_posts.build("deposit", language, {"title": angle.title, "terms": angle.detail})
+    title, action, close = reference_copy.edition_blocks(edition, *reference_copy.DEPOSIT[language])
+    campaign = campaign_posts.build("deposit", language, {"title": title, "terms": f"{action} {close}"})
     return replace(campaign, headline=_DEPOSIT_BANNER[language], highlight=_DEPOSIT_BANNER[language])
 
 
 def quick_campaign(kind, language, edition):
-    if kind == "deposit":
-        return deposit_campaign(language, edition)
-    if kind == "markets":
-        return product_story.market_story(language)
-    if kind == "copy":
-        angles = next(angles for name, angles in ANGLES[language] if name == "copy_guide")
-        angle = angles[edition % len(angles)]
-        return product_story.copy_story(
-            campaign_posts.build("copy_guide", language, {"title": angle.title, "terms": angle.detail}),
-        )
-    raise ValueError("Выбери формат публикации.")
+    if not isinstance(kind, str) or kind not in TOPICS:
+        raise ValueError("Выбери формат публикации.")
+    return program_campaign(kind, language, edition)
 
 
-def editorial(language, at, index, slot_count):
+
+async def report_campaign(kind, language, at, edition):
+    from bot.services import post_edit
+
+    picture, text = await asyncio.to_thread(channel_examples.make, kind, at, edition, language)
+    caption = post_edit.plain(text)
+    headline = caption.splitlines()[0]
+    image = b64encode(picture).decode("ascii")
+    return campaign_posts.Campaign(kind, language, headline, headline, "", caption, "", None, report_image=image)
+
+
+def editorial(language, at, index, slot_count, topics=()):
     rotation = at.date().toordinal() * slot_count + index
+    if topics:
+        edition, index = divmod(rotation, len(topics))
+        return program_campaign(topics[index], language, edition), rotation
     weekday = at.weekday()
     if weekday in DEPOSIT_DAYS and index == slot_count - 1:
         edition = at.date().toordinal() // 7 * len(DEPOSIT_DAYS) + DEPOSIT_DAYS.index(weekday)
@@ -216,7 +300,7 @@ def editorial(language, at, index, slot_count):
     if kind == "feature" and (rotation // len(stages)) % 2 == 0:
         return product_story.market_story(language), rotation
     if kind == "copy_guide":
-        return product_story.copy_story(campaign, mirror=angle_index >= 2), rotation
+        return product_story.copy_story(campaign, mirror=angle_index >= 2, edition=rotation // (len(stages) * len(angles))), rotation
     if kind == "referral":
         terms = ("Если друг пришёл по твоей ссылке, награда в Минтах начисляется после его первого подтверждённого пополнения. Условия смотри в разделе приглашений."
                  if language == "ru" else "If a friend joins with your link, the Mints reward follows their first confirmed deposit. See the referral section for terms.")
@@ -224,7 +308,7 @@ def editorial(language, at, index, slot_count):
     return campaign, rotation
 
 
-def live_offer(at, language):
+def live_offer(at, language, *, reminder=False):
     """Only the offer explicitly supplied through the existing campaign settings."""
     from bot.services import channel_posts, channel_results
 
@@ -233,7 +317,8 @@ def live_offer(at, language):
     if not promo or not promo.until or not promo.active(local.date()):
         return None
     cutoff = datetime.combine(promo.until + timedelta(days=1), datetime.min.time(), tzinfo=channel_results.KYIV)
-    # A carousel or deadline rounded to hours cannot be inferred from a date-only offer.
+    if reminder and not 0 < (cutoff.timestamp() - at.timestamp()) <= campaign_posts.REMINDER_SECONDS:
+        return None
     code = promo.code
     if not re.fullmatch(r"[A-Za-z0-9_-]{2,24}", code):
         return None
@@ -243,17 +328,37 @@ def live_offer(at, language):
     text = plain(promo_caption(promo, language, style="official", include_risk=False))
     if len(text) > 920:
         return None
+    kind = "promo_bonus"
     title = "Deposit bonus" if language == "en" else "Бонус к депозиту"
+    if reminder:
+        kind = "promo_reminder"
+        title = "Final hours" if language == "en" else "Последние часы"
+        first, rest = text.split("\n", 1)
+        lead = first.removeprefix("🎁 ")
+        text = f"⏰ {title}: {lead[0].lower()}{lead[1:]}\n{rest}"
     button = campaign_posts.promo_button(language, code, percent)
-    return (campaign_posts.Campaign("promo_bonus", language, title, percent, code, text, button,
-                                    int(cutoff.timestamp())), f"{code}:{promo.until.isoformat()}")
+    return (campaign_posts.Campaign(kind, language, title, percent, code, text, button,
+                                    int(cutoff.timestamp())), f"{'reminder:' if reminder else ''}{code}:{promo.until.isoformat()}")
+
+
+def live_contest(program, language, at):
+    details = (program or {}).get("contest")
+    if not details:
+        return None
+    try:
+        campaign = campaign_posts.build("contest", language, details, now=at)
+    except ValueError:
+        return None
+    return replace(campaign, destination=details["join"]), f"contest:{campaign.expires}:{details['source']}"
 
 
 def packed(campaign, rotation):
     return json.dumps({"language": campaign.language, "kind": campaign.kind, "headline": campaign.headline,
                        "highlight": campaign.highlight, "badge": campaign.badge, "button": campaign.button,
                        "expires": campaign.expires, "rotation": rotation,
-                       **({"story_text": campaign.story_text} if campaign.story_text else {})}, ensure_ascii=False)
+                       **({"story_text": campaign.story_text} if campaign.story_text else {}),
+                       **({"report_image": campaign.report_image} if campaign.report_image else {}),
+                       **({"destination": campaign.destination} if campaign.destination else {})}, ensure_ascii=False)
 
 
 def unpack(post):
@@ -290,7 +395,7 @@ def unpack(post):
             caption = caption.removesuffix(f"\n\n{boilerplate}").removesuffix(f" {boilerplate}")
     if payload["kind"] == "deposit":
         language = payload["language"]
-        for variants in (_LEGACY_DEPOSIT_ANGLES, _PREVIOUS_DEPOSIT_ANGLES):
+        for variants in (_LEGACY_DEPOSIT_ANGLES, _PREVIOUS_DEPOSIT_ANGLES, _DIRECT_DEPOSIT_ANGLES):
             for index, old in enumerate(variants[language]):
                 if caption == f"{old.title}\n\n{old.detail}":
                     return deposit_campaign(language, index), rotation
@@ -320,18 +425,28 @@ async def next_manual_slot(cfg, now):
 
 async def enqueue_due(cfg, language, now):
     due = current_slot(cfg, now)
-    if due:
+    if due and await store.slot_needs_generation(cfg["chat_id"], int(due[0].timestamp())):
         return await enqueue_slot(cfg, language, now, due)
     return None
 
 
 def plan_slot(cfg, language, now, slot, *, manual=False):
     at, index = slot
-    campaign, rotation = editorial(language, at, index, len(cfg["hours"].split(",")))
-    # A bonus gets one slot per configured offer, with editorial fallback.
-    offer = live_offer(at, language) if campaign.kind in {"deposit", "feature", "market_grid"} else None
-    if manual and offer and not live_offer(now, language):
-        offer = None
+    program = (cfg.get("policy") or {}).get("program") or {}
+    campaign, rotation = editorial(language, at, index, len(cfg["hours"].split(",")), program.get("topics", ()))
+    # An active offer can take one suitable slot, then the sequence resumes.
+    topic = slot_topic(cfg, slot)
+    if topic == "contest":
+        offer = live_contest(program, language, max(at, now) if manual else at)
+    elif topic == "reminder":
+        offer = live_offer(at, language, reminder=True)
+        if manual and offer and not live_offer(now, language, reminder=True):
+            offer = None
+    else:
+        eligible = program.get("offers", True) and campaign.kind in {"deposit", "feature", "market_grid"}
+        offer = live_offer(at, language) if eligible else None
+        if manual and offer and not live_offer(now, language):
+            offer = None
     alternative = None
     if offer:
         promo, key = offer
@@ -339,14 +454,34 @@ def plan_slot(cfg, language, now, slot, *, manual=False):
     return {"body": campaign.caption, "media_id": packed(campaign, rotation)}, alternative
 
 
+
+def slot_topic(cfg, slot):
+    topics = ((cfg.get("policy") or {}).get("program") or {}).get("topics")
+    if not topics:
+        return None
+    at, index = slot
+    rotation = at.date().toordinal() * len(cfg["hours"].split(",")) + index
+    return topics[rotation % len(topics)]
+
+
+async def resolved_slot(cfg, language, now, slot, *, manual=False):
+    topic = slot_topic(cfg, slot)
+    if topic in REPORTS:
+        at, index = slot
+        rotation = at.date().toordinal() * len(cfg["hours"].split(",")) + index
+        campaign = await report_campaign(topic, language, at, rotation)
+        return {"body": campaign.caption, "media_id": packed(campaign, rotation)}, None
+    return plan_slot(cfg, language, now, slot, manual=manual)
+
+
 async def enqueue_slot(cfg, language, now, slot, *, manual=False, expected_revision=None):
-    post, offer = plan_slot(cfg, language, now, slot, manual=manual)
+    post, offer = await resolved_slot(cfg, language, now, slot, manual=manual)
     return await store.enqueue_funnel(cfg, int(slot[0].timestamp()), post["body"], post["media_id"],
                                       offer=offer, manual=manual, expected_revision=expected_revision)
 
 
 async def preview_slot(cfg, language, now, slot):
-    post, offer = plan_slot(cfg, language, now, slot, manual=True)
+    post, offer = await resolved_slot(cfg, language, now, slot, manual=True)
     async with store.connection() as db:
         queued = await (await db.execute(
             "SELECT body,media_id FROM editor_post WHERE chat_id=? AND due_at=? "

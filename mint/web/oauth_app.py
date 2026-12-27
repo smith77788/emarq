@@ -2422,10 +2422,10 @@ async def reg_login(request: web.Request) -> web.Response:
     elif action == "referral":
         rows.append([InlineKeyboardButton(text=t("btn_invite", lang=lang), callback_data="demo:invite",
                                          icon_custom_emoji_id=GIFT)])
-    elif action and settings.webapp_base:
-        from bot.registration import cabinet_mode_button
+    elif action and (settings.webapp_base or action == "autotrade"):
+        from bot.registration import campaign_action_button
 
-        rows.append([cabinet_mode_button(action, lang)])
+        rows.append([campaign_action_button(action, lang)])
     kb = InlineKeyboardMarkup(inline_keyboard=rows)
     from bot import warmup  # лид из разминки → мостик «то же самое на демо $10 000» + снять закреп
     from bot.registration import _attach_reply_kb

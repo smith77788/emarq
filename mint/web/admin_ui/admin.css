@@ -151,3 +151,10 @@ svg text{fill:var(--mut);font-size:9px}
 .ch-quick details summary,.ch-secondary summary{cursor:pointer;color:var(--mut)}
 .ch-quick [role="status"]:empty{display:none}
 .ch-secondary{margin-bottom:10px}
+
+.ch-flow{margin:0;padding:0;list-style:none;display:grid;gap:6px}
+.ch-flow li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;border:1px solid var(--line);border-radius:10px}
+.ch-flow-actions{display:flex;flex-shrink:0;gap:4px}
+.ch-flow-actions button{min-width:36px;min-height:38px}
+
+.ch-report-label{display:block;color:var(--mut);margin-bottom:9px}
