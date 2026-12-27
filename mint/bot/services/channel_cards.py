@@ -508,7 +508,8 @@ def _peek(c: Canvas, y: float, t: Trade, a: Asset, lang: str) -> None:
 
 
 def render_series(s: Summary, out: str | Path, lang: str = "en", *,
-                  pairs: dict[int, dict[str, Any]] | None = None, sample: bool = False) -> Path:
+                  pairs: dict[int, dict[str, Any]] | None = None, sample: bool = False,
+                  editorial: bool = False) -> Path:
     """«Trade History»: the newest trades of a series as platform cards, newest first.
 
     Up to MAX_SERIES_CARDS full cards (+ the next one peeking), then «View All Trades».
@@ -521,24 +522,29 @@ def render_series(s: Summary, out: str | Path, lang: str = "en", *,
     shown = rows[:MAX_SERIES_CARDS]
     peek = rows[MAX_SERIES_CARDS] if len(rows) > MAX_SERIES_CARDS else None
     top = 20.0 if sample else 0.0
-    h = top + HEAD_H + len(shown) * (CARD_H + CARD_GAP) + (PEEK_H if peek else 0) + BTN_H + 21 + 52
+    header_h = 12.0 if editorial else HEAD_H
+    footer_h = 32 if editorial else BTN_H + 21 + 52
+    h = top + header_h + len(shown) * (CARD_H + CARD_GAP) + (PEEK_H if peek else 0) + footer_h
     c = Canvas(h, bg=PAGE)
-    _modal_header(c, top, tx["history_sub"], s.demo, lang)
-    y = top + HEAD_H
+    if not editorial:
+        _modal_header(c, top, tx["history_sub"], s.demo, lang)
+    y = top + header_h
     for t in shown:
         y = _trade_card(c, y, t, asset_of(t.asset_id, pairs), lang=lang)
     if peek:
         _peek(c, y, peek, asset_of(peek.asset_id, pairs), lang)
         y += PEEK_H
-    c.rect(20, y, c.w_pt - 20, y + BTN_H, fill=CARD, outline=CARD_LINE, width=1, r=6)
-    c.cap(c.w_pt / 2, y + (BTN_H - 0.7 * 14) / 2, tx["view_all"], 500, 14, WHITE, "m")
-    y += BTN_H + 21
+    if not editorial:
+        c.rect(20, y, c.w_pt - 20, y + BTN_H, fill=CARD, outline=CARD_LINE, width=1, r=6)
+        c.cap(c.w_pt / 2, y + (BTN_H - 0.7 * 14) / 2, tx["view_all"], 500, 14, WHITE, "m")
+        y += BTN_H + 21
     # below the screen: the exact total of the whole series, then source and risk
     c.line([(0, y - 8), (c.w_pt, y - 8)], (44, 51, 70), 1)
     net = usd(s.net, sign=True)
     total = tx["all"].format(n=s.n, w=s.wins, l=s.losses, net=net)
     lines = [(total, (net, GREEN if s.net > 0 else RED if s.net < 0 else WHITE))]
-    lines.append(_source_lines(s, lang, sample)[0])
+    if not editorial:
+        lines.append(_source_lines(s, lang, sample)[0])
     _footer(c, y, lines)
     if sample:
         _sample_marks(c, lang)
@@ -808,7 +814,7 @@ def _period_label(s: Summary, lang: str, now: datetime | None = None) -> str:
 
 def render_day(s: Summary, out: str | Path, lang: str = "en", *,
                pairs: dict[int, dict[str, Any]] | None = None, sample: bool = False,
-               now: datetime | None = None) -> Path:
+               now: datetime | None = None, editorial: bool = False) -> Path:
     """«Statistics»: product, period, account switch, profit dynamics chart and 8 tiles."""
     del pairs
     if not s.trades:
@@ -816,49 +822,54 @@ def render_day(s: Summary, out: str | Path, lang: str = "en", *,
     tx = _t(lang)
     top = 20.0 if sample else 0.0
     p0 = top + 6                     # panel top
-    tiles_y = p0 + 499.5
+    chart_top = p0 - 112 if editorial else p0
+    tiles_y = chart_top + 499.5
     panel_bot = tiles_y + 4 * 62 - 8 + 20
-    h = panel_bot + 50
+    h = panel_bot + (12 if editorial else 50)
     c = Canvas(h, bg=PAGE)
     for fx in (14.2, c.w_pt - 14.2):
         c.line([(fx, top), (fx, h)], FRAME_LINE, 0.7)
     px0, px1 = 30.3, c.w_pt - 30.3
     c.rect(px0, p0, px1, panel_bot, fill=PANEL, outline=PANEL_LINE, width=1, r=16)
     sx0, sx1 = px0 + 16.2, px1 - 16.2
-    # product selector
-    y = p0 + 15.5
-    c.rect(sx0, y, sx1, y + 43, fill=PRODUCT, outline=PRODUCT_LINE, width=1, r=7)
-    _brand(c, sx0 + 22.5, y + 21.5, 23)
-    c.cap(sx0 + 38.8, y + 11.6, tx["digital"], 500, 7.5, GREEN)
-    c.cap(sx0 + 38.8, y + 21.2, tx["options"], 700, 12.3, WHITE)
-    c.d.polygon([(_p(sx1 - 25), _p(y + 19.5)), (_p(sx1 - 15), _p(y + 19.5)), (_p(sx1 - 20), _p(y + 24.5))],
-                fill=(150, 162, 200))
-    # period selector
-    y = p0 + 73.5
-    c.rect(sx0, y, sx1, y + 39, fill=SELECT, outline=_blend(SELECT, WHITE, 0.06), width=1, r=7)
-    period = _period_label(s, lang, now)
-    c.cap(sx0 + 15, y + 15.4, period, 400, c.fit(period, 400, 11.6, sx1 - sx0 - 50), (232, 237, 248))
-    _chevron(c, sx1 - 21, y + 19.5, WHITE, 4.3, 1.5)
-    # account switch (the active half is the account the trades belong to)
-    y = p0 + 127
-    half = (sx1 - sx0) / 2
-    c.rect(sx0, y, sx1, y + 38, fill=SWITCH, outline=SWITCH_LINE, width=1, r=6)
-    on_x = sx0 + (half if s.demo else 0)
-    c.rect(on_x, y, on_x + half, y + 38, fill=GREEN, r=6)
-    for i, key in enumerate(("real", "demo")):
-        active = (key == "demo") == s.demo
-        lab = tx[key]
-        size = c.fit(lab, 400, 13.8, half - 14)
-        c.cap(sx0 + half * (i + 0.5), y + 19 - 0.35 * size, lab, 400, size,
-              (22, 34, 30) if active else SWITCH_OFF, "m")
-    y = p0 + 180.5
-    c.line([(px0, y), (px1, y)], (56, 62, 86), 1)
+    if editorial:
+        period = _period_label(s, lang, now)
+        c.cap(sx0, p0 + 23, period, 500, c.fit(period, 500, 14, sx1 - sx0), WHITE)
+    else:
+        # product selector
+        y = p0 + 15.5
+        c.rect(sx0, y, sx1, y + 43, fill=PRODUCT, outline=PRODUCT_LINE, width=1, r=7)
+        _brand(c, sx0 + 22.5, y + 21.5, 23)
+        c.cap(sx0 + 38.8, y + 11.6, tx["digital"], 500, 7.5, GREEN)
+        c.cap(sx0 + 38.8, y + 21.2, tx["options"], 700, 12.3, WHITE)
+        c.d.polygon([(_p(sx1 - 25), _p(y + 19.5)), (_p(sx1 - 15), _p(y + 19.5)), (_p(sx1 - 20), _p(y + 24.5))],
+                    fill=(150, 162, 200))
+        # period selector
+        y = p0 + 73.5
+        c.rect(sx0, y, sx1, y + 39, fill=SELECT, outline=_blend(SELECT, WHITE, 0.06), width=1, r=7)
+        period = _period_label(s, lang, now)
+        c.cap(sx0 + 15, y + 15.4, period, 400, c.fit(period, 400, 11.6, sx1 - sx0 - 50), (232, 237, 248))
+        _chevron(c, sx1 - 21, y + 19.5, WHITE, 4.3, 1.5)
+        # account switch (the active half is the account the trades belong to)
+        y = p0 + 127
+        half = (sx1 - sx0) / 2
+        c.rect(sx0, y, sx1, y + 38, fill=SWITCH, outline=SWITCH_LINE, width=1, r=6)
+        on_x = sx0 + (half if s.demo else 0)
+        c.rect(on_x, y, on_x + half, y + 38, fill=GREEN, r=6)
+        for i, key in enumerate(("real", "demo")):
+            active = (key == "demo") == s.demo
+            lab = tx[key]
+            size = c.fit(lab, 400, 13.8, half - 14)
+            c.cap(sx0 + half * (i + 0.5), y + 19 - 0.35 * size, lab, 400, size,
+                  (22, 34, 30) if active else SWITCH_OFF, "m")
+        y = p0 + 180.5
+        c.line([(px0, y), (px1, y)], (56, 62, 86), 1)
     # profit dynamics
     cx0, cx1 = px0 + 20.2, px1 - 20.2
-    c.cap(cx0, p0 + 210, tx["dynamics"], 400, 11.5, SWITCH_OFF)
+    c.cap(cx0, chart_top + 210, tx["dynamics"], 400, 11.5, SWITCH_OFF)
     ncol = GREEN if s.net > 0 else RED if s.net < 0 else WHITE
-    c.cap(cx0, p0 + 229, usd(s.net, sign=True), 500, 19.5, ncol)
-    _chart(c, s, cx0, cx1 - 9, cx0 + 22.7, cx1 - 16.8, p0 + 290.5, p0 + 448.6, lang)
+    c.cap(cx0, chart_top + 229, usd(s.net, sign=True), 500, 19.5, ncol)
+    _chart(c, s, cx0, cx1 - 9, cx0 + 22.7, cx1 - 16.8, chart_top + 290.5, chart_top + 448.6, lang)
     # tiles: values exactly as the platform shows them (no sign on a profit, minus on a loss)
     gap = 8.1
     tw_ = (cx1 - cx0 - gap) / 2
@@ -876,7 +887,8 @@ def render_day(s: Summary, out: str | Path, lang: str = "en", *,
         x = cx0 + (i % 2) * (tw_ + gap)
         yy = tiles_y + (i // 2) * 62
         _tile(c, x, yy, x + tw_, yy + 54, kind, val, lab, info)
-    _footer(c, panel_bot + 13, _source_lines(s, lang, sample))
+    if not editorial:
+        _footer(c, panel_bot + 13, _source_lines(s, lang, sample))
     if sample:
         _sample_marks(c, lang)
     return c.save(out)

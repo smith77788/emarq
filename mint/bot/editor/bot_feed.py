@@ -110,7 +110,7 @@ async def tick(bot):
     if post is None:
         return
     campaign, rotation = channel_funnel.unpack(post)
-    if post["sent_at"] < started or (campaign.expires and campaign.expires <= now):
+    if campaign.channel_only or post["sent_at"] < started or (campaign.expires and campaign.expires <= now):
         await _finished(post["id"], post["last_user"])
         return
     recipients = await _recipients(post, BATCH)

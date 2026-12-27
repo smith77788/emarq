@@ -233,7 +233,8 @@ async def channel(page=0, history=False) -> dict:
                 campaign, _ = channel_funnel.unpack(post)
                 topic = channel_funnel.slot_topic(cfg, (at, index))
                 upcoming.append({"slot": stamp, "when": at.strftime("%d.%m.%Y %H:%M"),
-                                 "topic": channel_funnel.TOPICS.get(topic),
+                                 "topic": channel_funnel.TOPICS.get(topic), "day": at.date().isoformat(),
+                                 "channel_only": campaign.channel_only,
                                  "title": campaign.caption.splitlines()[0]})
     if runtime_flags.pushes_halted():
         mode = "halted"
@@ -252,6 +253,11 @@ async def channel(page=0, history=False) -> dict:
             "today": {"channel": delivered[0], "dm": delivered[1], "dm_failed": delivered[2],
                       "scheduled": len(cfg["hours"].split(","))},
             "funnel": {"enabled": funnel_enabled, "language": language, "program": program,
-                       "topics": channel_funnel.TOPICS, "defaults": channel_funnel.DEFAULT_TOPICS},
+                       "topics": channel_funnel.TOPICS, "defaults": channel_funnel.DEFAULT_TOPICS,
+                       "offers": {
+                           "bonus": channel_funnel.live_offer(now, language) is not None,
+                           "reminder": channel_funnel.live_offer(now, language, reminder=True) is not None,
+                           "contest": channel_funnel.live_contest(program, language, now) is not None,
+                       }},
             "timezone": cfg["timezone"], "hours": cfg["hours"], "posts": posts, "upcoming": upcoming,
             "pagination": {"page": page, "total": total, "size": size, "history": history}}

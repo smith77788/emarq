@@ -86,6 +86,7 @@ class Campaign:
     story_text: dict | None = None
     report_image: str | None = None
     destination: str | None = None
+    channel_only: bool = False
 
 
 def field(body, key, limit, *, required=True):
@@ -215,9 +216,6 @@ def telegram_caption(text, *, code=""):
 
 
 def publication_caption(campaign):
-    if campaign.report_image:
-        label, _, body = campaign.caption.partition("\n\n")
-        return f"<i>{escape(label, quote=False)}</i>\n\n{telegram_caption(body)}"
     return telegram_caption(campaign.caption, code=campaign.badge if campaign.expires else "")
 
 
