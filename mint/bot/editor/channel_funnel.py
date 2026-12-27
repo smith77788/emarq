@@ -7,7 +7,7 @@ import json
 import re
 from zoneinfo import ZoneInfo
 
-from bot.editor import campaign_posts, channel_examples, rich_posts, store
+from bot.editor import campaign_posts, channel_examples, product_story, rich_posts, store
 from bot.services import reference_copy
 
 
@@ -189,7 +189,7 @@ DEFAULT_TOPICS = tuple(topic for topic in TOPICS if topic not in {"bonus", "cont
 
 
 def program_campaign(topic, language, edition):
-    """A post in the owner's reference form: fresh banner, emoji title, ✅ list, one section button."""
+    """Rotate single-banner posts with the original market carousel and copy guide."""
     if topic == "contest":
         topic = "markets"
     if topic in {"bonus", "reminder"}:
@@ -197,6 +197,13 @@ def program_campaign(topic, language, edition):
     if topic in REPORTS:
         # The actual card is only available after the source trades close.
         topic = "autotrade" if topic == "series" else "copy"
+    if edition % 8 == 5:
+        if topic == "markets":
+            return product_story.market_story(language, edition=edition)
+        if topic == "copy":
+            title = "Копитрейдинг по шагам" if language == "ru" else "Copy trading step by step"
+            cover = campaign_posts.Campaign("copy_guide", language, title, title, "", "", "", None)
+            return product_story.copy_story(cover, edition=edition)
     return rich_posts.campaign(topic, language, edition)
 
 
@@ -246,7 +253,7 @@ def editorial(language, at, index, slot_count, topics=()):
         edition = at.date().toordinal() // 7 * len(DEPOSIT_DAYS) + DEPOSIT_DAYS.index(weekday)
         return rich_posts.campaign("deposit", language, edition), edition
     stage = EDITORIAL_STAGES[rotation % len(EDITORIAL_STAGES)]
-    return rich_posts.campaign(stage, language, rotation // len(EDITORIAL_STAGES)), rotation
+    return program_campaign(stage, language, rotation // len(EDITORIAL_STAGES)), rotation
 
 
 def live_offer(at, language, *, reminder=False):
@@ -418,7 +425,9 @@ def plan_slot(cfg, language, now, slot, *, manual=False):
     audience = override.get("audience")
     # Every slot gets its own banner, even when the wording repeats.
     stamp = int(at.timestamp())
-    campaign = rich_posts.fresh(replace(campaign, channel_only=channel_only, audience=audience), stamp, rotation)
+    campaign = replace(campaign, channel_only=channel_only, audience=audience)
+    if not product_story.sections(campaign):
+        campaign = rich_posts.fresh(campaign, stamp, rotation)
     # An active offer can take one compatible rotating slot.
     if topic == "contest":
         offer = live_contest(program, language, max(at, now) if manual else at)

@@ -131,7 +131,7 @@ async def test_deposit_posts_publish_without_an_offer_and_resume_after_sign_in(r
     # Reference form: the glyph becomes the button's premium icon.
     from bot import premium_emoji
     assert (button.text, button.icon_custom_emoji_id) == ("Внести депозит", premium_emoji.MONEY)
-    assert "✅" in message["caption"] and "<b>" in message["caption"]
+    assert ("✅" in message["caption"] or "• " in message["caption"]) and "<b>" in message["caption"]
     payload = button.url.split("start=", 1)[1]
     assert payload.startswith("bbch_")
     assert await store.visit(payload, 123) == "deposit"
@@ -498,9 +498,10 @@ async def test_quick_deposit_reuses_draft_and_keeps_autopilot_slot(request, monk
     mint = request.getfixturevalue("oauth")
     from bot import admin_access
     from bot.editor import channel_funnel, channel_web, store
-    from bot.services import admin_ops, runtime_flags
+    from bot.services import admin_ops, post_edit, runtime_flags
 
     now = datetime(2027, 1, 5, 10, tzinfo=timezone.utc)
+    monkeypatch.setattr(channel_web, "token_hex", lambda length: "0" * (length * 2 - 1) + "1")
     monkeypatch.setattr(channel_web, "datetime", SimpleNamespace(now=lambda tz: now.astimezone(tz)))
     monkeypatch.setattr(store, "time", SimpleNamespace(time=now.timestamp))
     monkeypatch.setattr(store, "_db_file", lambda: str(tmp_path / "quick.db"))
@@ -535,7 +536,7 @@ async def test_quick_deposit_reuses_draft_and_keeps_autopilot_slot(request, monk
     assert "error" in await action("test", **(args | {"revision": preview["revision"]}))
     assert (await action("test", **args))["ok"]
     private = bot.send_photo.await_args.kwargs
-    assert private["chat_id"] == owner and private["caption"].endswith("Готовый текст владельца.")
+    assert private["chat_id"] == owner and post_edit.plain(private["caption"]) == text
     assert not await store.posts(chat)
     bot.send_photo.reset_mock()
     await store.enable(False)
@@ -549,7 +550,8 @@ async def test_quick_deposit_reuses_draft_and_keeps_autopilot_slot(request, monk
     bot.send_photo.assert_awaited_once()
     sent = bot.send_photo.await_args.kwargs
     assert sent["chat_id"] == chat
-    assert sent["caption"].endswith("Готовый текст владельца.")
+    assert post_edit.plain(sent["caption"]) == text
+    assert "<blockquote>" in sent["caption"]
     payload = sent["reply_markup"].inline_keyboard[0][0].url.split("start=")[1]
     assert await store.visit(payload, 555) == "deposit"
     assert await channel_funnel.next_manual_slot(await store.channel(), now) == before
@@ -760,7 +762,7 @@ async def test_five_daily_slots_and_editorial_dms_send_once_to_reachable_clients
     mint = request.getfixturevalue("oauth")
     from bot import admin_access
     from bot.db.database import SCHEMA as LEADS_SCHEMA
-    from bot.editor import bot_feed, channel_funnel, channel_web, product_story, service, store
+    from bot.editor import bot_feed, channel_funnel, channel_web, product_story, publication_locale, service, store
     from bot.services import runtime_flags
 
     monkeypatch.setattr(store, "_db_file", lambda: str(tmp_path / "dms.db"))
@@ -780,11 +782,15 @@ async def test_five_daily_slots_and_editorial_dms_send_once_to_reachable_clients
     async with store.connection() as db:
         await db.executescript(LEADS_SCHEMA)
         await db.execute("ALTER TABLE leads ADD relaunch_at INTEGER NOT NULL DEFAULT 0")
+        await db.execute("ALTER TABLE leads ADD lang TEXT NOT NULL DEFAULT 'ru'")
+        await db.execute("ALTER TABLE leads ADD lang_locked INTEGER NOT NULL DEFAULT 0")
         await db.execute("CREATE TABLE retention_optout(tg_id INTEGER PRIMARY KEY)")
         await db.executemany("INSERT INTO leads(tg_id,created_at,updated_at,relaunch_at) VALUES(?,?,?,?)",
                              [(1, now-10, now, 0), (2, now-10, now, -1), (3, now-10, now, 0),
                               (4, now-10, now, 0), (5, now+1000, now, 0), (6, now-10, now, 0)])
         await db.execute("INSERT INTO retention_optout VALUES(4)")
+        await db.execute("INSERT INTO leads(tg_id,lang,country,lang_locked,created_at,updated_at) VALUES(7,'es','PT',1,?,?)",
+                         (now - 10, now - 10))
         await db.commit()
     await bot_feed._mute(3, True)
 
@@ -793,12 +799,17 @@ async def test_five_daily_slots_and_editorial_dms_send_once_to_reachable_clients
                               media_id=channel_funnel.packed(campaign, 1))
     sender = SimpleNamespace(send_photo=AsyncMock(return_value=SimpleNamespace(message_id=84)))
     assert await service.deliver(sender, pid, allow_queued_funnel=True)
-    bot = SimpleNamespace(copy_message=AsyncMock())
+    bot = SimpleNamespace(copy_message=AsyncMock(),
+                          send_photo=AsyncMock(return_value=SimpleNamespace(photo=[SimpleNamespace(file_id="es-file")])))
     await bot_feed.tick(bot)
     await bot_feed.tick(bot)
     calls = [call.kwargs for call in bot.copy_message.await_args_list]
     assert [call["chat_id"] for call in calls] == [1, 6]
     assert all(call["from_chat_id"] == -10042 and call["message_id"] == 84 for call in calls)
+    localized = bot.send_photo.await_args.kwargs
+    assert localized["chat_id"] == 7 and "¿Ya tienes mercado" in localized["caption"]
+    assert "Recargar" in localized["reply_markup"].inline_keyboard[0][0].text
+    assert localized["reply_markup"].inline_keyboard[0][0].url.endswith(f"bbch_{pid}")
     assert [row[0].text for row in calls[0]["reply_markup"].inline_keyboard] == [
         "💰 Внести депозит",
     ]
@@ -827,7 +838,7 @@ async def test_five_daily_slots_and_editorial_dms_send_once_to_reachable_clients
     await bot_feed.tick(bot)
     await bot_feed.tick(bot)
     direct = [call.kwargs for call in bot.send_photo.await_args_list]
-    assert [call["chat_id"] for call in direct] == [1, 6]
+    assert [call["chat_id"] for call in direct] == [1, 6, 7]
     assert direct[1]["photo"] == "photo-id"
     sender.send_photo.assert_awaited_once()
     assert bot.copy_message.await_count == 2
@@ -835,7 +846,7 @@ async def test_five_daily_slots_and_editorial_dms_send_once_to_reachable_clients
 
     monkeypatch.setattr(mint.settings, "webapp_base", "https://mint.fixture.invalid")
     forex = channel_funnel.quick_campaign("markets", "ru", 0)
-    forex_button = bot_feed._private_buttons(7, forex).inline_keyboard[0][0]
+    forex_button = publication_locale.private_buttons(7, forex, forex).inline_keyboard[0][0]
     assert forex_button.text == "⚡ Открыть Forex" and forex_button.url.endswith("?start=bbch_7_forex")
     markets = product_story.market_story("ru")
     market_time = int(due.timestamp()) + 2
@@ -908,6 +919,8 @@ async def test_upgrade_automatic_two_slot_schedule_delivers_five_editions_to_eac
     async with store.connection() as db:
         await db.executescript(LEADS_SCHEMA)
         await db.execute("ALTER TABLE leads ADD relaunch_at INTEGER NOT NULL DEFAULT 0")
+        await db.execute("ALTER TABLE leads ADD lang TEXT NOT NULL DEFAULT 'ru'")
+        await db.execute("ALTER TABLE leads ADD lang_locked INTEGER NOT NULL DEFAULT 0")
         await db.execute("CREATE TABLE retention_optout(tg_id INTEGER PRIMARY KEY)")
         await db.execute("INSERT INTO leads(tg_id,created_at,updated_at) VALUES(11,?,?)",
                          (int(day.timestamp()) - 1, int(day.timestamp()) - 1))

@@ -545,7 +545,7 @@ async function chan(v,active=()=>true){
    out.innerHTML=`<div class="ch-rich-preview">${heading}${intro}${slides}${markets}${footer}</div>`;
   }else{
    const [headline,...body]=post.caption.split("\n");
-   // caption_html is built on the server from escaped text and holds only <b>.
+   // caption_html is built on the server from escaped text and Telegram formatting tags.
    out.innerHTML=`${cover}<div class="ps-body">${post.caption_html||`<strong>${esc(headline)}</strong>${esc("\n"+body.join("\n"))}`}</div>${actions(post.buttons)}`;
   }
   if(post.note)out.insertAdjacentHTML("afterbegin",`<p class="mut">${esc(post.note)}</p>`);
@@ -585,7 +585,7 @@ async function chan(v,active=()=>true){
    quick={...r,kind,captionApproved:"caption" in changes};
    quickAudience.value=r.audience;
    quickCaption.value=r.post.caption;
-   quickEdit.hidden=["copy_guide","market_grid","series","daystats","weekstats","promo_bonus","promo_reminder","contest"].includes(r.post.format);
+   quickEdit.hidden=!!r.post.sections||["series","daystats","weekstats","promo_bonus","promo_reminder","contest"].includes(r.post.format);
    showChannelPost(v.querySelector("#chQuickPreview"),r.post);
    quickPanel.hidden=false;
    if(!changes.request_id&&window.matchMedia("(max-width: 759px)").matches){

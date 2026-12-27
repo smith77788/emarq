@@ -3,12 +3,13 @@ from base64 import b64decode
 import asyncio
 import logging
 import time
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
-from aiogram.exceptions import TelegramForbiddenError, TelegramBadRequest, TelegramRetryAfter
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramNotFound, TelegramRetryAfter
 from aiogram.types import (
     BufferedInputFile, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto,
     InputRichBlockBlockQuotation, InputRichBlockButtons, InputRichBlockParagraph, InputRichBlockPhoto,
@@ -111,6 +112,13 @@ def campaign_images(campaign, rotation):
     if campaign.report_image:
         return [b64decode(campaign.report_image)]
     if campaign.rich:
+        if campaign.rich.get("artwork") in {"classic", "studio"} and not campaign.expires:
+            seed = campaign.rich["seed"]
+            themes = ("premium", "neon", "terminal", "gold", "minimal")
+            title = campaign.headline
+            if campaign.highlight and campaign.highlight != title:
+                title = f"{title} {campaign.highlight}"
+            return [campaign_posts.artwork(replace(campaign, headline=title), themes[seed % len(themes)], creative=seed)]
         return [banner_art.render(campaign)]
     themes = ("premium", "neon", "terminal", "gold", "minimal")
     theme = "premium" if campaign.kind in {"mini_app", "market_grid", "copy_guide"} else themes[rotation % len(themes)]
@@ -222,9 +230,12 @@ async def send_campaign(bot, chat_id, post_id, campaign, pictures, *, reply_mark
     """Use the same Telegram layout for production and owner previews."""
     if len(pictures) > 1:
         kwargs = {"reply_markup": reply_markup} if reply_markup else {}
-        return await bot.send_rich_message(
-            chat_id=chat_id, rich_message=story_message(post_id, campaign, pictures), **kwargs,
-        )
+        try:
+            return await bot.send_rich_message(
+                chat_id=chat_id, rich_message=story_message(post_id, campaign, pictures), **kwargs,
+            )
+        except (TelegramBadRequest, TelegramNotFound):
+            log.info("Telegram rich layout unavailable for post %s; sending the cover and caption", post_id)
     picture = pictures[0]
     photo = BufferedInputFile(picture, filename="binodex-post.png") if isinstance(picture, bytes) else picture
     # Reference-form posts go with BinoDex App premium emoji first. A bot without the right to custom

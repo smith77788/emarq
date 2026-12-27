@@ -1,0 +1,308 @@
+{
+  "uk": {
+    "mini_app": "Відкривай ринки, стеж за балансом і переглядай угоди в BinoDex App прямо в Telegram.",
+    "markets": "Відкрий {market} і переглянь доступні інструменти та умови перед першою угодою.",
+    "copy_guide": ["Копітрейдинг", "Переглянь історію трейдерів, вибери, чиї угоди копіювати, і задай розмір позиції."],
+    "autotrade": "Запусти автотрейд на демо та простеж за угодою від відкриття до закриття.",
+    "deposit": "Уже вибрав ринок і розмір першої позиції? Відкрий форму поповнення та підготуй баланс до сесії.",
+    "withdraw": "Оформи виведення в Telegram. Сума доступна до підтвердження, а статус заявки — в історії.",
+    "referral": "Поділися особистим посиланням. Умови нарахування Mints за перше підтверджене поповнення друга є в розділі програми."
+  },
+  "es": {
+    "mini_app": "Entra a BinoDex App desde Telegram para abrir mercados, consultar tu saldo y revisar tus operaciones.",
+    "markets": "Abre {market} para ver los instrumentos y las condiciones disponibles antes de operar.",
+    "copy_guide": ["Copy trading", "Revisa el historial de los traders, decide a quién seguir y ajusta el tamaño de la copia."],
+    "autotrade": "Activa el autotrading en demo y sigue una operación desde la apertura hasta el cierre.",
+    "deposit": "¿Ya tienes mercado y tamaño para tu primera posición? Abre el formulario y prepara tu saldo para la sesión.",
+    "withdraw": "Solicita un retiro en Telegram. Revisa el importe antes de confirmar y consulta el estado en el historial.",
+    "referral": "Comparte tu enlace. Consulta en el programa las condiciones para recibir Mints tras el primer depósito confirmado de tu amigo."
+  },
+  "pt": {
+    "mini_app": "Abra o BinoDex App no Telegram para acessar os mercados, conferir o saldo e acompanhar suas operações.",
+    "markets": "Abra {market} e confira os instrumentos e as condições disponíveis antes de operar.",
+    "copy_guide": ["Copy trading", "Veja o histórico dos traders, escolha quem seguir e defina o tamanho da cópia."],
+    "autotrade": "Teste a negociação automática na conta demo e acompanhe uma operação da abertura ao fechamento.",
+    "deposit": "Já escolheu o mercado e o tamanho da primeira posição? Abra o formulário de depósito e prepare seu saldo para a sessão.",
+    "withdraw": "Solicite um saque no Telegram. Confira o valor antes de confirmar e acompanhe o status no histórico.",
+    "referral": "Compartilhe seu link. Confira no programa as regras para ganhar Mints após o primeiro depósito confirmado do seu amigo."
+  },
+  "de": {
+    "mini_app": "Öffne die BinoDex App in Telegram, um Märkte, Kontostand und Trades an einem Ort zu sehen.",
+    "markets": "Öffne {market} und sieh dir die verfügbaren Instrumente und Konditionen an.",
+    "copy_guide": ["Copy-Trading", "Prüfe die Handelshistorie, wähle einen Trader und lege die Positionsgröße für deine Kopien fest."],
+    "autotrade": "Starte den automatischen Handel im Demokonto und verfolge einen Trade vom Einstieg bis zum Schluss.",
+    "deposit": "Markt und Positionsgröße schon gewählt? Öffne das Einzahlungsformular und bereite dein Guthaben für die Sitzung vor.",
+    "withdraw": "Beantrage eine Auszahlung in Telegram. Prüfe den Betrag vor der Bestätigung und verfolge den Status im Verlauf.",
+    "referral": "Teile deinen Link. Im Programm stehen die Bedingungen für Mints nach der ersten bestätigten Einzahlung deines Freundes."
+  },
+  "fr": {
+    "mini_app": "Ouvre BinoDex App dans Telegram pour accéder aux marchés, consulter ton solde et suivre tes positions.",
+    "markets": "Ouvre {market} et consulte les instruments et les conditions disponibles avant de passer un ordre.",
+    "copy_guide": ["Copy trading", "Consulte l’historique des traders, choisis qui suivre et fixe la taille de tes positions copiées."],
+    "autotrade": "Teste le trading automatique en démo et suis une position de son ouverture à sa clôture.",
+    "deposit": "Marché et taille de position déjà choisis ? Ouvre le formulaire de dépôt et prépare ton solde avant la séance.",
+    "withdraw": "Demande un retrait dans Telegram. Vérifie le montant avant de valider, puis suis le statut dans l’historique.",
+    "referral": "Partage ton lien. Le programme précise comment obtenir des Mints après le premier dépôt confirmé de ton ami."
+  },
+  "ar": {
+    "mini_app": "افتح BinoDex App داخل تيليغرام لتصفح الأسواق ومراجعة رصيدك وصفقاتك.",
+    "markets": "افتح سوق {market} واطّلع على الأدوات والشروط المتاحة قبل بدء التداول.",
+    "copy_guide": ["نسخ التداول", "راجع سجل المتداولين، واختر من تريد متابعته، وحدد حجم الصفقات التي ستنسخها."],
+    "autotrade": "جرّب التداول الآلي على الحساب التجريبي وتابع الصفقة من فتحها إلى إغلاقها.",
+    "deposit": "هل اخترت السوق وحجم صفقتك الأولى؟ افتح نموذج الإيداع وجهّز رصيدك للجلسة.",
+    "withdraw": "اطلب السحب عبر تيليغرام. راجع المبلغ قبل التأكيد وتابع حالة الطلب في السجل.",
+    "referral": "شارك رابطك الشخصي. تجد شروط الحصول على Mints بعد أول إيداع مؤكد لصديقك في قسم البرنامج."
+  },
+  "hi": {
+    "mini_app": "Telegram में BinoDex App खोलकर बाज़ार देखें, बैलेंस जाँचें और अपने ट्रेड ट्रैक करें।",
+    "markets": "{market} खोलें और ट्रेड करने से पहले उपलब्ध इंस्ट्रूमेंट और शर्तें देखें।",
+    "copy_guide": ["कॉपी ट्रेडिंग", "ट्रेडरों की हिस्ट्री देखें, चुनें कि किसे फ़ॉलो करना है और कॉपी का साइज़ तय करें।"],
+    "autotrade": "डेमो खाते पर ऑटोट्रेड आज़माएँ और ट्रेड को खुलने से बंद होने तक देखें।",
+    "deposit": "पहले ट्रेड का बाज़ार और साइज़ तय है? डिपॉज़िट फ़ॉर्म खोलकर सत्र के लिए बैलेंस तैयार करें।",
+    "withdraw": "Telegram में निकासी का अनुरोध करें। पुष्टि से पहले रकम जाँचें और हिस्ट्री में स्थिति देखें।",
+    "referral": "अपना लिंक शेयर करें। दोस्त के पहले कन्फ़र्म डिपॉज़िट पर Mints पाने की शर्तें प्रोग्राम में देखें।"
+  },
+  "id": {
+    "mini_app": "Buka BinoDex App di Telegram untuk melihat pasar, saldo, dan riwayat transaksi.",
+    "markets": "Buka {market} dan cek instrumen serta ketentuan yang tersedia sebelum trading.",
+    "copy_guide": ["Copy trading", "Cek riwayat para trader, pilih siapa yang ingin diikuti, lalu atur ukuran posisi yang disalin."],
+    "autotrade": "Coba autotrade di akun demo dan ikuti transaksi dari pembukaan hingga penutupan.",
+    "deposit": "Sudah menentukan pasar dan ukuran posisi pertama? Buka formulir deposit dan siapkan saldo untuk sesi.",
+    "withdraw": "Ajukan penarikan di Telegram. Cek jumlahnya sebelum konfirmasi dan pantau status di riwayat.",
+    "referral": "Bagikan tautanmu. Ketentuan untuk mendapat Mints setelah deposit pertama teman terkonfirmasi ada di bagian program."
+  },
+  "it": {
+    "mini_app": "Apri BinoDex App in Telegram per accedere ai mercati, controllare il saldo e seguire le operazioni.",
+    "markets": "Apri {market} e verifica gli strumenti e le condizioni disponibili prima di operare.",
+    "copy_guide": ["Copy trading", "Consulta lo storico dei trader, scegli chi seguire e imposta la dimensione delle operazioni copiate."],
+    "autotrade": "Prova il trading automatico sul conto demo e segui un’operazione dall’apertura alla chiusura.",
+    "deposit": "Hai scelto il mercato e la dimensione della prima posizione? Apri il modulo di deposito e prepara il saldo.",
+    "withdraw": "Richiedi un prelievo in Telegram. Controlla l’importo prima di confermare e segui lo stato nello storico.",
+    "referral": "Condividi il tuo link. Nel programma trovi le condizioni per ricevere Mints dopo il primo deposito confermato di un amico."
+  },
+  "pl": {
+    "mini_app": "Otwórz BinoDex App w Telegramie, żeby przeglądać rynki, sprawdzać saldo i śledzić transakcje.",
+    "markets": "Otwórz {market} i sprawdź dostępne instrumenty oraz warunki przed złożeniem zlecenia.",
+    "copy_guide": ["Kopiowanie transakcji", "Przejrzyj historię traderów, wybierz kogo obserwować i ustal wielkość kopiowanych pozycji."],
+    "autotrade": "Wypróbuj automatyczny handel na koncie demo i prześledź transakcję od otwarcia do zamknięcia.",
+    "deposit": "Masz już wybrany rynek i wielkość pierwszej pozycji? Otwórz formularz wpłaty i przygotuj saldo na sesję.",
+    "withdraw": "Zleć wypłatę w Telegramie. Sprawdź kwotę przed potwierdzeniem, a status zobaczysz w historii.",
+    "referral": "Udostępnij swój link. Sprawdź w programie, na jakich warunkach otrzymasz Mints po pierwszej potwierdzonej wpłacie znajomego."
+  },
+  "cs": {
+    "mini_app": "Otevři BinoDex App v Telegramu a sleduj trhy, zůstatek i své obchody na jednom místě.",
+    "markets": "Otevři {market} a před obchodem si prohlédni dostupné nástroje a podmínky.",
+    "copy_guide": ["Kopírování obchodů", "Projdi si historii obchodníků, vyber si koho sledovat a nastav velikost kopírovaných pozic."],
+    "autotrade": "Vyzkoušej automatické obchodování na demo účtu a sleduj obchod od otevření do uzavření.",
+    "deposit": "Máš vybraný trh a velikost první pozice? Otevři formulář pro vklad a připrav si zůstatek na obchodování.",
+    "withdraw": "Požádej o výběr v Telegramu. Před potvrzením zkontroluj částku a stav sleduj v historii.",
+    "referral": "Sdílej svůj odkaz. V programu najdeš podmínky pro získání Mints po prvním potvrzeném vkladu kamaráda."
+  },
+  "sv": {
+    "mini_app": "Öppna BinoDex App i Telegram för att se marknader, kontrollera saldot och följa dina affärer.",
+    "markets": "Öppna {market} och se tillgängliga instrument och villkor innan du handlar.",
+    "copy_guide": ["Kopieringshandel", "Granska handlarnas historik, välj vem du vill följa och bestäm storleken på kopierade positioner."],
+    "autotrade": "Testa automatisk handel på demokontot och följ en affär från öppning till stängning.",
+    "deposit": "Har du valt marknad och storlek på din första position? Öppna insättningsformuläret och förbered saldot.",
+    "withdraw": "Begär ett uttag i Telegram. Kontrollera beloppet före bekräftelsen och följ statusen i historiken.",
+    "referral": "Dela din länk. Läs programmets villkor för Mints efter din väns första bekräftade insättning."
+  },
+  "fi": {
+    "mini_app": "Avaa BinoDex App Telegramissa ja katso markkinat, saldosi ja kauppasi samasta paikasta.",
+    "markets": "Avaa {market} ja tarkista saatavilla olevat instrumentit ja ehdot ennen kaupankäyntiä.",
+    "copy_guide": ["Kopiointikauppa", "Tutustu treidaajien historiaan, valitse seurattava henkilö ja määritä kopioitavien positioiden koko."],
+    "autotrade": "Kokeile automaattista kaupankäyntiä demotilillä ja seuraa kauppaa avaamisesta sulkemiseen.",
+    "deposit": "Valitsitko jo markkinan ja ensimmäisen position koon? Avaa talletuslomake ja valmistele tilisi saldo.",
+    "withdraw": "Pyydä kotiutusta Telegramissa. Tarkista summa ennen vahvistamista ja seuraa tilaa historiassa.",
+    "referral": "Jaa linkkisi. Tarkista ohjelmasta ehdot, joilla saat Mintsejä ystäväsi ensimmäisen vahvistetun talletuksen jälkeen."
+  },
+  "da": {
+    "mini_app": "Åbn BinoDex App i Telegram, og se markeder, saldo og handler samlet ét sted.",
+    "markets": "Åbn {market}, og se de tilgængelige instrumenter og vilkår, før du handler.",
+    "copy_guide": ["Kopihandel", "Se handlernes historik, vælg hvem du vil følge, og indstil størrelsen på de kopierede positioner."],
+    "autotrade": "Prøv automatisk handel på demokontoen, og følg en handel fra åbning til lukning.",
+    "deposit": "Har du valgt marked og størrelsen på din første position? Åbn indbetalingsformularen, og gør saldoen klar.",
+    "withdraw": "Anmod om en udbetaling i Telegram. Kontrollér beløbet før bekræftelse, og følg status i historikken.",
+    "referral": "Del dit link. Se programmets vilkår for Mints efter din vens første bekræftede indbetaling."
+  },
+  "nl": {
+    "mini_app": "Open BinoDex App in Telegram voor toegang tot markten, je saldo en je transactiegeschiedenis.",
+    "markets": "Open {market} en bekijk de beschikbare instrumenten en voorwaarden voordat je handelt.",
+    "copy_guide": ["Copytrading", "Bekijk de handelsgeschiedenis, kies wie je wilt volgen en stel de grootte van de gekopieerde posities in."],
+    "autotrade": "Test automatisch handelen op de demorekening en volg een transactie van opening tot sluiting.",
+    "deposit": "Al een markt en positiegrootte gekozen? Open het stortingsformulier en bereid je saldo voor.",
+    "withdraw": "Vraag een opname aan in Telegram. Controleer het bedrag vóór bevestiging en volg de status in je geschiedenis.",
+    "referral": "Deel je link. Bekijk de voorwaarden voor Mints na de eerste bevestigde storting van je vriend."
+  },
+  "ja": {
+    "mini_app": "TelegramでBinoDex Appを開き、マーケット、残高、取引履歴をまとめて確認できます。",
+    "markets": "{market}を開いて、取引前に利用できる銘柄と条件を確認しましょう。",
+    "copy_guide": ["コピートレード", "トレーダーの取引履歴を確認し、フォローする人とコピーするポジションのサイズを決めましょう。"],
+    "autotrade": "デモ口座で自動売買を試し、取引の開始から決済までの流れを確認しましょう。",
+    "deposit": "最初の取引のマーケットとサイズは決まりましたか？入金フォームを開き、残高を準備しましょう。",
+    "withdraw": "Telegramから出金を申請できます。確定前に金額を確認し、履歴から状況を確認しましょう。",
+    "referral": "招待リンクを共有しましょう。友だちの初回入金確定後にMintsを受け取る条件はプログラムに記載されています。"
+  },
+  "ko": {
+    "mini_app": "Telegram에서 BinoDex App을 열어 시장과 잔액, 거래 내역을 한눈에 확인하세요.",
+    "markets": "{market}을 열고 거래 전에 이용 가능한 상품과 조건을 확인하세요.",
+    "copy_guide": ["카피 트레이딩", "트레이더의 거래 내역을 살펴보고, 팔로우할 사람과 복사할 포지션 규모를 정하세요."],
+    "autotrade": "데모 계좌에서 자동매매를 실행하고 거래가 시작되고 종료되는 과정을 확인하세요.",
+    "deposit": "시장과 첫 포지션 규모를 정했나요? 입금 양식을 열고 거래에 필요한 잔액을 준비하세요.",
+    "withdraw": "Telegram에서 출금을 신청하세요. 확인 전에 금액을 확인하고 내역에서 진행 상태를 확인할 수 있어요.",
+    "referral": "초대 링크를 공유하세요. 친구의 첫 입금이 확인되면 Mints를 받을 수 있는 조건은 프로그램에서 확인하세요."
+  },
+  "tr": {
+    "mini_app": "Piyasaları, bakiyeni ve işlem geçmişini görmek için Telegram'da BinoDex App'i aç.",
+    "markets": "{market} bölümünü aç, işlem yapmadan önce sunulan araçları ve koşulları incele.",
+    "copy_guide": ["Kopya işlem", "Yatırımcıların işlem geçmişine göz at, kimi takip edeceğini seç ve kopyalanacak pozisyonun büyüklüğünü belirle."],
+    "autotrade": "Demo hesapta otomatik işlemi dene ve bir işlemi açılıştan kapanışa kadar izle.",
+    "deposit": "İlk pozisyonun için piyasa ve tutar belli mi? Para yatırma formunu açıp bakiyeni hazırla.",
+    "withdraw": "Telegram'dan çekim talebi oluştur. Onaylamadan önce tutarı kontrol et ve durumu geçmişten takip et.",
+    "referral": "Davet bağlantını paylaş. Arkadaşının ilk onaylı yatırımından sonra Mints kazanma koşullarını programda bulabilirsin."
+  },
+  "vi": {
+    "mini_app": "Mở BinoDex App trong Telegram để xem thị trường, số dư và lịch sử giao dịch.",
+    "markets": "Mở {market} để xem các công cụ và điều kiện hiện có trước khi giao dịch.",
+    "copy_guide": ["Sao chép giao dịch", "Xem lịch sử của các nhà giao dịch, chọn người muốn theo dõi và đặt quy mô vị thế sao chép."],
+    "autotrade": "Thử giao dịch tự động trên tài khoản demo và theo dõi một giao dịch từ lúc mở đến lúc đóng.",
+    "deposit": "Đã chọn thị trường và quy mô cho vị thế đầu tiên? Mở biểu mẫu nạp tiền để chuẩn bị số dư cho phiên giao dịch.",
+    "withdraw": "Yêu cầu rút tiền ngay trên Telegram. Kiểm tra số tiền trước khi xác nhận và xem trạng thái trong lịch sử.",
+    "referral": "Chia sẻ liên kết của bạn. Xem điều kiện nhận Mints sau lần nạp tiền đầu tiên được xác nhận của bạn bè trong mục chương trình."
+  },
+  "th": {
+    "mini_app": "เปิด BinoDex App ใน Telegram เพื่อดูตลาด ยอดเงิน และประวัติการเทรด",
+    "markets": "เปิด {market} เพื่อดูสินทรัพย์และเงื่อนไขที่ใช้ได้ก่อนเริ่มเทรด",
+    "copy_guide": ["คัดลอกการเทรด", "ดูประวัติของเทรดเดอร์ เลือกคนที่ต้องการติดตาม และกำหนดขนาดสถานะที่จะคัดลอก"],
+    "autotrade": "ลองเทรดอัตโนมัติในบัญชีทดลองและติดตามรายการตั้งแต่เปิดจนปิด",
+    "deposit": "เลือกตลาดและขนาดสถานะแรกแล้วหรือยัง เปิดแบบฟอร์มฝากเงินเพื่อเตรียมยอดสำหรับการเทรด",
+    "withdraw": "ส่งคำขอถอนเงินใน Telegram ตรวจสอบจำนวนก่อนยืนยันและดูสถานะในประวัติ",
+    "referral": "แชร์ลิงก์เชิญและดูเงื่อนไขการรับ Mints หลังการฝากครั้งแรกของเพื่อนได้รับการยืนยันในหน้าโปรแกรม"
+  },
+  "bn": {
+    "mini_app": "বাজার, ব্যালেন্স ও ট্রেডের ইতিহাস দেখতে টেলিগ্রামে BinoDex App খুলুন।",
+    "markets": "{market} খুলুন এবং ট্রেডের আগে উপলভ্য ইন্সট্রুমেন্ট ও শর্তগুলো দেখে নিন।",
+    "copy_guide": ["কপি ট্রেডিং", "ট্রেডারদের ইতিহাস দেখুন, কাকে অনুসরণ করবেন বেছে নিন এবং কপি পজিশনের আকার ঠিক করুন।"],
+    "autotrade": "ডেমো অ্যাকাউন্টে অটো ট্রেড চালু করে একটি ট্রেড শুরু থেকে শেষ পর্যন্ত দেখুন।",
+    "deposit": "প্রথম পজিশনের বাজার ও আকার ঠিক করেছেন? ডিপোজিট ফর্ম খুলে সেশনের জন্য ব্যালেন্স প্রস্তুত করুন।",
+    "withdraw": "টেলিগ্রামে টাকা তোলার আবেদন করুন। নিশ্চিত করার আগে পরিমাণ দেখে নিন, আর ইতিহাসে আবেদনটির অবস্থা দেখুন।",
+    "referral": "আপনার লিংক শেয়ার করুন। বন্ধুর প্রথম নিশ্চিত ডিপোজিটের পর Mints পাওয়ার শর্ত প্রোগ্রামে দেখুন।"
+  },
+  "ur": {
+    "mini_app": "مارکیٹس، بیلنس اور ٹریڈز دیکھنے کے لیے ٹیلیگرام میں BinoDex App کھولیں۔",
+    "markets": "{market} کھولیں اور ٹریڈ سے پہلے دستیاب انسٹرومنٹس اور شرائط دیکھیں۔",
+    "copy_guide": ["کاپی ٹریڈنگ", "ٹریڈرز کی ہسٹری دیکھیں، منتخب کریں کس کو فالو کرنا ہے اور کاپی ہونے والی پوزیشن کا سائز طے کریں۔"],
+    "autotrade": "ڈیمو اکاؤنٹ پر آٹو ٹریڈ آزمائیں اور ایک ٹریڈ کو کھلنے سے بند ہونے تک دیکھیں۔",
+    "deposit": "پہلی پوزیشن کا سائز اور مارکیٹ چن لی؟ ڈپازٹ فارم کھولیں اور سیشن کے لیے بیلنس تیار کریں۔",
+    "withdraw": "ٹیلیگرام میں رقم نکالنے کی درخواست دیں۔ تصدیق سے پہلے رقم دیکھیں اور ہسٹری میں اسٹیٹس چیک کریں۔",
+    "referral": "اپنا لنک شیئر کریں۔ دوست کے پہلے تصدیق شدہ ڈپازٹ کے بعد Mints حاصل کرنے کی شرائط پروگرام میں دیکھیں۔"
+  },
+  "sw": {
+    "mini_app": "Fungua BinoDex App ndani ya Telegram ili uone masoko, salio na historia ya miamala yako.",
+    "markets": "Fungua {market} uone bidhaa na masharti yanayopatikana kabla ya kufanya biashara.",
+    "copy_guide": ["Kunakili miamala", "Angalia historia za wafanyabiashara, chagua wa kufuata na weka ukubwa wa nafasi utakazonakili."],
+    "autotrade": "Jaribu biashara ya kiotomatiki kwenye akaunti ya majaribio na ufuatilie muamala kuanzia kufunguliwa hadi kufungwa.",
+    "deposit": "Umechagua soko na ukubwa wa muamala wa kwanza? Fungua fomu ya kuweka pesa na uandae salio lako.",
+    "withdraw": "Tuma ombi la kutoa pesa kupitia Telegram. Kagua kiasi kabla ya kuthibitisha na fuatilia hali yake kwenye historia.",
+    "referral": "Shiriki kiungo chako. Tazama masharti ya kupata Mints baada ya amana ya kwanza iliyothibitishwa ya rafiki yako."
+  },
+  "fa": {
+    "mini_app": "برای دیدن بازارها، موجودی و سابقه معاملات، BinoDex App را در تلگرام باز کنید.",
+    "markets": "{market} را باز کنید و پیش از معامله، ابزارها و شرایط موجود را بررسی کنید.",
+    "copy_guide": ["کپی تریدینگ", "سابقه معامله‌گران را ببینید، شخص موردنظر را انتخاب کنید و اندازه معاملات کپی‌شده را تنظیم کنید."],
+    "autotrade": "معامله خودکار را در حساب آزمایشی امتحان کنید و یک معامله را از باز شدن تا بسته شدن دنبال کنید.",
+    "deposit": "بازار و اندازه اولین معامله را انتخاب کرده‌اید؟ فرم واریز را باز کنید و موجودی را برای جلسه آماده کنید.",
+    "withdraw": "در تلگرام درخواست برداشت بدهید. پیش از تأیید مبلغ را بررسی کنید و وضعیت را در سوابق ببینید.",
+    "referral": "لینک خود را به اشتراک بگذارید. شرایط دریافت Mints پس از تأیید اولین واریز دوستتان در بخش برنامه آمده است."
+  },
+  "am": {
+    "mini_app": "ገበያዎችን፣ ቀሪ ሂሳብዎንና ግብይቶችዎን ለማየት BinoDex Appን በቴሌግራም ይክፈቱ።",
+    "markets": "ከመገበያየትዎ በፊት {market}ን ከፍተው የሚገኙ የግብይት መሣሪያዎችንና ውሎችን ይመልከቱ።",
+    "copy_guide": ["የግብይት ቅጂ", "የነጋዴዎችን ታሪክ ይመልከቱ፣ ማንን እንደሚከተሉ ይምረጡ እና የሚቀዱትን ግብይት መጠን ያዘጋጁ።"],
+    "autotrade": "በሙከራ ሂሳብ ላይ ራስ-ሰር ግብይትን ሞክረው አንድን ግብይት ከመክፈቻው እስከ መዝጊያው ይከታተሉ።",
+    "deposit": "ገበያውንና የመጀመሪያውን ግብይት መጠን መርጠዋል? የተቀማጭ ፎርሙን ከፍተው ሂሳብዎን ያዘጋጁ።",
+    "withdraw": "በቴሌግራም ገንዘብ ለማውጣት ይጠይቁ። ከማረጋገጥዎ በፊት መጠኑን ይመልከቱ፣ ሁኔታውን በታሪክ ውስጥ ይከታተሉ።",
+    "referral": "አገናኝዎን ያጋሩ። የጓደኛዎ የመጀመሪያ ተቀማጭ ከተረጋገጠ በኋላ Mints የማግኘት ውሎችን በፕሮግራሙ ያንብቡ።"
+  },
+  "mk": {
+    "mini_app": "Отвори ја BinoDex App во Telegram за да ги видиш пазарите, салдото и историјата на зделките.",
+    "markets": "Отвори {market} и провери кои инструменти и услови се достапни пред да тргуваш.",
+    "copy_guide": ["Копирање зделки", "Разгледај ја историјата на трговците, избери кого ќе следиш и постави големина на позициите."],
+    "autotrade": "Пробај автоматско тргување на демо-сметката и следи една зделка од отворање до затворање.",
+    "deposit": "Ги избра пазарот и големината на првата позиција? Отвори го формуларот за депозит и подготви го салдото.",
+    "withdraw": "Поднеси барање за повлекување во Telegram. Провери го износот пред потврда и следи го статусот во историјата.",
+    "referral": "Сподели ја својата врска. Условите за Mints по првиот потврден депозит на пријателот се во програмата."
+  },
+  "sr": {
+    "mini_app": "Otvori BinoDex App u Telegramu da vidiš tržišta, stanje na računu i istoriju trgovanja.",
+    "markets": "Otvori {market} i proveri dostupne instrumente i uslove pre trgovanja.",
+    "copy_guide": ["Kopiranje trgovanja", "Pregledaj istoriju trgovaca, izaberi koga ćeš pratiti i podesi veličinu kopiranih pozicija."],
+    "autotrade": "Isprobaj automatsko trgovanje na demo računu i prati jednu trgovinu od otvaranja do zatvaranja.",
+    "deposit": "Već si izabrao tržište i veličinu prve pozicije? Otvori obrazac za uplatu i pripremi stanje za trgovanje.",
+    "withdraw": "Zatraži isplatu u Telegramu. Proveri iznos pre potvrde i prati status zahteva u istoriji.",
+    "referral": "Podeli svoj link. U programu proveri uslove za Mints posle prve potvrđene uplate prijatelja."
+  },
+  "he": {
+    "mini_app": "פתחו את BinoDex App בטלגרם כדי לצפות בשווקים, לבדוק יתרה ולעקוב אחר עסקאות.",
+    "markets": "פתחו את {market} ובדקו אילו מכשירים ותנאים זמינים לפני המסחר.",
+    "copy_guide": ["העתקת עסקאות", "בדקו את היסטוריית העסקאות של הסוחרים, בחרו אחרי מי לעקוב וקבעו את גודל הפוזיציות להעתקה."],
+    "autotrade": "נסו מסחר אוטומטי בחשבון הדמו ועקבו אחר עסקה מרגע הפתיחה ועד הסגירה.",
+    "deposit": "בחרתם שוק וגודל לפוזיציה הראשונה? פתחו את טופס ההפקדה והכינו את היתרה למסחר.",
+    "withdraw": "הגישו בקשת משיכה בטלגרם. בדקו את הסכום לפני האישור ועקבו אחר מצב הבקשה בהיסטוריה.",
+    "referral": "שתפו את הקישור שלכם. בתוכנית מופיעים התנאים לקבלת Mints לאחר ההפקדה המאושרת הראשונה של חבר."
+  },
+  "hu": {
+    "mini_app": "Nyisd meg a BinoDex Appot a Telegramban, és nézd meg a piacokat, az egyenlegedet és a kötéseidet.",
+    "markets": "Nyisd meg ezt a piacot: {market}. Kereskedés előtt nézd meg az elérhető eszközöket és feltételeket.",
+    "copy_guide": ["Másolásos kereskedés", "Nézd át a kereskedők előzményeit, válaszd ki, kit követsz, és állítsd be a másolt pozíciók méretét."],
+    "autotrade": "Próbáld ki az automatikus kereskedést demószámlán, és kövesd a kötést a nyitástól a zárásig.",
+    "deposit": "Megvan a piac és az első pozíció mérete? Nyisd meg a befizetési űrlapot, és készítsd elő az egyenlegedet.",
+    "withdraw": "Indíts kiutalást a Telegramban. Jóváhagyás előtt ellenőrizd az összeget, az állapotot pedig kövesd az előzményekben.",
+    "referral": "Oszd meg a linkedet. A programban megnézheted, mikor jár Mints az ismerősöd első visszaigazolt befizetése után."
+  },
+  "el": {
+    "mini_app": "Άνοιξε το BinoDex App στο Telegram για να δεις αγορές, υπόλοιπο και ιστορικό συναλλαγών.",
+    "markets": "Άνοιξε την αγορά {market} και δες τα διαθέσιμα μέσα και τους όρους πριν κάνεις συναλλαγή.",
+    "copy_guide": ["Αντιγραφή συναλλαγών", "Δες το ιστορικό των traders, επίλεξε ποιον θα ακολουθήσεις και όρισε το μέγεθος της θέσης."],
+    "autotrade": "Δοκίμασε την αυτόματη διαπραγμάτευση σε λογαριασμό demo και παρακολούθησε μια συναλλαγή από το άνοιγμα έως το κλείσιμο.",
+    "deposit": "Διάλεξες αγορά και μέγεθος για την πρώτη θέση; Άνοιξε τη φόρμα κατάθεσης και ετοίμασε το υπόλοιπό σου.",
+    "withdraw": "Ζήτησε ανάληψη στο Telegram. Έλεγξε το ποσό πριν την επιβεβαίωση και παρακολούθησε την κατάσταση στο ιστορικό.",
+    "referral": "Μοιράσου τον σύνδεσμό σου. Δες τους όρους για Mints μετά την πρώτη επιβεβαιωμένη κατάθεση του φίλου σου."
+  },
+  "ro": {
+    "mini_app": "Deschide BinoDex App din Telegram pentru a vedea piețele, soldul și istoricul tranzacțiilor.",
+    "markets": "Deschide piața {market} și verifică instrumentele și condițiile înainte să tranzacționezi.",
+    "copy_guide": ["Copierea tranzacțiilor", "Verifică istoricul traderilor, alege pe cine urmărești și setează mărimea pozițiilor copiate."],
+    "autotrade": "Încearcă tranzacționarea automată pe contul demo și urmărește o tranzacție de la deschidere până la închidere.",
+    "deposit": "Ai ales piața și mărimea primei poziții? Deschide formularul de depunere și pregătește soldul pentru sesiune.",
+    "withdraw": "Cere o retragere din Telegram. Verifică suma înainte să confirmi și urmărește starea cererii în istoric.",
+    "referral": "Distribuie linkul tău. În program găsești condițiile pentru Mints după prima depunere confirmată a prietenului tău."
+  },
+  "ms": {
+    "mini_app": "Buka BinoDex App dalam Telegram untuk melihat pasaran, baki dan sejarah dagangan.",
+    "markets": "Buka {market} dan semak instrumen serta syarat yang tersedia sebelum berdagang.",
+    "copy_guide": ["Salin dagangan", "Semak sejarah pedagang, pilih siapa yang ingin diikuti dan tetapkan saiz posisi yang disalin."],
+    "autotrade": "Cuba dagangan automatik dalam akaun demo dan ikuti dagangan daripada dibuka hingga ditutup.",
+    "deposit": "Dah pilih pasaran dan saiz posisi pertama? Buka borang deposit dan sediakan baki untuk sesi dagangan.",
+    "withdraw": "Mohon pengeluaran dalam Telegram. Semak amaun sebelum mengesahkan dan lihat status dalam sejarah.",
+    "referral": "Kongsikan pautan anda. Semak syarat untuk mendapat Mints selepas deposit pertama rakan anda disahkan."
+  },
+  "ph": {
+    "mini_app": "Buksan ang BinoDex App sa Telegram para makita ang markets, balance, at trade history mo.",
+    "markets": "Buksan ang {market} at tingnan ang available na instruments at mga kondisyon bago mag-trade.",
+    "copy_guide": ["Copy trading", "Tingnan ang trade history, piliin kung sinong trader ang susundan, at itakda ang laki ng mga kokopyahing posisyon."],
+    "autotrade": "Subukan ang autotrade sa demo account at sundan ang isang trade mula pag-open hanggang pag-close.",
+    "deposit": "May market at position size ka na para sa unang trade? Buksan ang deposit form at ihanda ang balance mo.",
+    "withdraw": "Mag-request ng withdrawal sa Telegram. I-check ang halaga bago mag-confirm at subaybayan ang status sa history.",
+    "referral": "I-share ang invite link mo. Nasa program ang mga kondisyon para makatanggap ng Mints kapag confirmed na ang unang deposit ng friend mo."
+  },
+  "en-NG": {
+    "mini_app": "Open BinoDex App for Telegram. Na there you fit see markets, your balance and your trade history.",
+    "markets": "Open {market} make you check the instruments and the terms before you trade.",
+    "copy_guide": ["Copy trading", "Check how the traders don trade before, pick who you wan follow and set the size you wan copy."],
+    "autotrade": "Try autotrade for demo account and follow the trade from when e open reach when e close.",
+    "deposit": "You don pick market and the size for your first position? Open the deposit form make you prepare your balance.",
+    "withdraw": "Request withdrawal for Telegram. Check the amount before you confirm, then follow the status for your history.",
+    "referral": "Share your invite link. Check the program terms to see how you fit get Mints after your friend first confirmed deposit."
+  }
+}

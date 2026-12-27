@@ -305,6 +305,21 @@ def _wording(pool: Pool, number: int):
     return f"{pool.titles[title]}\n\n{pool.leads[lead]}\n\n{bullets}", pool.banners[number % len(pool.banners)]
 
 
+# Adjacent editions change composition, even when a fixed slot keeps the same subject all week.
+_ART_DIRECTION = (
+    ("classic", "scene"), ("studio", "scene"), ("glass", "duet"), ("studio", "closeup"),
+    ("glass", "panorama"), ("studio", "scene"), ("classic", "closeup"), ("glass", "cascade"),
+    ("studio", "wide"), ("glass", "split"), ("studio", "scene"), ("glass", "fan"),
+)
+
+
+def art_direction(edition):
+    cycle, position = divmod(edition, len(_ART_DIRECTION))
+    artwork, composition = _ART_DIRECTION[position]
+    variants = [i for i, (family, _) in enumerate(_ART_DIRECTION) if family == artwork]
+    return {"artwork": artwork, "composition": composition, "art_variant": cycle * len(variants) + variants.index(position)}
+
+
 def campaign(topic: str, language: str, edition: int) -> Campaign | None:
     """The post for ``topic``: ``edition`` picks the wording, and every edition has its own banner."""
     if topic == "deposit" and language in reference_copy.DEPOSIT_STORIES:
@@ -325,7 +340,9 @@ def campaign(topic: str, language: str, edition: int) -> Campaign | None:
         text, (main, accent) = _wording(pool, edition // len(pools))
         button, mode = pool.button, pool.mode
     kind = KINDS[topic]
-    rich = {"style": "post", "visual": VISUALS[kind], "seed": seed_for(topic, language, edition)}
+    rich = {"style": "post", "visual": VISUALS[kind], "seed": seed_for(topic, language, edition), "edition": edition}
+    rich.update(art_direction(edition))
+    rich["layout"] = ("checklist", "quote", "compact")[edition % 3]
     if mode:
         rich["mode"] = mode
     return Campaign(kind, language, main, accent, "", text, button, None, rich=rich)
@@ -338,6 +355,8 @@ def fresh(campaign_: Campaign, *salt) -> Campaign:
     rich = dict(campaign_.rich or {"style": "banner", "visual": "offer" if campaign_.expires else
                                    VISUALS.get(campaign_.kind, "chart")})
     rich["seed"] = seed_for(campaign_.kind, campaign_.language, *salt)
+    if is_post(campaign_) and salt and isinstance(salt[-1], int):
+        rich.update(art_direction(salt[-1]))
     return replace(campaign_, rich=rich)
 
 
@@ -348,7 +367,7 @@ def is_post(campaign_: Campaign) -> bool:
 _BOLD = re.compile(r"\*\*(.+?)\*\*", re.S)
 
 
-def caption_html(text: str, *, premium: bool = False) -> str:
+def caption_html(text: str, *, premium: bool = False, layout: str | None = None) -> str:
     """Owner text → Telegram HTML: bold first line (after its emoji), ``**bold**``, premium glyphs."""
     first, newline, rest = text.partition("\n")
     first = first.replace("**", "")
@@ -358,6 +377,11 @@ def caption_html(text: str, *, premium: bool = False) -> str:
     else:
         heading = f"<b>{escape(first, quote=False)}</b>"
     body = _BOLD.sub(lambda m: f"<b>{m[1]}</b>", escape(rest, quote=False))
+    if layout == "quote" and body.lstrip():
+        lead, paragraph, notes = body.lstrip().partition("\n\n")
+        body = f"\n<blockquote>{lead}</blockquote>{paragraph}{notes}"
+    elif layout == "compact":
+        body = re.sub(r"(?m)^✅ ", "• ", body)
     html = heading + newline + body
     if premium:
         from bot.services.channel_copy import premium as with_premium

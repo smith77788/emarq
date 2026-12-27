@@ -23,7 +23,7 @@ import random
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
-from bot.editor.campaign_posts import _font
+from bot.editor.campaign_posts import _font, headline_font
 
 S = 2                      # cards are drawn at twice the size and scaled down onto the banner
 W, H = 1280, 720
@@ -127,7 +127,8 @@ def _headline(image, campaign, box, align):
     width = x1 - x0
     size = 76
     while True:
-        regular, italic = _font(size, "Medium"), _font(size, "BoldItalic")
+        regular = headline_font(size, "Medium", campaign.language)
+        italic = headline_font(size, "BoldItalic", campaign.language)
         if accent and draw.textlength(main + " ", font=regular) + draw.textlength(accent, font=italic) <= width:
             lines = [[(main + " ", regular, WHITE), (accent, italic, MINT)]]
         else:
@@ -423,56 +424,56 @@ def _content(visual, hero, layer, pad, w, h, rng, campaign, mode, used):
     return _chart_card(layer, pad, w, h, rng, MINT, mode)
 
 
+def _composition(layout, rng):
+    """Return the headline area, alignment and (x, y, width, height, yaw, hero) panels."""
+    if layout == "panorama":
+        return (70, 96, 1210), "center", [(640, 470, 790, 365, 0, True)]
+    if layout == "duet":
+        return (80, 100, 1200), "center", [
+            (330, 450, 385, 300, -12, False), (820, 490, 465, 350, 6, True),
+        ]
+    if layout == "cascade":
+        return (78, 164, 570), "left", [
+            (798, 210, 320, 255, -8, False), (1040, 365, 315, 260, 9, False),
+            (820, 505, 445, 323, -4, True),
+        ]
+    if layout == "split":
+        left = rng.choice((True, False))
+        headline = (70, 248, 620) if left else (685, 248, 1210)
+        centre = 935 if left else 345
+        return headline, "left", [(centre, 382, 520, 430, 12 if left else -12, True)]
+    return (70, 96, 1210), "center", [
+        (276, 496, 320, 290, -15, False), (1004, 496, 320, 290, 15, False),
+        (640, 452, 420, 345, 0, True),
+    ]
+
+
 def render(campaign, seed=None) -> bytes:
     rich = campaign.rich or {}
     seed = rich.get("seed", 0) if seed is None else seed
     rng = random.Random(seed)
     visual = rich.get("visual") or "chart"
     mode = rich.get("mode")
-    colors = [LIGHTS[name] for name in rng.sample(sorted(LIGHTS), 3)]
-    layout = rng.choices(("trio", "trio-low", "split"), weights=(6, 3, 1))[0]
-    if layout == "split":
-        cards = [(rng.uniform(1080, 1130), rng.uniform(450, 500), False),
-                 (rng.uniform(830, 880), rng.uniform(390, 420), True)]
-    else:
-        spread = rng.uniform(370, 395)
-        centre = 640 + rng.uniform(-20, 20)
-        base_y = rng.uniform(480, 500) if layout == "trio" else rng.uniform(500, 520)
-        cards = [(centre - spread, base_y + rng.uniform(0, 18), False),
-                 (centre + spread, base_y + rng.uniform(0, 18), False),
-                 (centre, base_y - rng.uniform(16, 34), True)]
-    image = _background(rng, [(colors[i], cx) for i, (cx, _, _) in enumerate(cards)])
+    layout = rich.get("composition") or rng.choice(("panorama", "duet", "cascade", "split", "fan"))
+    headline, align, panels = _composition(layout, rng)
+    colors = rng.sample(tuple(LIGHTS.values()), len(panels))
+    image = _background(rng, [(light, card[0]) for light, card in zip(colors, panels, strict=True)])
     _logo(image, 54, 40, size=36)
-    if layout == "split":
-        _headline(image, campaign, (64, 250, 600), "left")
-    else:
-        _headline(image, campaign, (70, 96, 1210), rng.choice(("center", "center", "left")))
-    big = visual in {"bot", "wallet", "withdraw", "offer", "chart"}
+    _headline(image, campaign, headline, align)
     used: set[str] = set()
-    for i, (cx, cy, hero) in enumerate(cards):  # the hero card is last, so it lies on top
-        if hero and big:
-            w, h = s(rng.uniform(430, 460)), s(rng.uniform(350, 370))
-        else:
-            w, h = s(rng.uniform(290, 305)), s(rng.uniform(268, 282))
-            if hero:
-                w, h = int(w * 1.05), int(h * 1.04)
-        light = colors[i]
+    for (cx, cy, width, height, yaw, hero), light in zip(panels, colors, strict=True):
+        cx += rng.uniform(-20, 20)
+        cy += rng.uniform(-15, 15)
+        w, h = s(width * rng.uniform(.94, 1.04)), s(height * rng.uniform(.94, 1.04))
         _glow(image, (cx, cy), (w / S, h / S), light, rng.uniform(.42, .58) if hero else rng.uniform(.3, .45))
         layer, pad = _card(w, h, light)
-        # Content goes on its own transparent layer: ImageDraw replaces RGBA pixels instead of blending,
-        # so translucent pills drawn straight onto the card would punch holes in it.
+        # Render on a transparent layer so translucent accents preserve the body of the card.
         content = Image.new("RGBA", layer.size, (0, 0, 0, 0))
         _content(visual, hero, content, pad, w, h, rng, campaign, mode, used)
         layer.alpha_composite(content)
-        if layout == "split":
-            yaw = -rng.uniform(8, 12) if hero else rng.uniform(6, 10)
-        elif hero:
-            yaw = rng.uniform(-2, 2)
-        else:
-            yaw = rng.uniform(9, 14) * (-1 if cx < W / 2 else 1)  # outer edges recede
-        # Scale down first, then turn: the warp at banner size costs a quarter of the 2x one.
         layer = layer.resize((layer.width // S, layer.height // S), Image.Resampling.LANCZOS)
-        layer = _perspective(layer, yaw).rotate(rng.uniform(-2.2, 2.2), resample=Image.Resampling.BICUBIC)
+        layer = _perspective(layer, yaw + rng.uniform(-1.5, 1.5))
+        layer = layer.rotate(rng.uniform(-3, 3), resample=Image.Resampling.BICUBIC)
         _over(image, layer, (cx - layer.width / 2, cy - layer.height / 2))
     output = BytesIO()
     image.save(output, "PNG", compress_level=1)
