@@ -864,3 +864,61 @@ def test_fixed_slot_preserves_topic_and_private_delivery_rule(request, monkeypat
     assert campaign.button == "Открыть вывод"
     with pytest.raises(ValueError, match="Время слота"):
         channel_web._validated_slots(rule, "09:00")
+
+
+@pytest.mark.asyncio
+async def test_upgrade_automatic_two_slot_schedule_delivers_five_editions_to_each_destination(request, monkeypatch, tmp_path):
+    mint = request.getfixturevalue("oauth")
+    from bot import admin_access
+    from bot.db.database import SCHEMA as LEADS_SCHEMA
+    from bot.editor import bot_feed, service, store
+    from bot.services import channel_posts, runtime_flags
+
+    day = datetime(2027, 1, 4, tzinfo=timezone.utc)
+    clock = SimpleNamespace(time=day.timestamp)
+    for mod in (bot_feed, service, store):
+        monkeypatch.setattr(mod, "time", clock)
+    monkeypatch.setattr(store, "_db_file", lambda: str(tmp_path / "upgrade.db"))
+    monkeypatch.setattr(runtime_flags, "pushes_halted", lambda: False)
+    monkeypatch.setattr(admin_access, "allowed", AsyncMock(return_value=True))
+    monkeypatch.setattr(channel_posts, "promo", lambda: None)
+    monkeypatch.setattr(mint.settings, "bot_public_url", "https://t.me/FixtureMINTBot")
+    await store.init()
+    await store.attach(-10042, 42, "Fixture")
+    await store.schedule("UTC", "10:00,18:00")
+    await store.enable(True)
+    await store.configure_funnel(-10042, 42, True, "ru")
+    assert await store.upgrade_autopilot_schedule() == (5, 5)
+    cfg = await store.channel()
+    policy = await store.funnel_policy(cfg)
+    assert await store.upgrade_autopilot_schedule() == (5, 5)
+    assert (await store.funnel_policy(cfg))["program"]["feed_since"] == policy["program"]["feed_since"]
+    assert {"10:00", "18:00"} <= set(cfg["hours"].split(","))
+
+    async with store.connection() as db:
+        await db.executescript(LEADS_SCHEMA)
+        await db.execute("ALTER TABLE leads ADD relaunch_at INTEGER NOT NULL DEFAULT 0")
+        await db.execute("CREATE TABLE retention_optout(tg_id INTEGER PRIMARY KEY)")
+        await db.execute("INSERT INTO leads(tg_id,created_at,updated_at) VALUES(11,?,?)",
+                         (int(day.timestamp()) - 1, int(day.timestamp()) - 1))
+        await db.commit()
+
+    publish = AsyncMock(side_effect=[SimpleNamespace(message_id=i) for i in range(1, 6)])
+    bot = SimpleNamespace(send_photo=publish, send_rich_message=publish, copy_message=AsyncMock())
+    for hour in cfg["hours"].split(","):
+        h, m = map(int, hour.split(":"))
+        slot = day.replace(hour=h, minute=m)
+        clock.time = slot.timestamp
+        await service.tick(bot, now=slot)
+        await bot_feed.tick(bot)
+        await bot_feed.tick(bot)
+
+    assert [call.kwargs["chat_id"] for call in publish.await_args_list] == [-10042] * 5
+    assert [call.kwargs["chat_id"] for call in bot.copy_message.await_args_list] == [11] * 5
+
+    custom = {"feed_since": policy["program"]["feed_since"], "slots": {
+        "09:00": {"channel_only": True}, "12:00": {"audience": "bot"},
+    }}
+    times = service.fill_daily_slots("09:00,12:00,15:00,18:00,21:00", custom)
+    assert service.daily_destination_counts(times, custom) == (5, 5)
+    assert len(times.split(",")) == 6

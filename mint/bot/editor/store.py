@@ -80,6 +80,36 @@ async def init():
         await db.commit()
 
 
+async def upgrade_autopilot_schedule():
+    """Bring persisted older automatic setups up to the current daily minimum."""
+    from bot.editor import channel_funnel, service
+
+    async with connection() as db:
+        await db.execute("BEGIN IMMEDIATE")
+        active = await (await db.execute(
+            "SELECT c.chat_id,c.hours,f.program FROM editor_channel c "
+            "JOIN editor_funnel_policy f USING(chat_id,owner_id) WHERE c.id=1 AND f.enabled=1",
+        )).fetchone()
+        if not active:
+            return
+        program = json.loads(active["program"]) if active["program"] else None
+        if program and program.get("review"):
+            return
+        if not program:
+            program = {"topics": list(channel_funnel.DEFAULT_TOPICS), "review": False,
+                       "offers": True, "feed": True, "feed_since": int(time.time()), "slots": {}}
+            await db.execute("UPDATE editor_funnel_policy SET program=? WHERE chat_id=?",
+                             (json.dumps(program), active["chat_id"]))
+        elif len(active["hours"].split(",")) < service.MIN_DAILY_EDITIONS and not program.get("feed_since"):
+            program = {**program, "feed": True, "feed_since": int(time.time())}
+            await db.execute("UPDATE editor_funnel_policy SET program=? WHERE chat_id=?",
+                             (json.dumps(program), active["chat_id"]))
+        hours = service.fill_daily_slots(active["hours"], program)
+        await db.execute("UPDATE editor_channel SET hours=? WHERE id=1 AND hours<>?", (hours, hours))
+        await db.commit()
+        return service.daily_destination_counts(hours, program)
+
+
 async def channel():
     async with connection() as db:
         row = await (await db.execute("SELECT * FROM editor_channel WHERE id=1")).fetchone()
@@ -130,7 +160,7 @@ async def configure_funnel(chat_id, owner, enabled, language, program=None):
                 return False
             from bot.editor.service import fill_daily_slots
 
-            hours = fill_daily_slots(current["hours"])
+            hours = fill_daily_slots(current["hours"], program)
             await db.execute("UPDATE editor_channel SET hours=? WHERE id=1", (hours,))
         cur = await db.execute(
             "INSERT INTO editor_funnel_policy(chat_id,owner_id,enabled,language,program) "

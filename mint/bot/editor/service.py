@@ -50,13 +50,36 @@ def validate_schedule(zone, clocks, *, max_slots=3):
     return ','.join(parts)
 
 
-def fill_daily_slots(hours):
-    slots = set(hours.split(","))
-    for time in ("09:00", "12:00", "15:00", "18:00", "21:00"):
-        if len(slots) >= 5:
+MIN_DAILY_EDITIONS = 5
+MAX_DAILY_TIMES = 16
+
+
+def daily_destination_counts(hours, program):
+    rules = program.get("slots", {})
+    channel = private = 0
+    for hour in hours.split(","):
+        rule = rules.get(hour, {})
+        audience = rule.get("audience")
+        channel += audience != "bot"
+        private += audience in {"bot", "both"} or (
+            bool(program.get("feed_since")) and not rule.get("channel_only")
+        )
+    return channel, private
+
+
+def fill_daily_slots(hours, program=None):
+    program = program or {}
+    current = set(hours.split(","))
+    preferred = ("09:00", "12:00", "15:00", "18:00", "21:00")
+    extra = (f"{hour:02d}:{minute:02d}" for hour in range(8, 23) for minute in (0, 30))
+    for clock in (*preferred, *extra):
+        channel, private = daily_destination_counts(",".join(sorted(current)), program)
+        if channel >= MIN_DAILY_EDITIONS and (not program.get("feed_since") or private >= MIN_DAILY_EDITIONS):
             break
-        slots.add(time)
-    return ",".join(sorted(slots))
+        if clock not in current and len(current) >= MAX_DAILY_TIMES:
+            raise ValueError("Для пяти выпусков на каждое направление оставь свободные слоты.")
+        current.add(clock)
+    return ",".join(sorted(current))
 
 
 async def seed():

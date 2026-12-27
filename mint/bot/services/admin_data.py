@@ -168,7 +168,7 @@ async def roles() -> dict:
 
 
 async def channel(page=0, history=False) -> dict:
-    from bot.editor import channel_funnel, store
+    from bot.editor import channel_funnel, service, store
     from bot.services import runtime_flags
 
     cfg = await store.channel()
@@ -186,7 +186,7 @@ async def channel(page=0, history=False) -> dict:
     async with connection() as db:
         delivered = await (await db.execute(
             "SELECT COALESCE(SUM(p.category<>'funnel_bot'),0), COALESCE(SUM(d.delivered),0), "
-            "COALESCE(SUM(d.failed),0) "
+            "COALESCE(SUM(d.failed),0), COALESCE(SUM(d.delivered>0),0) "
             "FROM editor_post p LEFT JOIN editor_bot_delivery d ON d.post_id=p.id "
             "WHERE p.chat_id=? AND p.status='sent' AND p.media_type='funnel' AND p.sent_at>=?",
             (cfg["chat_id"], int(today.timestamp())),
@@ -251,9 +251,10 @@ async def channel(page=0, history=False) -> dict:
         "next": slot[0].strftime("%d.%m.%Y %H:%M") if slot else None,
         "last": datetime.fromtimestamp(last["sent_at"], zone).strftime("%d.%m.%Y %H:%M") if last else None,
     }
+    planned_channel, planned_bot = service.daily_destination_counts(cfg["hours"], program or {})
     return {"connected": True, "title": cfg["title"], "enabled": bool(cfg["enabled"]), "delivery": delivery,
             "today": {"channel": delivered[0], "dm": delivered[1], "dm_failed": delivered[2],
-                      "scheduled": len(cfg["hours"].split(","))},
+                      "scheduled": planned_channel, "scheduled_bot": planned_bot, "bot_editions": delivered[3]},
             "funnel": {"enabled": funnel_enabled, "language": language, "program": program,
                        "topics": channel_funnel.TOPICS, "defaults": channel_funnel.DEFAULT_TOPICS,
                        "offers": {
