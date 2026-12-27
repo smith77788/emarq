@@ -201,7 +201,8 @@ async def test_manual_next_requires_owner_confirmation_on_mobile():
                     "channel": {"connected": True, "enabled": True, "title": "Fixture channel",
                                 "hours": "10:00,18:00", "timezone": "UTC", "posts": [],
                                 "delivery": {"mode": "manual", "next": "15.01.2027 10:00", "last": None},
-                                "funnel": {"enabled": False, "language": "ru"}},
+                                "funnel": {"enabled": False, "language": "ru",
+                                           "topics": {"deposit": "Пополнение"}}},
                     "channel_metrics": {"items": []},
                 }
                 if action in fixed:
@@ -210,7 +211,7 @@ async def test_manual_next_requires_owner_confirmation_on_mobile():
                     body = route.request.post_data_json
                     quick.append(body)
                     return await route.fulfill(json=(
-                        {"request_id": "a"*32, "revision": "c"*64, "channel": "Fixture channel",
+                        {"request_id": "a"*32, "revision": "c"*64, "channel": "Fixture channel", "audience": "channel",
                          "post": {"images": [picture], "caption": body.get("caption", "Пополнение счёта"),
                                   "buttons": ["💰 Внести депозит"]}}
                         if body["op"] == "preview" else {"ok": True, "id": 91}
@@ -232,9 +233,9 @@ async def test_manual_next_requires_owner_confirmation_on_mobile():
             await page.route("**/*", route_action)
             await page.goto("https://mint.fixture.invalid/admin-app")
             await page.locator("#sec").click()
-            await page.get_by_role("button", name="Канал Очередь публикаций").click()
-            await expect(page.locator(".ch-status")).to_contain_text("Ручной режим")
-            await page.get_by_role("button", name="Пост о пополнении").click()
+            await page.get_by_role("button", name="Канал Расписание, публикации и доставка в канал и бот.").click()
+            await expect(page.locator(".ch-console-state")).to_contain_text("Ручной режим")
+            await page.get_by_role("button", name="Внести депозит Пополнение счёта").click()
             await expect(page.locator("#chQuickPreview")).to_contain_text("Внести депозит")
             assert [body["op"] for body in quick] == ["preview"]
             await page.get_by_text("Изменить текст", exact=True).click()
