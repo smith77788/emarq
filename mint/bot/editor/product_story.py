@@ -70,9 +70,9 @@ def introduction(campaign):
     if campaign.kind == "market_grid":
         return ("Four markets in one account. Choose the one you want to explore."
                 if campaign.language == "en" else "Четыре рынка в одном аккаунте. Выбери, с какого начать.")
-    return ("Here’s how copy trading works. Pick a trader, set your position size, then confirm when you’re ready."
+    return ("How copy trading works 👇\nPick a trader, set your position size, and confirm when you’re ready."
             if campaign.language == "en" else
-            "Вот как подключить копитрейдинг. Выбери трейдера, настрой размер позиции и подтверди, когда будешь готов.")
+            "Как подключить копитрейдинг 👇\nВыбери трейдера, настрой размер позиции и подтверди, когда будешь готов.")
 
 
 def footer(campaign):

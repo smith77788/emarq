@@ -74,7 +74,8 @@ ANGLES = {
 
 # The last scheduled edition on Tuesday and Friday is a funding post.
 DEPOSIT_DAYS = (1, 4)
-DEPOSIT_ANGLES = {
+# Recognize exact old generated drafts without rewriting owner edits.
+_LEGACY_DEPOSIT_ANGLES = {
     "ru": (
         Angle("Пополнение счёта",
               "Открой пополнение в боте, выбери доступный способ и укажи сумму. Перед подтверждением проверь детали платежа."),
@@ -96,6 +97,33 @@ DEPOSIT_ANGLES = {
               "Open the deposit form from MINT. If you're new, confirm your email to set up your account first."),
     ),
 }
+
+
+DEPOSIT_ANGLES = {
+    "ru": (
+        Angle("Хочешь подключиться? 👇",
+              "Готов перейти на реальный счёт? Нажми «Внести депозит» и пополни счёт в MINT."),
+        Angle("Хочешь в копитрейдинг?",
+              "Пополняй счёт в MINT, затем выбирай, чьи сделки хочешь копировать. Начни с кнопки ниже 👇"),
+        Angle("Готов перейти с демо?",
+              "Если уже освоился на демо и хочешь начать на реальном счёте, пополни баланс в MINT 👇"),
+        Angle("Поехали? 👇",
+              "Хочешь подключиться к копитрейдингу? Начни с пополнения счёта в MINT."),
+    ),
+    "en": (
+        Angle("Want in? 👇",
+              "Ready to go live? Tap Make a Deposit and fund your MINT account."),
+        Angle("want in on copy trading?",
+              "Fund your MINT account, then choose whose trades you want to follow. Start below 👇"),
+        Angle("Ready to go live?",
+              "If you've tried the demo and you're ready for a live account, top up in MINT 👇"),
+        Angle("Let's go 👇",
+              "Want to get connected to copy trading? Start by funding your MINT account."),
+    ),
+}
+
+# Use the prompt in the post and the action on the banner.
+_DEPOSIT_BANNER = {"ru": "Внести депозит", "en": "Make a deposit"}
 
 
 # Older queued editions may still carry these exact template paragraphs.
@@ -133,7 +161,8 @@ def current_slot(cfg, now):
 def deposit_campaign(language, edition):
     variants = DEPOSIT_ANGLES[language]
     angle = variants[edition % len(variants)]
-    return campaign_posts.build("deposit", language, {"title": angle.title, "terms": angle.detail})
+    campaign = campaign_posts.build("deposit", language, {"title": angle.title, "terms": angle.detail})
+    return replace(campaign, headline=_DEPOSIT_BANNER[language], highlight=_DEPOSIT_BANNER[language])
 
 
 def quick_campaign(kind, language, edition):
@@ -236,6 +265,10 @@ def unpack(post):
         }
         for boilerplate in risk[payload["language"]]:
             caption = caption.removesuffix(f"\n\n{boilerplate}").removesuffix(f" {boilerplate}")
+    if payload["kind"] == "deposit":
+        for index, old in enumerate(_LEGACY_DEPOSIT_ANGLES[payload["language"]]):
+            if caption == f"{old.title}\n\n{old.detail}":
+                return deposit_campaign(payload["language"], index), rotation
     return campaign_posts.Campaign(caption=caption, **payload), rotation
 
 

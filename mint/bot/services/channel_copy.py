@@ -182,7 +182,7 @@ def stats_caption(s: Summary, lang: str = "en", *, week: bool = False, help_line
         lines = [title, "", f"<b>Profit: {money(s.net, lang, sign=True)}</b>", _counts(s, lang),
                  f"Win rate: {s.win_rate}% · volume: {money(s.volume, lang)}", *_demo_note(s, lang, demo_note)]
         if help_line:
-            lines += ["", "<blockquote>Want in? Message me and I'll help you get set up 👇</blockquote>"]
+            lines += ["", "<blockquote>Want in? Text me to get connected 👇</blockquote>"]
     return _with_risk(lines, lang)
 
 
@@ -253,6 +253,17 @@ def _until(p: Promo, lang: str) -> str:
             else f"Valid until {day_label(p.until, lang)}, inclusive.")
 
 
+def deposit_offer_line(lang, code, percent, minimum=None, cap=None):
+    """Describe the actual bonus in one sentence, including configured limits."""
+    if _lang(lang) == "ru":
+        amount = f" от {money(minimum, lang)}" if minimum else ""
+        maximum = f" — до {money(cap, lang)} бонуса" if cap else ""
+        return f"Пополните счёт{amount} с промокодом {code} и получите +{percent}% сверху{maximum}."
+    amount = f" {money(minimum, lang)} or more" if minimum else ""
+    maximum = f", up to {money(cap, lang)} in bonus funds" if cap else ""
+    return f"Deposit{amount} with promo code {code} and get +{percent}% on top{maximum}."
+
+
 def promo_caption(p: Promo, lang: str = "en", links: Links | None = None, style: str = "community",
                   *, include_risk: bool = True) -> str:
     """Two reference forms.
@@ -268,12 +279,13 @@ def promo_caption(p: Promo, lang: str = "en", links: Links | None = None, style:
     until = _until(p, lang)
     if style == "official":
         if lang == "ru":
-            lines = ["🎁 Новый бонус!", "", f"{code} <b>— +{p.percent}% к депозиту{cap}.</b>", "", terms]
-            lines += [until, "", f"Нажми на {code}, чтобы скопировать промокод."]
+            headline = f"🎁 Удвойте депозит с {html.escape(p.code)}" if p.percent == 100 else "🎁 Новый бонус к депозиту"
+            copy = f"Нажмите на {code}, чтобы скопировать код 👇"
         else:
-            lines = ["🎁 New bonus just dropped!", "", f"{code} <b>- Get +{p.percent}% on your deposit{cap}.</b>",
-                     "", terms]
-            lines += [until, "", f"Tap {code} to copy the promo code."]
+            headline = f"🎁 Double your deposit with {html.escape(p.code)}" if p.percent == 100 else "🎁 New bonus just dropped!"
+            copy = f"Tap {code} to copy the code 👇"
+        lead = deposit_offer_line(lang, code, p.percent, p.min_deposit, p.max_bonus)
+        lines = [headline, "", lead, "", terms, until, "", copy]
     else:
         if lang == "ru":
             lines = [f"➡️➡️ {code} ⬅️⬅️", "", "<b>ПРОМОКОД ДЛЯ НАШЕГО КОМЬЮНИТИ</b> ✅⭐", "",

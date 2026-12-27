@@ -11,7 +11,7 @@ import re
 from PIL import Image, ImageDraw, ImageFont
 
 from bot.editor.content_formats import promo_topic, wrap
-from bot.services.channel_copy import COMMUNITY_CTA
+from bot.services.channel_copy import COMMUNITY_CTA, deposit_offer_line
 
 FORMATS = {
     "deposit": "Пополнение счёта",
@@ -142,18 +142,22 @@ def build(kind, language, body, *, now=None):
             headline = ("Deposit bonus" if en else "Бонус к депозиту")
             if kind == "promo_reminder":
                 headline = "Final hours" if en else "Последние часы"
-            lead = (f"Apply {code} for a {highlight} deposit bonus." if en else
-                    f"Используй {code}, чтобы получить {highlight} к депозиту.")
-            if minimum:
-                lead += f" Minimum deposit: ${minimum}." if en else f" Минимальный депозит — ${minimum}."
-            if cap:
-                lead += f" Bonus cap: ${cap}." if en else f" Максимальный бонус — ${cap}."
+            lead = deposit_offer_line(language, code, percent, Decimal(minimum) if minimum else None,
+                                      Decimal(cap) if cap else None)
             badge = code
         footer = (f"Ends {deadline}.\nTerms: {source}" if en else
                   f"До {deadline}.\nУсловия: {source}")
         if kind == "contest" and code:
             lead += f" Promo code: {code}." if en else f" Промокод: {code}."
-        caption = f"{headline}\n\n{lead}\n\n{terms}\n\n{footer}"
+        caption_title = headline
+        copy_hint = ""
+        if kind != "contest":
+            if percent == "100":
+                caption_title = f"Double your deposit with {code}" if en else f"Удвойте депозит с {code}"
+                if kind == "promo_reminder":
+                    caption_title = f"Final hours: double your deposit with {code}" if en else f"Последние часы: удвойте депозит с {code}"
+            copy_hint = f"\n\nTap {code} to copy the code 👇" if en else f"\n\nНажмите на {code}, чтобы скопировать код 👇"
+        caption = f"{caption_title}\n\n{lead}\n\n{terms}\n\n{footer}{copy_hint}"
     else:
         highlight = headline
         labels = {
@@ -183,7 +187,14 @@ def build(kind, language, body, *, now=None):
 
 
 
-_CODE_LINE = re.compile(r"(?:^|(?<=\.))(Apply |Используй | Promo code: | Промокод: )([A-Za-z0-9_-]{2,24})(?=[\s,.!?;:]|$)", re.M)
+_CODE_LINE = re.compile(
+    r"((?:^|(?<=\.))(?:Apply |Используй | Promo code: | Промокод: )|(?:with promo code |с промокодом ))"
+    r"([A-Za-z0-9_-]{2,24})(?=[\s,.!?;:]|$)", re.M,
+)
+
+_CODE_HINT = re.compile(
+    r"((?:^|\n)(?:Tap |Нажмите на ))([A-Za-z0-9_-]{2,24})(?=(?: to copy the code|, чтобы скопировать код))",
+)
 
 
 def telegram_caption(text, *, code=""):
@@ -191,6 +202,7 @@ def telegram_caption(text, *, code=""):
     headline, newline, rest = text.partition("\n")
     escaped = escape(rest, quote=False)
     escaped = _CODE_LINE.sub(r"\1<code>\2</code>", escaped)
+    escaped = _CODE_HINT.sub(r"\1<code>\2</code>", escaped)
     if code and "<code>" not in escaped:
         tag = escape(code, quote=False)
         escaped = re.sub(rf"(?<![A-Za-z0-9_-]){re.escape(tag)}(?![A-Za-z0-9_-])",
