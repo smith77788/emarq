@@ -180,7 +180,16 @@ async def channel(page=0, history=False) -> dict:
     funnel_enabled = bool(policy and policy["enabled"])
     program = (policy or {}).get("program")
     cfg = {**cfg, "policy": policy}
+    zone = ZoneInfo(cfg["timezone"])
+    now = datetime.now(timezone.utc)
+    today = now.astimezone(zone).replace(hour=0, minute=0, second=0, microsecond=0)
     async with connection() as db:
+        delivered = await (await db.execute(
+            "SELECT COUNT(*), COALESCE(SUM(d.delivered),0), COALESCE(SUM(d.failed),0) "
+            "FROM editor_post p LEFT JOIN editor_bot_delivery d ON d.post_id=p.id "
+            "WHERE p.chat_id=? AND p.status='sent' AND p.media_type='funnel' AND p.sent_at>=?",
+            (cfg["chat_id"], int(today.timestamp())),
+        )).fetchone()
         pending = await (await db.execute(
             "SELECT status FROM editor_post WHERE chat_id=? AND status IN ('sending','uncertain') "
             "ORDER BY status DESC,id LIMIT 1", (cfg["chat_id"],),
@@ -203,12 +212,13 @@ async def channel(page=0, history=False) -> dict:
             " due_at,id LIMIT ? OFFSET ?",
             (*params, history, history, size, page * size),
         )).fetchall()
-    zone = ZoneInfo(cfg["timezone"])
-    posts = [{"id": r["id"], "status": r["status"], "due_at": r["due_at"], "media_type": r["media_type"],
-              "local": datetime.fromtimestamp(r["due_at"], zone).strftime("%Y-%m-%dT%H:%M"),
-               "format": channel_funnel.unpack(r)[0].kind if r["media_type"] == "funnel" else r["media_type"],
-              "preview": channel_funnel.unpack(r)[0].caption if r["media_type"] == "funnel" else plain(r["body"])} for r in rows]
-    now = datetime.now(timezone.utc)
+    posts = []
+    for r in rows:
+        campaign = channel_funnel.unpack(r)[0] if r["media_type"] == "funnel" else None
+        posts.append({"id": r["id"], "status": r["status"], "due_at": r["due_at"], "media_type": r["media_type"],
+                      "local": datetime.fromtimestamp(r["due_at"], zone).strftime("%Y-%m-%dT%H:%M"),
+                      "format": campaign.kind if campaign else r["media_type"],
+                      "preview": campaign.caption if campaign else plain(r["body"])})
     slots = await channel_funnel.scheduled_slots(cfg, now)
     slot = next((slot for slot, eligible in slots if eligible is not False), None)
     upcoming = []
@@ -235,6 +245,8 @@ async def channel(page=0, history=False) -> dict:
         mode = ("review" if (program or {}).get("review") else "auto") if funnel_enabled else "manual"
     delivery = {
         "mode": mode,
+        "today": {"channel": delivered[0], "dm": delivered[1], "dm_failed": delivered[2],
+                  "scheduled": len(cfg["hours"].split(","))},
         "next": slot[0].strftime("%d.%m.%Y %H:%M") if slot else None,
         "last": datetime.fromtimestamp(last["sent_at"], zone).strftime("%d.%m.%Y %H:%M") if last else None,
     }

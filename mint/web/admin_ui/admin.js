@@ -283,7 +283,9 @@ async function chan(v,active=()=>true){
  const canSend=canPublish&&Boolean(delivery.next);
  v.innerHTML=`<div class="card ps-fields"><div class="row"><div class="t"><b>${esc(d.title)}</b><div class="mut">${esc(d.hours)} · ${esc(d.timezone)}</div></div><label class="sw"><input type="checkbox" id="ce" aria-label="Включить отправку в канал" ${d.enabled?"checked":""}><span></span></label></div>
  <div class="ch-status" data-mode="${esc(delivery.mode)}"><b>${esc(status)}</b><div class="mut">${esc(description)}</div>
- <dl><div><dt>Ближайший слот</dt><dd>${esc(delivery.next||"—")}</dd></div><div><dt>Последняя отправка</dt><dd>${esc(delivery.last||"—")}</dd></div></dl></div>
+ <dl><div><dt>Канал сегодня</dt><dd>${delivery.today?.channel??0} из ${delivery.today?.scheduled??0}</dd></div>
+ <div><dt>Доставлено в личку</dt><dd>${delivery.today?.dm??0}${delivery.today?.dm_failed?` · ${delivery.today.dm_failed} ошибок`:""}</dd></div>
+ <div><dt>Ближайший слот</dt><dd>${esc(delivery.next||"—")}</dd></div><div><dt>Последняя отправка</dt><dd>${esc(delivery.last||"—")}</dd></div></dl></div>
  </div>
  ${owner?`<nav class="ch-tabs" aria-label="Разделы канала">
  ${[["publish","Публикация"],["queue","Очередь"],["settings","Настройки"]].map(([key,label])=>
