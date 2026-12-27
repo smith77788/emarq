@@ -32,6 +32,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 from bot import premium_emoji as pe
+from bot.services import reference_copy
 from bot.services.result_model import CENT, Summary
 
 FIRE = "🔥🔥🔥"
@@ -147,6 +148,45 @@ def series_caption(s: Summary, lang: str = "en", shown: int = 3, *, demo_note: b
         lines += _demo_note(s, lang, demo_note)
         cta = "Want in? Open MINT and try the setup 👇" if s.demo else "Want in? Start with the demo 👇"
         lines += ["", cta]
+    return _with_risk(lines, lang)
+
+
+def series_edition(s: Summary, lang: str, shown: int, *, edition: int, demo_note: bool = False) -> str:
+    lang = _lang(lang)
+    ru = lang == "ru"
+    heading, detail, cta = reference_copy.edition_blocks(
+        edition, reference_copy.SERIES_HEADS[lang], reference_copy.HISTORY_LINES[lang],
+        reference_copy.RESULT_CTA[lang],
+    )
+    asset = html.escape(s.asset) if s.asset else ("серия" if ru else "the session")
+    headline = heading.format(net=money(s.net, lang, sign=True), asset=asset,
+                              trades=trades_word(s.n, lang).capitalize(), wins=s.wins, total=s.n)
+    if s.n > shown:
+        detail = (f"На карточке последние {shown} из {s.n}. Итог по всей серии." if ru
+                  else f"The card shows the latest {shown} of {s.n}. Net covers the full run.")
+    lines = [f"{_head(s)}<b>{headline}</b>", _counts(s, lang), detail]
+    if s.recovered:
+        lines.append("Первая ушла в минус, серия закрылась в плюс." if ru
+                     else "The first trade lost. The run still closed in profit.")
+    lines += _demo_note(s, lang, demo_note)
+    if s.demo:
+        cta = "Хочешь попробовать? Запускай MINT." if ru else "Want in? Open MINT and try the setup."
+    else:
+        cta += " Готов к реальному счёту? Внеси депозит." if ru else " Ready to go live? Make a deposit."
+    return _with_risk([*lines, "", f"👇 {cta}"], lang)
+
+
+def stats_edition(s: Summary, lang: str, *, edition: int, help_line: bool, demo_note: bool = False) -> str:
+    lang = _lang(lang)
+    d = _day(s)
+    period = html.escape(day_label(d, lang) if d else s.period)
+    headings = reference_copy.STATS_HEADS[lang]
+    calls = reference_copy.CONTACT_CTA[lang] if help_line else reference_copy.RESULT_CTA[lang]
+    heading, cta = reference_copy.edition_blocks(edition, headings, calls)
+    headline = heading.format(net=money(s.net, lang, sign=True), period=period,
+                              trades=trades_word(s.n, lang).capitalize())
+    lines = [f"{_head(s)}<b>{headline}</b>", _counts(s, lang), *_demo_note(s, lang, demo_note)]
+    lines += ["", f"<blockquote>{cta} 👇</blockquote>" if help_line else f"👇 {cta}"]
     return _with_risk(lines, lang)
 
 
@@ -312,7 +352,7 @@ COMMUNITY_CTA = {
     },
     "en": {
         "start": "🟢 LET'S GO", "join": "📝 SIGN ME UP", "copy": "💎 COPY MY SETUP",
-        "mirror": "📊 MIRROR TRADES", "fund": "💰 MAKE A DEPOSIT", "contact": "MESSAGE ME",
+        "mirror": "📊 MIRROR MY TRADES", "fund": "💰 MAKE A DEPOSIT", "contact": "MESSAGE ME",
     },
 }
 

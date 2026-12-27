@@ -391,11 +391,10 @@ async def cmd_start(message: Message, state: FSMContext, command: CommandObject)
         # Any non-referral start payload is a traffic tag (buyer / campaign from
         # the ad deep-link) → store first-touch for the Events-feed attribution.
         from bot.editor.store import campaign_payload, visit as editor_visit
-        from bot.editor.product_story import MODES
 
         campaign_action = await editor_visit(payload, message.from_user.id)
         parsed = campaign_payload(payload)
-        if not parsed or not parsed[1] or campaign_action in MODES:
+        if not parsed or not parsed[1] or campaign_action == parsed[1]:
             source = f"bbch_{parsed[0]}" if parsed else payload
             await set_src(message.from_user.id, source)
         want_deposit = want_deposit or campaign_action == "deposit"
@@ -441,9 +440,9 @@ async def cmd_start(message: Message, state: FSMContext, command: CommandObject)
             logger.warning("deposit deep-link failed tg=%s: %s", message.from_user.id, exc)
     # Welcome-Минты выдаём за РЕГУ (создание аккаунта), а не за голый /start —
     # popup'ом на первом «Начать торговлю» (см. cb_trade_start).
-    if (campaign_action and campaign_action not in {"deposit", "referral"} and settings.webapp_base
-            and _prior and _prior.get("access_token_enc")):
-        button = cabinet_mode_button(campaign_action)
+    if (campaign_action and campaign_action not in {"deposit", "referral"} and _prior
+            and _prior.get("access_token_enc") and (settings.webapp_base or campaign_action == "autotrade")):
+        button = campaign_action_button(campaign_action)
         await deliver_entry(message.bot, message.chat.id, message.from_user.id,
                             message.from_user.first_name or t("default_name"))
         await message.answer(button.text, reply_markup=InlineKeyboardMarkup(inline_keyboard=[[button]]))
@@ -902,12 +901,12 @@ async def _ensure_mints(cb: CallbackQuery) -> bool:
                                     cb.message.message_id)
 
 
-@router.callback_query(F.data == "demo:start")
+@router.callback_query(F.data.in_({"demo:start", "demo:campaign"}))
 async def cb_demo_start(cb: CallbackQuery, state: FSMContext) -> None:
     # Единый источник режима — lead.mode. Лид на РЕАЛЕ (разлочен) жмёт старую/общую кнопку
     # «ещё раз» с demo:start → ведём в реал, а не бросаем в демо.
     _lead = await get_lead(cb.from_user.id)
-    if (_lead or {}).get("mode") == "real" and await _live_ready(cb.from_user.id):
+    if cb.data != "demo:campaign" and (_lead or {}).get("mode") == "real" and await _live_ready(cb.from_user.id):
         await cb_live_start(cb, state)
         return
     await _answer_or_gift(cb)
@@ -1274,6 +1273,18 @@ def cabinet_mode_button(mode: str, lang: str | None = None) -> InlineKeyboardBut
     return InlineKeyboardButton(text=label, style="success", web_app=WebAppInfo(
         url=f"{cabinet_url(language)}&tab=trade&mode={mode}",
     ))
+
+
+def campaign_action_button(action: str, lang: str | None = None) -> InlineKeyboardButton:
+    if action == "withdraw":
+        return InlineKeyboardButton(text=t("btn_withdraw", lang=lang), callback_data="real:withdraw",
+                                    icon_custom_emoji_id=MONEY_WINGS)
+    if action == "autotrade":
+        from bot.services.channel_copy import button
+
+        return InlineKeyboardButton(text=button("demo", lang or get_current_lang()),
+                                    callback_data="demo:campaign", style="success")
+    return cabinet_mode_button(action, lang)
 
 
 def sections_app_url(lang: str | None = None) -> str:

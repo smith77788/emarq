@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS editor_post (
 CREATE INDEX IF NOT EXISTS editor_post_due ON editor_post(status,due_at);
 CREATE TABLE IF NOT EXISTS editor_funnel_policy (
  chat_id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL,
- enabled INTEGER NOT NULL DEFAULT 0, language TEXT NOT NULL DEFAULT 'ru'
+ enabled INTEGER NOT NULL DEFAULT 0, language TEXT NOT NULL DEFAULT 'ru', program TEXT
 );
 CREATE TABLE IF NOT EXISTS editor_quick_draft (
  chat_id INTEGER NOT NULL, request_id TEXT NOT NULL, post_id INTEGER NOT NULL,
@@ -39,6 +39,11 @@ CREATE TABLE IF NOT EXISTS editor_funnel_offer (
  chat_id INTEGER NOT NULL, offer_key TEXT NOT NULL, post_id INTEGER NOT NULL,
  PRIMARY KEY(chat_id,offer_key)
 );
+CREATE TABLE IF NOT EXISTS editor_bot_delivery (
+ post_id INTEGER PRIMARY KEY, last_user INTEGER NOT NULL DEFAULT 0, retry_at INTEGER NOT NULL DEFAULT 0,
+ finished INTEGER NOT NULL DEFAULT 0, delivered INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS editor_bot_mute (tg_id INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS editor_visit (
  post_id INTEGER NOT NULL, tg_id INTEGER NOT NULL, first_at INTEGER NOT NULL,
  mode TEXT,
@@ -63,6 +68,10 @@ async def init():
             await db.execute("ALTER TABLE editor_post ADD COLUMN media_type TEXT")
         if 'media_id' not in columns:
             await db.execute("ALTER TABLE editor_post ADD COLUMN media_id TEXT")
+        await db.execute("CREATE INDEX IF NOT EXISTS editor_bot_sent ON editor_post(chat_id,status,media_type,sent_at)")
+        policy_columns = {r[1] for r in await (await db.execute("PRAGMA table_info(editor_funnel_policy)")).fetchall()}
+        if "program" not in policy_columns:
+            await db.execute("ALTER TABLE editor_funnel_policy ADD COLUMN program TEXT")
         visit_columns = {r[1] for r in await (await db.execute("PRAGMA table_info(editor_visit)")).fetchall()}
         if "mode" not in visit_columns:
             await db.execute("ALTER TABLE editor_visit ADD COLUMN mode TEXT")
@@ -110,13 +119,25 @@ async def enqueue(chat_id, body, category, due_at, template_id=None, status='que
         return cur.lastrowid if cur.rowcount else None
 
 
-async def configure_funnel(chat_id, owner, enabled, language):
+async def configure_funnel(chat_id, owner, enabled, language, program=None):
     async with connection() as db:
+        await db.execute("BEGIN IMMEDIATE")
+        if program is not None and enabled and not program["review"]:
+            current = await (await db.execute(
+                "SELECT hours FROM editor_channel WHERE id=1 AND chat_id=? AND owner_id=?", (chat_id, owner),
+            )).fetchone()
+            if not current:
+                return False
+            from bot.editor.service import fill_daily_slots
+
+            hours = fill_daily_slots(current["hours"])
+            await db.execute("UPDATE editor_channel SET hours=? WHERE id=1", (hours,))
         cur = await db.execute(
-            "INSERT INTO editor_funnel_policy(chat_id,owner_id,enabled,language) "
-            "SELECT chat_id,owner_id,?,? FROM editor_channel WHERE id=1 AND chat_id=? AND owner_id=? "
+            "INSERT INTO editor_funnel_policy(chat_id,owner_id,enabled,language,program) "
+            "SELECT chat_id,owner_id,?,?,? FROM editor_channel WHERE id=1 AND chat_id=? AND owner_id=? "
             "ON CONFLICT(chat_id) DO UPDATE SET owner_id=excluded.owner_id,enabled=excluded.enabled,"
-            "language=excluded.language", (int(enabled), language, chat_id, owner),
+            "language=excluded.language,program=COALESCE(excluded.program,editor_funnel_policy.program)",
+            (int(enabled), language, json.dumps(program) if program is not None else None, chat_id, owner),
         )
         await db.commit()
         return bool(cur.rowcount)
@@ -128,7 +149,11 @@ async def funnel_policy(cfg):
             "SELECT * FROM editor_funnel_policy WHERE chat_id=? AND owner_id=?",
             (cfg["chat_id"], cfg["owner_id"]),
         )).fetchone()
-        return dict(row) if row else None
+        if not row:
+            return None
+        policy = dict(row)
+        policy["program"] = json.loads(policy["program"]) if policy["program"] else None
+        return policy
 
 
 def funnel_revision(chat_id, due_at, body, media):
@@ -168,17 +193,34 @@ async def quick_draft(cfg, request_id, body, media):
         return dict(row)
 
 
+async def slot_needs_generation(chat_id, due_at):
+    async with connection() as db:
+        row = await (await db.execute(
+            "SELECT status,template_id FROM editor_post WHERE chat_id=? AND due_at=?", (chat_id, due_at),
+        )).fetchone()
+    return row is None or (row["status"] == "queued" and row["template_id"] is not None)
+
+
 async def enqueue_funnel(cfg, due_at, body, media, *, offer=None, manual=False, expected_revision=None):
     async with connection() as db:
         await db.execute("BEGIN IMMEDIATE")
         active = await (await db.execute(
-            "SELECT 1 FROM editor_channel c LEFT JOIN editor_funnel_policy f USING(chat_id,owner_id) "
+            "SELECT f.enabled AS policy_enabled,f.language,f.program FROM editor_channel c "
+            "LEFT JOIN editor_funnel_policy f USING(chat_id,owner_id) "
             "WHERE c.id=1 AND c.enabled=1 AND (? OR f.enabled=1) AND c.chat_id=? AND c.owner_id=? "
             "AND c.timezone=? AND c.hours=?",
             (manual, cfg["chat_id"], cfg["owner_id"], cfg["timezone"], cfg["hours"]),
         )).fetchone()
         if not active:
             return None
+        program = json.loads(active["program"]) if active["program"] else None
+        if "policy" in cfg:
+            expected = cfg["policy"]
+            if (active["policy_enabled"], active["language"], program) != (
+                (expected or {}).get("enabled"), (expected or {}).get("language"), (expected or {}).get("program"),
+            ):
+                return None
+        status = "draft" if not manual and (program or {}).get("review") else "queued"
         used = None
         if offer:
             used = await (await db.execute(
@@ -198,12 +240,13 @@ async def enqueue_funnel(cfg, due_at, body, media, *, offer=None, manual=False, 
                 return queued["id"] if revision == expected_revision else None
             if funnel_revision(cfg["chat_id"], due_at, body, media) != expected_revision:
                 return None
+        category = "funnel_bonus" if selected else "funnel"
         cur = await db.execute(
             "INSERT INTO editor_post(chat_id,body,category,due_at,status,created_at,media_type,media_id)"
-            " VALUES(?,?,?,?,'queued',?,'funnel',?) ON CONFLICT(chat_id,due_at) DO UPDATE SET "
-            "body=excluded.body,category=excluded.category,media_type='funnel',media_id=excluded.media_id,"
+            " VALUES(?,?,?,?,?,?,'funnel',?) ON CONFLICT(chat_id,due_at) DO UPDATE SET "
+            "body=excluded.body,category=excluded.category,media_type='funnel',media_id=excluded.media_id,status=excluded.status,"
             "template_id=NULL WHERE editor_post.status='queued' AND editor_post.template_id IS NOT NULL",
-            (cfg["chat_id"], body, "funnel_bonus" if selected else "funnel", due_at, int(time.time()), media),
+            (cfg["chat_id"], body, category, due_at, status, int(time.time()), media),
         )
         if not cur.rowcount:
             if not manual:
@@ -347,9 +390,9 @@ def _entry_action(row, now, mode=None):
 
         if mode in allowed_destinations(spec["kind"]):
             return mode
-    if row["category"] == "funnel_bonus" and spec["expires"] > now:
+    if spec["kind"] in {"promo_bonus", "promo_reminder"} and (spec["expires"] or 0) > now:
         return "deposit"
-    if row["category"] == "funnel" and spec["kind"] in {"deposit", "referral"}:
+    if row["category"] == "funnel" and spec["kind"] in {"deposit", "referral", "withdraw", "autotrade"}:
         return spec["kind"]
     return None
 

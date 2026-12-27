@@ -35,7 +35,7 @@ SCENES = {
     "deposit": "bonus",
     "promo_bonus": "bonus", "promo_reminder": "reminder", "contest": "contest",
     "feature": "feature", "mini_app": "platform", "referral": "referral", "copy_guide": "copy_guide",
-    "market_grid": "feature",
+    "market_grid": "market-cover", "autotrade": "autotrade", "withdraw": "withdraw",
 }
 COLORS = {
     "premium": "#77F6C3", "neon": "#62F5DF", "minimal": "#E6F2EE",
@@ -84,6 +84,8 @@ class Campaign:
     button: str
     expires: int | None
     story_text: dict | None = None
+    report_image: str | None = None
+    destination: str | None = None
 
 
 def field(body, key, limit, *, required=True):
@@ -212,6 +214,13 @@ def telegram_caption(text, *, code=""):
     return f"<b>{escape(headline, quote=False)}</b>{newline}{escaped}"
 
 
+def publication_caption(campaign):
+    if campaign.report_image:
+        label, _, body = campaign.caption.partition("\n\n")
+        return f"<i>{escape(label, quote=False)}</i>\n\n{telegram_caption(body)}"
+    return telegram_caption(campaign.caption, code=campaign.badge if campaign.expires else "")
+
+
 @lru_cache(maxsize=128)
 def _font(size, weight="Bold"):
     folder = REFERENCE_FONTS if weight in REFERENCE_FACES else FONT_DIR
@@ -224,9 +233,12 @@ def _fit(draw, text, width, size, weight="Bold"):
     return _font(size, weight)
 
 
-def artwork(campaign, theme, *, creative=None, subtitle=''):
+def artwork(campaign, theme, *, creative=None, subtitle="", scene=None):
     """Overlay exact campaign text on an original 16:9 MINT scene."""
-    scene = SCENES[campaign.kind]
+    if scene is None:
+        scene = SCENES[campaign.kind]
+        if campaign.kind == "deposit" and creative is not None and creative % 4 in {2, 3}:
+            scene = "deposit-aurora"
     with Image.open(ART_DIR / f"{scene}.jpg") as source:
         image = source.convert("RGB")
     width, height = image.size
@@ -272,15 +284,15 @@ def artwork(campaign, theme, *, creative=None, subtitle=''):
         if campaign.kind != "mini_app" and campaign.badge:
             draw.text((x, 158), campaign.badge, font=_font(26, "SemiBold"), fill=accent, anchor="lt")
         title_size = 82
-        title_weight = "SemiBold" if campaign.kind == "deposit" else "Medium"
+        title_weight = "SemiBold" if campaign.kind in {"deposit", "withdraw", "autotrade"} else "Medium"
         lines = wrap(draw, campaign.headline, 532, _font(title_size, title_weight))
         while title_size > 38 and len(lines) > 3:
             title_size -= 4
             lines = wrap(draw, campaign.headline, 532, _font(title_size, title_weight))
-        top = (210 if subtitle else 285) - (len(lines) - 2) * 44
+        top = 226 if subtitle else 285 - (len(lines) - 2) * 44
         for i, line in enumerate(lines):
             is_accent = i == len(lines) - 1 and len(lines) > 1
-            face = "BoldItalic" if is_accent and campaign.kind in {"feature", "mini_app", "copy_guide"} else title_weight
+            face = "BoldItalic" if is_accent and campaign.kind in {"feature", "mini_app", "copy_guide", "market_grid"} else title_weight
             draw.text((x, top + i * (title_size - 4)), line, font=_fit(draw, line, 532, title_size, face),
                       fill=accent if is_accent else white, anchor="lt")
         if subtitle:
