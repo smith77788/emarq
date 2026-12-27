@@ -22,7 +22,7 @@ const SECTIONS=[
  {id:"push",group:G_WORK,icon:"📣",label:"Рассылки",desc:"Сообщение сегменту лидов: проба себе, запуск, история.",draw:push},
  {id:"content",group:G_CONTENT,icon:"✦",label:"Content Studio",desc:"Визуальные форматы, автогенерация черновиков и расписание.",draw:contentStudio},
  {id:"profit",group:G_CONTENT,icon:"📊",label:"Profit Studio",desc:"Карточки Binodex из сделок реального счёта, отчёты и ручные иллюстрации.",draw:profitStudio},
- {id:"chan",group:G_CONTENT,icon:"📰",label:"Канал",desc:"Очередь публикаций и пауза постинга.",staff:true,draw:chan},
+ {id:"chan",group:G_CONTENT,icon:"📰",label:"Канал",desc:"Расписание, публикации и доставка в канал и бот.",staff:true,draw:chan},
  {id:"links",group:G_CONTENT,icon:"🔗",label:"Ссылки",desc:"Менеджер, реф-ссылка, пополнение, канал. Меняются сразу, без деплоя.",draw:links},
  {id:"stats",group:G_DATA,icon:"📈",label:"Статистика",desc:"Депозиты по постбэкам, 14 дней, воронка и Partner API Binodex.",draw:stats},
  {id:"flags",group:G_MANAGE,icon:"🎛",label:"Тумблеры",desc:"Автоматические пуши лидам и стоп-кран.",draw:flags},
@@ -260,7 +260,17 @@ async function sys(v){const s=await api("system");const up=s.uptime_s;
  v.querySelector("#bkp").onclick=async()=>{if(!await ask("Отправить копию базы тебе в личку бота? В ней email лидов."))return;const r=await api("backup");if(r.ok)toast("Копия отправлена")}}
 
 // ─────────── Канал ───────────
-let CH_QUEUE={page:0,history:false}, CH_TAB="publish";
+let CH_QUEUE={page:0,history:false}, CH_TAB="publish", CH_LIBRARY="actions", CH_DAY="";
+const CHANNEL_LIBRARY=[
+ ["actions","Действия",[["deposit","Внести депозит","Пополнение счёта"],["withdraw","Вывести средства","Путь к форме вывода"],["referral","Пригласить друзей","Реферальная программа"],["mini_app","Открыть MINT","Приложение в Telegram"]]],
+ ["trading","Торговля",[["series","Серия сделок","Карточки закрытий"],["daystats","Итоги дня","График и статистика"],["weekstats","Итоги недели","График и статистика"],["autotrade","Автотрейд","Запуск через бота"],["copy","Копитрейдинг","Инструкция по шагам"],["markets","Четыре рынка","Обзор с кнопками"]]],
+ ["offers","Акции",[["bonus","Бонус на депозит","Процент, код и условия"],["reminder","Последние часы","Напоминание перед окончанием"],["contest","Торговый турнир","Призовой фонд и участие"]]],
+];
+const CHANNEL_PLANS=[
+ ["intro","Знакомство с MINT",["mini_app","markets","autotrade","copy","referral","deposit"]],
+ ["trading","Вовлечение в торговлю",["series","autotrade","markets","copy","daystats","deposit","weekstats"]],
+ ["funding","Пополнение и возврат",["mini_app","deposit","withdraw","autotrade","copy","referral","bonus"]],
+];
 async function chan(v,active=()=>true){
  const d=await api("channel",CH_QUEUE),owner=ME.role==="owner";if(!active())return;
  if(!d.connected){v.innerHTML=owner?'<div class="card ps-fields"><label>Канал<input id="chTarget" placeholder="@username или -100…"></label><div class="mut">Добавь бота администратором с правом публикации. Автопостинг при подключении не включается.</div><button id="chConnect">Подключить канал</button></div>':'<div class="card empty">Канал не подключён</div>';if(owner)v.querySelector("#chConnect").onclick=async()=>{const r=await api("channel_connect",{target:v.querySelector("#chTarget").value});if(r.ok)go("chan")};return}
@@ -281,34 +291,58 @@ async function chan(v,active=()=>true){
  const program=d.funnel?.program;
  let flow=[...(program?.topics||d.funnel?.defaults||Object.keys(topics))];
  const canSend=canPublish&&Boolean(delivery.next);
- v.innerHTML=`<div class="card ps-fields"><div class="row"><div class="t"><b>${esc(d.title)}</b><div class="mut">${esc(d.hours)} · ${esc(d.timezone)}</div></div><label class="sw"><input type="checkbox" id="ce" aria-label="Включить отправку в канал" ${d.enabled?"checked":""}><span></span></label></div>
- <div class="ch-status" data-mode="${esc(delivery.mode)}"><b>${esc(status)}</b><div class="mut">${esc(description)}</div>
- <dl><div><dt>Канал сегодня</dt><dd>${d.today?.channel??0} из ${d.today?.scheduled??0}</dd></div>
- <div><dt>Доставлено в личку</dt><dd>${d.today?.dm??0}${d.today?.dm_failed?` · ${d.today.dm_failed} ошибок`:""}</dd></div>
- <div><dt>Ближайший слот</dt><dd>${esc(delivery.next||"—")}</dd></div><div><dt>Последняя отправка</dt><dd>${esc(delivery.last||"—")}</dd></div></dl></div>
+ const plan=d.today?.scheduled||0, posted=d.today?.channel||0;
+ const progress=plan?Math.min(100,Math.round(posted/plan*100)):0;
+ const dmReady=Boolean(program?.feed_since);
+ const formatCount=new Intl.NumberFormat("ru");
+ const stageButton=(group,key,label,hint)=>{
+  const off=group==="offers"&&!d.funnel?.offers?.[key];
+  return `<button class="ch-library-item" data-quick-kind="${key}" aria-pressed="false" ${off?"disabled":""}>
+   <strong>${esc(label)}</strong><span>${off?(key==="reminder"?"В последние три часа акции":"Нет действующих условий"):esc(hint)}</span>
+  </button>`;
+ };
+ v.innerHTML=`<header class="ch-console">
+ <div class="ch-console-top">
+   <div><div class="ch-console-state" data-mode="${esc(delivery.mode)}">${esc(status)}</div><h2>${esc(d.title)}</h2></div>
+   <label class="sw"><input type="checkbox" id="ce" aria-label="Включить отправку в канал" ${d.enabled?"checked":""}><span></span></label>
  </div>
+ <p class="ch-console-description">${esc(description)}</p>
+ <div class="ch-overview">
+   <div class="ch-overview-tile"><span>Канал сегодня</span><strong>${posted}<small> / ${plan}</small></strong><progress value="${progress}" max="100" aria-label="Выполнено ${progress}% дневного плана"></progress></div>
+   <div class="ch-overview-tile"><span>Доставлено в личку</span><strong>${formatCount.format(d.today?.dm||0)}</strong><small>${d.today?.dm_failed?`${formatCount.format(d.today.dm_failed)} ошибок`:dmReady?"Рассылка включена":"Рассылка выключена"}</small></div>
+ </div>
+ <div class="ch-console-bottom"><span>Следующий выпуск <b>${esc(delivery.next||"—")}</b></span><span>${esc(d.timezone)}</span></div>
+ </header>
  ${owner?`<nav class="ch-tabs" aria-label="Разделы канала">
  ${[["publish","Публикация"],["queue","Очередь"],["settings","Настройки"]].map(([key,label])=>
   `<button class="ghost" data-channel-tab="${key}" aria-pressed="${CH_TAB===key}">${label}</button>`).join("")}</nav>
  <section data-channel-panel="publish" ${CH_TAB==="publish"?"":"hidden"}>
- <div class="card ps-fields ch-quick"><h2>Быстрая публикация</h2>
- <button class="ch-quick-primary" data-quick-kind="deposit"><strong>Пост о пополнении</strong><span>Баннер, текст и кнопка «Внести депозит»</span></button>
- <div class="ch-quick-grid">
-   ${Object.entries(topics).filter(([key])=>key!=="deposit").map(([key,label])=>
-    `<button class="ghost" data-quick-kind="${esc(key)}">${esc(label)}</button>`).join("")}
-   <button class="ghost" data-quick-kind="bonus">Бонус к депозиту</button>
+ <div class="ch-compose">
+  <div class="card ps-fields ch-quick"><div class="ch-section-head"><h2>Новый выпуск</h2><span>Тип публикации</span></div>
+   <nav class="ch-library-nav" aria-label="Типы публикаций">${CHANNEL_LIBRARY.map(([key,label])=>
+    `<button class="ghost" data-library="${key}" aria-pressed="${CH_LIBRARY===key}">${esc(label)}</button>`).join("")}</nav>
+   ${CHANNEL_LIBRARY.map(([key,,items])=>`<div class="ch-library-grid" data-library-panel="${key}" ${CH_LIBRARY!==key?"hidden":""}>
+    ${items.map(([topic,label,hint])=>stageButton(key,topic,label,hint)).join("")}</div>`).join("")}
+   <div id="chQuickStatus" class="mut" role="status"></div>
+  </div>
+  <div id="chQuickPanel" class="card ps-fields ch-quick ch-compose-preview" hidden>
+   <div class="ch-section-head"><h2>Предпросмотр</h2><button class="ghost sm" id="chQuickVariant">Другой вариант</button></div>
+   <div id="chQuickPreview" class="ch-post-preview" hidden></div>
+   <details id="chQuickEdit" hidden><summary>Изменить текст</summary><div class="ps-fields ch-queue-schedule">
+    <label>Текст публикации<textarea id="chQuickCaption" maxlength="950" rows="5"></textarea></label>
+    <button class="ghost" id="chQuickApprove">Обновить предпросмотр</button>
+   </div></details>
+   <label>Куда отправить<select id="chQuickAudience"><option value="channel">Только канал</option>
+     <option value="bot">Только в бот</option><option value="both">Канал и личка пользователей</option></select></label>
+   <div class="ch-quick-grid"><button class="ghost" id="chQuickTest">Отправить себе</button><button class="ghost" id="chQuickSave">Сохранить черновик</button></div>
+   <button id="chQuickSend" ${canPublish?"":"disabled"}>Опубликовать</button>
+   <details><summary>Запланировать</summary><div class="ps-fields ch-queue-schedule">
+    <label>Дата и время · ${esc(d.timezone)}<input id="chQuickWhen" type="datetime-local"></label>
+    <button class="ghost" id="chQuickSchedule">Поставить в расписание</button>
+   </div></details>
+   ${canPublish?"":`<div class="mut">${delivery.mode==="halted"?"Включён общий стоп-кран.":"Отправка в канал приостановлена."} Черновики и тестовая отправка доступны.</div>`}
+  </div>
  </div>
- <div id="chQuickStatus" class="mut" role="status"></div>
- <div id="chQuickPanel" class="ps-fields" hidden>
-  <div id="chQuickPreview" class="ch-post-preview" hidden></div>
-  <details id="chQuickEdit" hidden><summary>Изменить текст</summary><div class="ps-fields ch-queue-schedule">
-   <label>Текст публикации<textarea id="chQuickCaption" maxlength="950" rows="5"></textarea></label>
-   <button class="ghost" id="chQuickApprove">Обновить предпросмотр</button>
-  </div></details>
-  <div class="ch-quick-grid"><button id="chQuickSend" ${canPublish?"":"disabled"}>Опубликовать сейчас</button><button class="ghost" id="chQuickSave">Сохранить черновик</button></div>
-  <button class="ghost sm" id="chQuickVariant">Другой вариант</button>
-  ${canPublish?"":`<div class="mut">${esc(status)}. Черновик можно сохранить.</div>`}
- </div></div>
  <details class="card ch-secondary"><summary>Следующий пост по расписанию</summary><div class="ps-fields ch-queue-schedule">
  <button class="ghost" id="chPreviewNext">Предпросмотр следующего поста</button>
  <div id="chNextPanel" class="ps-fields" hidden>
@@ -323,9 +357,19 @@ async function chan(v,active=()=>true){
  <label>Что делать по расписанию<select id="chFunnelMode"><option value="off">Ручной режим</option><option value="review">Готовить черновики</option><option value="auto">Публиковать автоматически</option></select></label>
  <label class="ps-trade"><input id="chFlowDM" type="checkbox" ${program?.feed!==false?"checked":""}><span>В режиме автопилота дублировать выпуски в личку пользователям бота</span></label>
  <label>Язык публикаций<select id="chFunnelLang"><option value="ru">Русский</option><option value="en">English</option></select></label>
- <div><b>Порядок тем</b><p class="mut">Каждый слот берёт следующую тему. Серии и отчёты генерируются как учебные симуляции с явной пометкой.</p></div>
+ <div class="ch-section-head"><h3>Последовательность тем</h3></div>
+ <div class="ch-plans">${CHANNEL_PLANS.map(([id,label])=>`<button class="ghost sm" type="button" data-channel-plan="${id}">${esc(label)}</button>`).join("")}</div>
  <ol id="chFlow" class="ch-flow"></ol>
  <label>Добавить тему<select id="chFlowAdd"></select></label>
+ <details class="ch-slot-rules"><summary>Правила по времени</summary>
+ <p class="mut">Закрепи тему за временем или оставь очередность. Отдельный выпуск можно отправлять только в канал.</p>
+ <div class="ch-clock-list">${d.hours.split(",").map(hour=>`<div class="ch-clock" data-clock="${esc(hour)}">
+   <time>${esc(hour)}</time>
+   <label>Тема<select data-slot-topic><option value="">Из последовательности</option>${Object.entries(topics).map(([key,label])=>
+    `<option value="${esc(key)}">${esc(label)}</option>`).join("")}</select></label>
+   <label>Получатели<select data-slot-audience><option value="default">По общим настройкам</option><option value="channel">Только канал</option>
+    <option value="bot">Только в бот</option><option value="both">Канал и личка</option></select></label>
+ </div>`).join("")}</div></details>
  <label class="ps-trade"><input id="chFlowOffers" type="checkbox" ${program?.offers!==false?"checked":""}><span>Подставлять действующий бонус в подходящий слот один раз за акцию</span></label>
  <details id="chContest"><summary>Условия турнира</summary><div class="ps-fields ch-queue-schedule">
   <label class="ps-trade"><input id="chContestEnabled" type="checkbox" ${program?.contest?"checked":""}><span>Есть действующий турнир</span></label>
@@ -354,7 +398,7 @@ async function chan(v,active=()=>true){
  const editable=p=>["queued","draft","failed"].includes(p.status);
  const when=p=>p.local?p.local.replace("T"," "):dt(p.due_at);
  v.querySelector("#chQueueRows").innerHTML=d.posts.map(p=>`<div class="ps-fields ch-queue-post" data-post="${p.id}">
-  <div><b>#${p.id}</b> · ${esc(statusNames[p.status]||p.status)} · ${esc(when(p))}</div>
+  <div><b>#${p.id}</b> · ${esc(statusNames[p.status]||p.status)} · ${esc(when(p))}${p.audience==="bot"?" · Только в бот":p.audience==="both"?" · Канал и личка":""}</div>
   <div class="ps-body">${esc(p.preview||"Слот пропущен по решению редактора.")}</div>
   ${owner&&p.media_type==="funnel"&&!current.history?`<button class="ghost" data-funnel-preview="${p.id}">Показать баннер и кнопки</button><div class="ch-post-preview" hidden></div>`:""}
   ${owner&&editable(p)?`<div class="line">${["series","daystats","weekstats"].includes(p.format)?"":'<button data-op="edit" class="ghost">Редактировать</button>'}<button data-op="cancel" class="ghost">Отменить</button></div>
@@ -364,10 +408,23 @@ async function chan(v,active=()=>true){
     <button data-op="schedule" class="ghost">Сохранить время</button></div></details>`:""}
   ${owner&&p.status==="uncertain"?'<button data-op="resolve" class="ghost">Проверено, убрать из очереди</button>':""}
   <div class="ps-fields" data-editor hidden></div></div>`).join("")||'<div class="mut">Публикаций нет</div>';
- v.querySelector("#chUpcoming").innerHTML=d.upcoming?.length?`<h2>Автоплан на 7 дней</h2><div class="card">${d.upcoming.map(p=>
-  `<div class="ps-fields ch-queue-post" data-slot="${p.slot}"><div><b>${esc(p.topic||p.title)}</b><div class="mut">${esc(p.when)}</div></div>
-  ${owner?`<div class="line"><button class="ghost" data-op="preview_slot">Смотреть</button><button class="ghost" data-op="prepare_slot">Редактировать</button><button class="ghost" data-op="cancel_slot">Пропустить</button></div>
-  <div class="ch-post-preview" hidden></div><div class="ps-fields" data-editor hidden></div>`:""}</div>`).join("")}</div>`:"";
+ const calendar=v.querySelector("#chUpcoming");
+ const days=[...new Set((d.upcoming||[]).map(p=>p.day))];
+ if(!days.includes(CH_DAY))CH_DAY=days[0]||"";
+ const dayCaption=day=>new Date(day+"T12:00:00Z").toLocaleDateString("ru",{weekday:"short",day:"numeric",month:"short",timeZone:"UTC"});
+ calendar.innerHTML=days.length?`<h2>План на неделю</h2>
+  <nav class="ch-calendar-nav" aria-label="День публикаций">${days.map(day=>`<button class="ghost" data-calendar-day="${esc(day)}" aria-pressed="${day===CH_DAY}">${esc(dayCaption(day))}</button>`).join("")}</nav>
+  <div class="card ch-calendar-list">${d.upcoming.map(p=>
+    `<div class="ps-fields ch-queue-post ch-calendar-slot" data-slot="${p.slot}" data-slot-day="${esc(p.day)}" ${p.day!==CH_DAY?"hidden":""}>
+      <div class="ch-slot-heading"><time>${esc(p.when.split(" ").at(-1))}</time><div><b>${esc(p.topic||p.title)}</b><small>${p.audience==="bot"?"Только в бот":p.audience==="both"||(dmReady&&!p.channel_only)?"Канал и личка":"Канал"}</small></div></div>
+      ${owner?`<div class="ch-slot-actions"><button class="ghost sm" data-op="preview_slot">Смотреть</button>
+      <button class="ghost sm" data-op="prepare_slot">Редактировать</button><button class="ghost sm" data-op="cancel_slot">Пропустить</button></div>
+      <div class="ch-post-preview" hidden></div><div class="ps-fields" data-editor hidden></div>`:""}</div>`).join("")}</div>`:"";
+ calendar.querySelectorAll("[data-calendar-day]").forEach(button=>button.onclick=()=>{
+  CH_DAY=button.dataset.calendarDay;
+  calendar.querySelectorAll("[data-calendar-day]").forEach(item=>item.setAttribute("aria-pressed",String(item===button)));
+  calendar.querySelectorAll("[data-slot-day]").forEach(row=>row.hidden=row.dataset.slotDay!==CH_DAY);
+ });
  function reloadQueue(page=current.page,history=current.history){
   CH_QUEUE={page,history};render();
  }
@@ -388,10 +445,21 @@ async function chan(v,active=()=>true){
   v.querySelectorAll("[data-channel-tab]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.channelTab===key)));
  }
  v.querySelectorAll("[data-channel-tab]").forEach(button=>button.onclick=()=>showTab(button.dataset.channelTab));
+ v.querySelectorAll("[data-library]").forEach(button=>button.onclick=()=>{
+  CH_LIBRARY=button.dataset.library;
+  v.querySelectorAll("[data-library]").forEach(item=>item.setAttribute("aria-pressed",String(item===button)));
+  v.querySelectorAll("[data-library-panel]").forEach(panel=>panel.hidden=panel.dataset.libraryPanel!==CH_LIBRARY);
+ });
  v.querySelector("#chZone").value=d.timezone;v.querySelector("#chHours").value=d.hours;
  v.querySelector("#chFunnelLang").value=d.funnel?.language||"ru";
  const flowList=v.querySelector("#chFlow"), flowAdd=v.querySelector("#chFlowAdd"), flowSave=v.querySelector("#chFunnelSave");
  const flowMode=v.querySelector("#chFunnelMode"), contestEnabled=v.querySelector("#chContestEnabled");
+ const slotRules=[...v.querySelectorAll("[data-clock]")];
+ for(const row of slotRules){
+  const rule=program?.slots?.[row.dataset.clock];
+  row.querySelector("[data-slot-topic]").value=rule?.topic||"";
+  row.querySelector("[data-slot-audience]").value=rule?.audience||(rule?.channel_only?"channel":"default");
+ }
  const contestFields=v.querySelector("#chContestFields");
  const contestInputs=[...contestFields.querySelectorAll("[data-contest]")];
  const contest=program?.contest;
@@ -427,6 +495,11 @@ async function chan(v,active=()=>true){
   });
  }
  drawFlow();
+ v.querySelectorAll("[data-channel-plan]").forEach(button=>button.onclick=()=>{
+  const plan=CHANNEL_PLANS.find(([key])=>key===button.dataset.channelPlan);
+  flow=plan[2].filter(key=>key in topics);
+  drawFlow();
+ });
  flowAdd.onchange=()=>{if(flowAdd.value){const added=flowAdd.value;flow.push(added);drawFlow()}};
  flowSave.onclick=async()=>{
   const mode=flowMode.value,enabled=mode!=="off";
@@ -442,17 +515,23 @@ async function chan(v,active=()=>true){
    }
    contestData.expires=deadline.toISOString();
   }
+  const slots=Object.fromEntries(slotRules.map(row=>{
+   const audience=row.querySelector("[data-slot-audience]").value;
+   return [row.dataset.clock,{topic:row.querySelector("[data-slot-topic]").value||null,
+    channel_only:audience==="channel",...(["bot","both"].includes(audience)?{audience}:{})}];
+  }));
   flowSave.disabled=true;
   try{
    const r=await api("channel_funnel",{enabled,language:v.querySelector("#chFunnelLang").value,
-    program:{topics:flow,offers:v.querySelector("#chFlowOffers").checked,review:mode==="review",contest:contestData,feed:v.querySelector("#chFlowDM").checked}});
+    program:{topics:flow,offers:v.querySelector("#chFlowOffers").checked,review:mode==="review",
+     contest:contestData,feed:v.querySelector("#chFlowDM").checked,slots}});
    if(r.ok&&active()){toast("Воронка сохранена");go("chan")}
-  } finally {flowSave.disabled=!flow.length}
+  }catch(err){if(active())toast(err.message)}finally{flowSave.disabled=!flow.length}
  };
  function showChannelPost(out,post){
   if(!post)return;
   const picture=(png,index)=>`<img alt="Карточка ${index+1}" src="data:image/jpeg;base64,${esc(png)}">`;
-  const actions=labels=>`<div class="ch-preview-actions">${labels.map(text=>`<span>${esc(text)}</span>`).join("")}</div>`;
+  const actions=(labels,styles=post.button_styles||[])=>`<div class="ch-preview-actions">${labels.map((text,i)=>`<span data-style="${esc(styles[i]||"success")}">${esc(text)}</span>`).join("")}</div>`;
   const cover=`<div class="ch-preview-images">${picture(post.images[0],0)}</div>`;
   const heading=`<h3>${esc(post.title)}</h3>`, intro=`<p>${esc(post.intro)}</p>`, footer=post.footer?`<blockquote>${esc(post.footer)}</blockquote>`:"";
   if(post.format==="copy_guide"){
@@ -464,12 +543,8 @@ async function chan(v,active=()=>true){
     `${actions([post.buttons[i]])}<blockquote>${esc(detail)}</blockquote>`).join(""):actions(post.buttons);
    out.innerHTML=`<div class="ch-rich-preview">${heading}${intro}${slides}${markets}${footer}</div>`;
   }else{
-   const report=["series","daystats","weekstats"].includes(post.format);
-   const lines=post.caption.split("\n");
-   const label=report?`<small class="ch-report-label">${esc(lines.shift())}</small>`:"";
-   if(report&&!lines[0])lines.shift();
-   const [headline,...body]=lines;
-   out.innerHTML=`${cover}<div class="ps-body">${label}<strong>${esc(headline)}</strong>${esc("\n"+body.join("\n"))}</div>${actions(post.buttons)}`;
+   const [headline,...body]=post.caption.split("\n");
+   out.innerHTML=`${cover}<div class="ps-body"><strong>${esc(headline)}</strong>${esc("\n"+body.join("\n"))}</div>${actions(post.buttons)}`;
   }
   if(post.note)out.insertAdjacentHTML("afterbegin",`<p class="mut">${esc(post.note)}</p>`);
   out.hidden=false;
@@ -477,14 +552,25 @@ async function chan(v,active=()=>true){
  const quickPanel=v.querySelector("#chQuickPanel"), quickEdit=v.querySelector("#chQuickEdit");
  const quickCaption=v.querySelector("#chQuickCaption"), quickSend=v.querySelector("#chQuickSend"), quickSave=v.querySelector("#chQuickSave");
  const quickStatus=v.querySelector("#chQuickStatus"), quickApprove=v.querySelector("#chQuickApprove");
+ const quickAudience=v.querySelector("#chQuickAudience"), quickTest=v.querySelector("#chQuickTest");
+ const quickSchedule=v.querySelector("#chQuickSchedule"), quickWhen=v.querySelector("#chQuickWhen");
  let quick=null, quickBusy=false;
  function quickControls(){
   const dirty=quick&&!quickEdit.hidden&&quickCaption.value!==quick.post.caption;
-  quickSend.disabled=quickBusy||!canPublish||!quick||dirty;
+  const quickCanSend=quick?.audience==="bot"?delivery.mode!=="halted":canPublish;
+  quickSend.disabled=quickBusy||!quickCanSend||!quick||dirty;
+  quickSchedule.disabled=quickBusy||!quick||dirty||!quickWhen.value;
   quickSave.disabled=quickBusy||!quick||dirty;
+  quickTest.disabled=quickBusy||!quick||dirty;
+  quickAudience.disabled=quickBusy||!quick||dirty;
+  v.querySelector("#chQuickVariant").disabled=quickBusy||!quick||dirty;
   quickApprove.disabled=quickBusy||!dirty;
   quickPanel.setAttribute("aria-busy",String(quickBusy));
-  v.querySelectorAll("[data-quick-kind],#chQuickVariant").forEach(button=>button.disabled=quickBusy);
+  v.querySelectorAll("[data-quick-kind]").forEach(button=>{
+   const kind=button.dataset.quickKind;
+   button.disabled=quickBusy||(["bonus","reminder","contest"].includes(kind)&&!d.funnel?.offers?.[kind]);
+   button.setAttribute("aria-pressed",String(quick?.kind===kind));
+  });
  }
  async function openQuick(kind, changes={}){
   if(quickBusy)return;
@@ -492,37 +578,57 @@ async function chan(v,active=()=>true){
   if(!changes.request_id){quick=null;quickPanel.hidden=true;quickEdit.open=false}
   try{
    const r=await api("channel_quick",{op:"preview",kind,...changes});
-   if(!active()||r.error)return;
+   if(!active())return;
+   if(r.error){if(quick)quickAudience.value=quick.audience;return}
    quick={...r,kind,captionApproved:"caption" in changes};
+   quickAudience.value=r.audience;
    quickCaption.value=r.post.caption;
    quickEdit.hidden=["copy_guide","market_grid","series","daystats","weekstats","promo_bonus","promo_reminder","contest"].includes(r.post.format);
    showChannelPost(v.querySelector("#chQuickPreview"),r.post);
    quickPanel.hidden=false;
+   if(!changes.request_id&&window.matchMedia("(max-width: 759px)").matches){
+    quickPanel.scrollIntoView({block:"start"});
+   }
   }catch(err){if(active())toast(err.message)}finally{quickBusy=false;quickStatus.textContent="";quickControls()}
  }
  v.querySelectorAll("[data-quick-kind]").forEach(button=>button.onclick=()=>openQuick(button.dataset.quickKind));
- v.querySelector("#chQuickVariant").onclick=()=>{if(quick)openQuick(quick.kind,{previous_request_id:quick.request_id})};
+ v.querySelector("#chQuickVariant").onclick=()=>{if(quick)openQuick(quick.kind,{previous_request_id:quick.request_id,audience:quick.audience})};
+ quickAudience.onchange=()=>{if(quick)openQuick(quick.kind,{request_id:quick.request_id,audience:quickAudience.value,
+  ...(quick.captionApproved?{caption:quick.post.caption}:{})})};
  quickCaption.oninput=quickControls;
- quickApprove.onclick=()=>{if(quick)openQuick(quick.kind,{request_id:quick.request_id,caption:quickCaption.value})};
+ quickApprove.onclick=()=>{if(quick)openQuick(quick.kind,{request_id:quick.request_id,caption:quickCaption.value,audience:quick.audience})};
  async function finishQuick(op){
   const shown=quick;
   if(!shown||quickBusy)return;
+  const when=quickWhen.value;
+  if(op==="schedule"&&!when)return;
   quickBusy=true;quickControls();
   try{
-   if(op==="send"&&!await ask(`Опубликовать этот пост в «${shown.channel}»${program?.feed_since?" и разослать в бот":""}?`))return;
+   const target=shown.audience==="bot"?"в личку пользователям бота":
+    `в «${shown.channel}»${shown.audience==="both"?" и в личку пользователям бота":""}`;
+   if(op==="send"&&!await ask(`Отправить этот выпуск ${target}?`))return;
    if(!active())return;
-   const data={op,kind:shown.kind,request_id:shown.request_id,revision:shown.revision};
+   const data={op:op==="schedule"?"save":op,kind:shown.kind,request_id:shown.request_id,revision:shown.revision,audience:shown.audience};
    if(shown.captionApproved)data.caption=shown.post.caption;
    const r=await api("channel_quick",data);
    if(!active()||!r.ok)return;
-   if(op==="save"){CH_TAB="queue";CH_QUEUE={page:0,history:false}}
+   if(op==="test"){toast("Тестовый выпуск отправлен тебе в бот");return}
+   if(op==="schedule"){
+    const planned=await api("channel_queue_action",{op:"schedule",id:r.id,when});
+    if(!active()||!planned.ok)return;
+   }
+   if(op==="save"||op==="schedule"){CH_TAB="queue";CH_QUEUE={page:0,history:false}}
    else CH_TAB="publish";
-   toast(op==="send"?"Публикация отправлена":"Черновик сохранён");
+   toast(op==="schedule"?"Выпуск запланирован":op==="send"?
+    (shown.audience==="bot"?"Выпуск передан в рассылку":"Публикация отправлена"):"Черновик сохранён");
    render();
   }catch(err){if(active())toast(err.message)}finally{quickBusy=false;quickControls()}
  }
  quickSend.onclick=()=>finishQuick("send");
  quickSave.onclick=()=>finishQuick("save");
+ quickTest.onclick=()=>finishQuick("test");
+ quickWhen.oninput=quickControls;
+ quickSchedule.onclick=()=>finishQuick("schedule");
  const panel=v.querySelector("#chNextPanel"), send=v.querySelector("#chPublishNext");
  let next=null;
  v.querySelector("#chPreviewNext").onclick=async e=>{

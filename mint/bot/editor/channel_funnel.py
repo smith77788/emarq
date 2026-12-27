@@ -181,14 +181,15 @@ TOPICS = {
     "deposit": "Пополнение",
     "withdraw": "Вывод средств",
     "referral": "Приглашения и награды",
-    "series": "Серия сделок · симуляция",
-    "daystats": "Итоги дня · симуляция",
-    "weekstats": "Итоги недели · симуляция",
+    "series": "Серия сделок",
+    "daystats": "Итоги дня",
+    "weekstats": "Итоги недели",
+    "bonus": "Бонус на депозит",
     "contest": "Турнир",
     "reminder": "Бонус · последние часы",
 }
 REPORTS = frozenset({"series", "daystats", "weekstats"})
-DEFAULT_TOPICS = tuple(topic for topic in TOPICS if topic not in {"contest", "reminder"})
+DEFAULT_TOPICS = tuple(topic for topic in TOPICS if topic not in {"bonus", "contest", "reminder"})
 
 
 PRODUCT_POSTS = {
@@ -222,7 +223,7 @@ PRODUCT_POSTS = {
 def program_campaign(topic, language, edition):
     if topic == "contest":
         topic = "markets"
-    if topic == "reminder":
+    if topic in {"bonus", "reminder"}:
         topic = "deposit"
     if topic in REPORTS:
         # The actual card is only available after the source trades close.
@@ -358,7 +359,9 @@ def packed(campaign, rotation):
                        "expires": campaign.expires, "rotation": rotation,
                        **({"story_text": campaign.story_text} if campaign.story_text else {}),
                        **({"report_image": campaign.report_image} if campaign.report_image else {}),
-                       **({"destination": campaign.destination} if campaign.destination else {})}, ensure_ascii=False)
+                       **({"destination": campaign.destination} if campaign.destination else {}),
+                       **({"channel_only": True} if campaign.channel_only else {}),
+                       **({"audience": campaign.audience} if campaign.audience else {})}, ensure_ascii=False)
 
 
 def unpack(post):
@@ -366,6 +369,10 @@ def unpack(post):
     date = payload.pop("date", None)
     rotation = payload.pop("rotation")
     caption = post["body"]
+    if payload.get("report_image"):
+        caption = caption.removeprefix("Учебный пример · симуляция\n\n").removeprefix(
+            "Training example · simulation\n\n",
+        )
     if date:
         language = payload["language"]
         label = "Запись" if language == "ru" else "Edition"
@@ -430,32 +437,15 @@ async def enqueue_due(cfg, language, now):
     return None
 
 
-def plan_slot(cfg, language, now, slot, *, manual=False):
-    at, index = slot
+def slot_override(cfg, slot):
     program = (cfg.get("policy") or {}).get("program") or {}
-    campaign, rotation = editorial(language, at, index, len(cfg["hours"].split(",")), program.get("topics", ()))
-    # An active offer can take one suitable slot, then the sequence resumes.
-    topic = slot_topic(cfg, slot)
-    if topic == "contest":
-        offer = live_contest(program, language, max(at, now) if manual else at)
-    elif topic == "reminder":
-        offer = live_offer(at, language, reminder=True)
-        if manual and offer and not live_offer(now, language, reminder=True):
-            offer = None
-    else:
-        eligible = program.get("offers", True) and campaign.kind in {"deposit", "feature", "market_grid"}
-        offer = live_offer(at, language) if eligible else None
-        if manual and offer and not live_offer(now, language):
-            offer = None
-    alternative = None
-    if offer:
-        promo, key = offer
-        alternative = (key, promo.caption, packed(promo, rotation))
-    return {"body": campaign.caption, "media_id": packed(campaign, rotation)}, alternative
-
+    return program.get("slots", {}).get(slot[0].strftime("%H:%M"), {})
 
 
 def slot_topic(cfg, slot):
+    override = slot_override(cfg, slot)
+    if override.get("topic"):
+        return override["topic"]
     topics = ((cfg.get("policy") or {}).get("program") or {}).get("topics")
     if not topics:
         return None
@@ -464,12 +454,48 @@ def slot_topic(cfg, slot):
     return topics[rotation % len(topics)]
 
 
+def plan_slot(cfg, language, now, slot, *, manual=False):
+    at, index = slot
+    program = (cfg.get("policy") or {}).get("program") or {}
+    override = slot_override(cfg, slot)
+    topic = slot_topic(cfg, slot)
+    if override.get("topic"):
+        rotation = at.date().toordinal() + index * 137
+        campaign = program_campaign(topic, language, rotation)
+    else:
+        campaign, rotation = editorial(language, at, index, len(cfg["hours"].split(",")), program.get("topics", ()))
+    channel_only = bool(override.get("channel_only"))
+    audience = override.get("audience")
+    campaign = replace(campaign, channel_only=channel_only, audience=audience)
+    # An active offer can take one compatible rotating slot.
+    if topic == "contest":
+        offer = live_contest(program, language, max(at, now) if manual else at)
+    elif topic in {"bonus", "reminder"}:
+        reminder = topic == "reminder"
+        offer = live_offer(at, language, reminder=reminder)
+        if manual and offer and not live_offer(now, language, reminder=reminder):
+            offer = None
+    else:
+        eligible = (program.get("offers", True) and not override.get("topic")
+                    and campaign.kind in {"deposit", "feature", "market_grid"})
+        offer = live_offer(at, language) if eligible else None
+        if manual and offer and not live_offer(now, language):
+            offer = None
+    alternative = None
+    if offer:
+        promo, key = offer
+        alternative = (key, promo.caption, packed(replace(promo, channel_only=channel_only, audience=audience), rotation))
+    return {"body": campaign.caption, "media_id": packed(campaign, rotation)}, alternative
+
+
 async def resolved_slot(cfg, language, now, slot, *, manual=False):
     topic = slot_topic(cfg, slot)
     if topic in REPORTS:
         at, index = slot
         rotation = at.date().toordinal() * len(cfg["hours"].split(",")) + index
         campaign = await report_campaign(topic, language, at, rotation)
+        override = slot_override(cfg, slot)
+        campaign = replace(campaign, channel_only=bool(override.get("channel_only")), audience=override.get("audience"))
         return {"body": campaign.caption, "media_id": packed(campaign, rotation)}, None
     return plan_slot(cfg, language, now, slot, manual=manual)
 

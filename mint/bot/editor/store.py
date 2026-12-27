@@ -161,6 +161,42 @@ def funnel_revision(chat_id, due_at, body, media):
     return hashlib.sha256(content.encode()).hexdigest()
 
 
+def _funnel_category(media, *, bonus=False):
+    audience = json.loads(media).get("audience")
+    if audience == "bot":
+        return "funnel_bot"
+    if audience == "both":
+        return "funnel_both"
+    return "funnel_bonus" if bonus else "funnel"
+
+
+async def launch_bot_only(post_id, *, owner=None, revision=None):
+    """Accept a bot-only draft once; None tells the caller to use the channel path."""
+    async with connection() as db:
+        await db.execute("BEGIN IMMEDIATE")
+        row = await (await db.execute(
+            "SELECT p.*,c.owner_id FROM editor_post p JOIN editor_channel c ON c.chat_id=p.chat_id "
+            "WHERE p.id=? AND p.category='funnel_bot'", (post_id,),
+        )).fetchone()
+        if not row:
+            return None
+        if owner is not None and row["owner_id"] != owner:
+            return False
+        if revision is not None and revision != funnel_revision(row["chat_id"], row["due_at"], row["body"], row["media_id"]):
+            return False
+        if row["status"] == "sent":
+            return True
+        if row["status"] not in {"draft", "queued", "failed"}:
+            return False
+        now = int(time.time())
+        expires = json.loads(row["media_id"]).get("expires")
+        if expires and expires <= now:
+            return False
+        await db.execute("UPDATE editor_post SET status='sent',sent_at=?,error=NULL WHERE id=?", (now, post_id))
+        await db.commit()
+        return True
+
+
 async def quick_draft(cfg, request_id, body, media):
     """Persist one manual draft per preview, without occupying an auto slot."""
     async with connection() as db:
@@ -185,7 +221,7 @@ async def quick_draft(cfg, request_id, body, media):
             due_at += 1
         cursor = await db.execute(
             "INSERT INTO editor_post(chat_id,body,category,due_at,created_at,status,media_type,media_id) "
-            "VALUES(?,?,'funnel',?,?,'draft','funnel',?)", (cfg["chat_id"], body, due_at, now, media),
+            "VALUES(?,?,?,?,?,'draft','funnel',?)", (cfg["chat_id"], body, _funnel_category(media), due_at, now, media),
         )
         row = await (await db.execute("SELECT * FROM editor_post WHERE id=?", (cursor.lastrowid,))).fetchone()
         await db.execute("INSERT INTO editor_quick_draft VALUES(?,?,?)", (cfg["chat_id"], request_id, row["id"]))
@@ -240,7 +276,7 @@ async def enqueue_funnel(cfg, due_at, body, media, *, offer=None, manual=False, 
                 return queued["id"] if revision == expected_revision else None
             if funnel_revision(cfg["chat_id"], due_at, body, media) != expected_revision:
                 return None
-        category = "funnel_bonus" if selected else "funnel"
+        category = _funnel_category(media, bonus=bool(selected))
         cur = await db.execute(
             "INSERT INTO editor_post(chat_id,body,category,due_at,status,created_at,media_type,media_id)"
             " VALUES(?,?,?,?,?,?,'funnel',?) ON CONFLICT(chat_id,due_at) DO UPDATE SET "
@@ -311,11 +347,11 @@ async def claim(post_id=None, now=None, *, profit_revision=None, profit_owner=No
         if post_id is None:
             # Do not dump missed posts after downtime.
             await db.execute(
-                "UPDATE editor_post SET status='missed' WHERE status='queued' AND "
+                "UPDATE editor_post SET status='missed' WHERE status='queued' AND category<>'funnel_bot' AND "
                 "((media_type='funnel' AND due_at<?) OR due_at<?)", (now - 600, now - 7200),
             )
             row = await (await db.execute(
-                "SELECT * FROM editor_post WHERE chat_id=? AND status='queued' AND category<>'profit' "
+                "SELECT * FROM editor_post WHERE chat_id=? AND status='queued' AND category NOT IN ('profit','funnel_bot') "
                 "AND due_at<=? AND ((media_type='funnel' AND ? AND due_at>=? AND "
                 "COALESCE((SELECT retry_at FROM editor_funnel_retry WHERE post_id=editor_post.id),0)<=?) OR "
                 "(COALESCE(media_type,'')<>'funnel' AND ? AND (template_id IS NULL OR NOT ?))) "
@@ -382,7 +418,7 @@ async def finish(post_id, status, message_id=None, error=None, *, pause_reason=N
 
 
 def _entry_action(row, now, mode=None):
-    if row["category"] not in {"funnel_bonus", "funnel"}:
+    if row["category"] not in {"funnel_bonus", "funnel", "funnel_bot", "funnel_both"}:
         return None
     spec = json.loads(row["media_id"])
     if mode:
@@ -392,7 +428,7 @@ def _entry_action(row, now, mode=None):
             return mode
     if spec["kind"] in {"promo_bonus", "promo_reminder"} and (spec["expires"] or 0) > now:
         return "deposit"
-    if row["category"] == "funnel" and spec["kind"] in {"deposit", "referral", "withdraw", "autotrade"}:
+    if spec["kind"] in {"deposit", "referral", "withdraw", "autotrade"}:
         return spec["kind"]
     return None
 

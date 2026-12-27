@@ -151,7 +151,8 @@ def series_caption(s: Summary, lang: str = "en", shown: int = 3, *, demo_note: b
     return _with_risk(lines, lang)
 
 
-def series_edition(s: Summary, lang: str, shown: int, *, edition: int, demo_note: bool = False) -> str:
+def series_edition(s: Summary, lang: str, shown: int, *, edition: int, demo_note: bool = False,
+                   include_footer: bool = True) -> str:
     lang = _lang(lang)
     ru = lang == "ru"
     heading, detail, cta = reference_copy.edition_blocks(
@@ -169,6 +170,8 @@ def series_edition(s: Summary, lang: str, shown: int, *, edition: int, demo_note
         lines.append("Первая ушла в минус, серия закрылась в плюс." if ru
                      else "The first trade lost. The run still closed in profit.")
     lines += _demo_note(s, lang, demo_note)
+    if not include_footer:
+        return "\n".join(lines)
     if s.demo:
         cta = "Хочешь попробовать? Запускай MINT." if ru else "Want in? Open MINT and try the setup."
     else:
@@ -176,7 +179,8 @@ def series_edition(s: Summary, lang: str, shown: int, *, edition: int, demo_note
     return _with_risk([*lines, "", f"👇 {cta}"], lang)
 
 
-def stats_edition(s: Summary, lang: str, *, edition: int, help_line: bool, demo_note: bool = False) -> str:
+def stats_edition(s: Summary, lang: str, *, edition: int, help_line: bool, demo_note: bool = False,
+                  include_footer: bool = True) -> str:
     lang = _lang(lang)
     d = _day(s)
     period = html.escape(day_label(d, lang) if d else s.period)
@@ -186,6 +190,8 @@ def stats_edition(s: Summary, lang: str, *, edition: int, help_line: bool, demo_
     headline = heading.format(net=money(s.net, lang, sign=True), period=period,
                               trades=trades_word(s.n, lang).capitalize())
     lines = [f"{_head(s)}<b>{headline}</b>", _counts(s, lang), *_demo_note(s, lang, demo_note)]
+    if not include_footer:
+        return "\n".join(lines)
     lines += ["", f"<blockquote>{cta} 👇</blockquote>" if help_line else f"👇 {cta}"]
     return _with_risk(lines, lang)
 

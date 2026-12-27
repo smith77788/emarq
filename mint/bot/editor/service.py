@@ -175,6 +175,22 @@ def story_message(post_id, campaign, pictures):
     return InputRichMessage(blocks=blocks)
 
 
+async def send_campaign(bot, chat_id, post_id, campaign, pictures, *, reply_markup=None):
+    """Use the same Telegram layout for production and owner previews."""
+    if len(pictures) > 1:
+        kwargs = {"reply_markup": reply_markup} if reply_markup else {}
+        return await bot.send_rich_message(
+            chat_id=chat_id, rich_message=story_message(post_id, campaign, pictures), **kwargs,
+        )
+    picture = pictures[0]
+    photo = BufferedInputFile(picture, filename="mint-edition.png") if isinstance(picture, bytes) else picture
+    return await bot.send_photo(
+        chat_id=chat_id, photo=photo,
+        caption=campaign_posts.publication_caption(campaign), parse_mode="HTML",
+        reply_markup=reply_markup if reply_markup else campaign_buttons(post_id, campaign),
+    )
+
+
 async def notify_owner(bot, text):
     cfg = await store.channel()
     if cfg:
@@ -191,6 +207,10 @@ async def deliver(bot, post_id=None, *, profit_revision=None, profit_owner=None,
     if pushes_halted():
         return False
     allow_legacy = settings.editor_posts_enabled if allow_legacy is None else allow_legacy
+    if post_id is not None:
+        queued = await store.launch_bot_only(post_id, owner=manual_binding_owner, revision=manual_revision)
+        if queued is not None:
+            return queued
     async with _publish_lock:
         post = await store.claim(post_id, profit_revision=profit_revision, profit_owner=profit_owner,
                                  allow_legacy=allow_legacy, allow_funnel=True, manual_binding_owner=manual_binding_owner,
@@ -207,21 +227,11 @@ async def deliver(bot, post_id=None, *, profit_revision=None, profit_owner=None,
                     await store.finish(post["id"], "missed", error="offer expired")
                     return False
                 pictures = await asyncio.to_thread(campaign_images, campaign, rotation)
-                if len(pictures) > 1:
-                    sent = await bot.send_rich_message(
-                        chat_id=post["chat_id"], rich_message=story_message(post["id"], campaign, pictures),
-                    )
-                else:
-                    picture = pictures[0]
-                    # Recheck after rendering, so a delayed offer is never sent.
-                    if campaign.expires and campaign.expires <= time.time():
-                        await store.finish(post["id"], "missed", error="offer expired")
-                        return False
-                    sent = await bot.send_photo(
-                        chat_id=post["chat_id"], photo=BufferedInputFile(picture, filename="mint-edition.png"),
-                        caption=campaign_posts.publication_caption(campaign), parse_mode="HTML",
-                        reply_markup=campaign_buttons(post["id"], campaign),
-                    )
+                # Recheck after rendering, so a delayed offer is never sent.
+                if campaign.expires and campaign.expires <= time.time():
+                    await store.finish(post["id"], "missed", error="offer expired")
+                    return False
+                sent = await send_campaign(bot, post["chat_id"], post["id"], campaign, pictures)
             elif post.get('media_type') == 'photo':
                 sent = await bot.send_photo(post['chat_id'], post['media_id'], caption=post['body'], parse_mode='HTML', reply_markup=kb)
             elif post.get('media_type') == 'video':

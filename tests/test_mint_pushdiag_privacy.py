@@ -99,6 +99,101 @@ class DiagnosticPrivacy(unittest.IsolatedAsyncioTestCase):
         finally:
             conn.close()
 
+    async def test_actual_dispatcher_rechecks_owner_after_ack(self):
+        from aiogram import Bot, Dispatcher
+        from aiogram.client.session.base import BaseSession
+        from aiogram.methods import SendMessage
+        from aiogram.types import Update
+
+        conn = sqlite3.connect(os.environ["DB_PATH"])
+        conn.execute("CREATE TABLE IF NOT EXISTS admin_role(tg_id INTEGER PRIMARY KEY, role TEXT NOT NULL)")
+        ack = "Собираю диагностику рассылок, до минуты…"
+
+        class FakeSession(BaseSession):
+            def __init__(self):
+                super().__init__()
+                self.sent = []
+                self.revoke_on_ack = False
+
+            async def make_request(self, bot, method, timeout=None):
+                if not isinstance(method, SendMessage):
+                    raise AssertionError("unexpected fake transport request")
+                self.sent.append((method.chat_id, method.text))
+                if self.revoke_on_ack and method.text == ack:
+                    conn.execute("DELETE FROM admin_role WHERE tg_id=?", (UID,))
+                    conn.commit()
+                return True
+
+            async def close(self):
+                pass
+
+            async def stream_content(self, *_args, **_kwargs):
+                if False:
+                    yield b""
+                raise AssertionError("unexpected fake content request")
+
+        session = FakeSession()
+        bot = Bot(token="123456789:synthetic-fixture-key-for-no-network", session=session)
+        dispatcher = Dispatcher()
+        dispatcher.include_router(push_diag.router)
+
+        def grant():
+            conn.execute("INSERT INTO admin_role VALUES(?, 'owner')", (UID,))
+            conn.commit()
+
+        def update():
+            return Update.model_validate({
+                "update_id": 1,
+                "message": {
+                    "message_id": 10, "date": 1800000000,
+                    "chat": {"id": UID, "type": "private"},
+                    "from": {"id": UID, "is_bot": False, "first_name": "Synthetic"},
+                    "text": "/pushdiag",
+                    "entities": [{"type": "bot_command", "offset": 0, "length": 9}],
+                },
+            })
+
+        try:
+            grant()
+            valid = AsyncMock(return_value="<b>synthetic report</b>")
+            with patch.object(push_diag, "report", valid):
+                await dispatcher.feed_update(bot, update())
+            self.assertEqual(session.sent, [(UID, ack), (UID, "<b>synthetic report</b>\n")])
+            valid.assert_awaited_once()
+
+            session.sent.clear()
+            session.revoke_on_ack = True
+            forbidden = AsyncMock(side_effect=RuntimeError(SECRET))
+            with patch.object(push_diag, "report", forbidden):
+                await dispatcher.feed_update(bot, update())
+            self.assertFalse(await core.is_owner(UID))
+            self.assertEqual(session.sent, [(UID, ack)])
+            forbidden.assert_not_awaited()
+        finally:
+            conn.execute("DELETE FROM admin_role WHERE tg_id=?", (UID,))
+            conn.commit()
+            conn.close()
+            await bot.session.close()
+
+    async def test_revoked_report_failure_does_not_send_failure_response(self):
+        msg = message()
+        entitled = True
+
+        async def owner(_uid):
+            return entitled
+
+        async def report():
+            nonlocal entitled
+            entitled = False
+            raise RuntimeError(SECRET)
+
+        with patch.object(core, "is_owner", owner), patch.object(push_diag, "report", report), \
+                self.assertLogs(push_diag.logger, "WARNING") as logs:
+            await push_diag.cmd_pushdiag(msg)
+        self.assertEqual(msg.answer.await_count, 1)
+        self.assertNotIn(SECRET, str(msg.answer.await_args_list))
+        self.assertNotIn(SECRET, "\n".join(logs.output))
+
     async def test_revoked_between_report_chunks(self):
         msg = message()
         entitled = True

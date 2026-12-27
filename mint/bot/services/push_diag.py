@@ -183,6 +183,9 @@ async def cmd_pushdiag(message: Message) -> None:
     if not await current_owner():
         return
     await message.answer("Собираю диагностику рассылок, до минуты…")
+    # Acknowledgement awaits transport; ownership may have changed before the read.
+    if not await current_owner():
+        return
     try:
         text = await report()
     except Exception:  # noqa: BLE001 — do not export the exception or its arguments

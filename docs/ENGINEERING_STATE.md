@@ -64,7 +64,7 @@ replace stale lines instead of appending history).
 
 ## Decisions log (latest first)
 
-- 2026-12-27: `/pushdiag` checks the same owner role and private chat before every report part; unexpected report/role-check exceptions use fixed text rather than raw details. Diagnostic data sources and delivery engines unchanged.
+- 2026-12-27: `/pushdiag` checks the same owner role and private chat after the awaited acknowledgement, before the report read, and before every report part; unexpected report/role-check exceptions use fixed text rather than raw details. Diagnostic data sources and delivery engines unchanged.
 
 - 2026-12-22: lead pushes went quiet because the dispatcher paused itself: the promo video note `note_1.mp4`
   was never in the repo (the uploaded MINT had no media), every promo raised FileNotFoundError, the lead stayed at
