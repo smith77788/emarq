@@ -5,6 +5,7 @@ from decimal import Decimal
 from functools import lru_cache
 from html import escape
 from io import BytesIO
+import json
 from random import Random
 from pathlib import Path
 import re
@@ -29,9 +30,8 @@ MODE = "editorial_campaign"
 REMINDER_MODE = MODE + "_reminder"
 REMINDER_SECONDS = 3 * 3600
 ART_DIR = Path(__file__).resolve().parents[1] / "assets" / "campaigns"
-FONT_DIR = Path(__file__).resolve().parents[3] / "assets" / "fonts"
-REFERENCE_FONTS = ART_DIR / "fonts"
-REFERENCE_FACES = {"Bold", "BoldItalic", "Black"}
+BANNER_FONTS = ART_DIR / "fonts" / "supplied"
+_GILROY_GLYPHS = frozenset(json.loads((BANNER_FONTS / "gilroy-coverage.json").read_text(encoding="utf-8")))
 SCENES = {
     "deposit": "bonus",
     "promo_bonus": "bonus", "promo_reminder": "reminder", "contest": "contest",
@@ -46,6 +46,22 @@ STUDIO_SCENES = {
     "copy_guide": ("links", "stack", "orbit", "entry"),
     "autotrade": ("arrow", "orbit", "entry", "stack"),
     "referral": ("links", "orbit", "coin", "stack"),
+}
+STUDIO_LIBRARY = {
+    "deposit": ("bridge", "rings", "lock", "checkmark", "key", "compass", "stairs", "rail", "cube", "columns",
+                "coin", "entry", "stack", "orbit", "arrow", "links"),
+    "withdraw": ("hourglass", "checkmark", "rail", "bridge", "rings", "key", "lock", "envelope", "compass",
+                 "cube", "entry", "arrow", "coin", "stack"),
+    "mini_app": ("cube", "compass", "prism", "key", "chip", "bridge", "mobius", "panels", "constellation",
+                 "gimbal", "rail", "stairs", "orbit", "entry", "stack", "arrow"),
+    "market_grid": ("prism", "wave", "gyroscope", "panels", "constellation", "compass", "stairs", "columns",
+                     "gimbal", "rail", "cube", "bridge", "orbit", "arrow", "stack", "coin"),
+    "copy_guide": ("hex-links", "columns", "bridge", "mobius", "rail", "compass", "constellation", "panels",
+                   "cube", "checkmark", "rings", "links", "stack", "orbit", "entry"),
+    "autotrade": ("chip", "turbine", "gimbal", "spring", "rail", "mobius", "gyroscope", "wave", "panels",
+                  "compass", "hourglass", "checkmark", "cube", "arrow", "orbit", "entry", "stack"),
+    "referral": ("envelope", "hex-links", "leaves", "columns", "key", "bridge", "constellation", "cube",
+                 "checkmark", "rings", "mobius", "links", "orbit", "coin", "stack"),
 }
 COLORS = {
     "premium": "#77F6C3", "neon": "#62F5DF", "minimal": "#E6F2EE",
@@ -237,10 +253,10 @@ def publication_caption(campaign, *, premium=False):
     return telegram_caption(campaign.caption, code=campaign.badge if campaign.expires else "")
 
 
-@lru_cache(maxsize=128)
+@lru_cache(maxsize=256)
 def _font(size, weight="Bold"):
-    folder = REFERENCE_FONTS if weight in REFERENCE_FACES else FONT_DIR
-    return ImageFont.truetype(str(folder / f"Gilroy-{weight}.ttf"), size)
+    face = "SemiBold" if weight in {"Regular", "Medium"} else weight
+    return ImageFont.truetype(str(BANNER_FONTS / f"Gilroy-{face}.ttf"), size)
 
 
 _SCRIPTS = {"am": "Ethiopic", "ar": "Arabic", "bn": "Bengali", "fa": "Arabic", "he": "Hebrew",
@@ -248,23 +264,30 @@ _SCRIPTS = {"am": "Ethiopic", "ar": "Arabic", "bn": "Bengali", "fa": "Arabic", "
 
 
 @lru_cache(maxsize=128)
-def headline_font(size, weight, language):
-    if language in {"ru", "en"}:
-        return _font(size, weight)
+def _fallback_font(size, weight, language):
+    face = "Regular" if weight in {"Regular", "Medium", "SemiBold"} else "Bold"
     try:
         if language in {"ja", "ko"}:
-            return ImageFont.truetype("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", size,
+            return ImageFont.truetype(f"/usr/share/fonts/opentype/noto/NotoSansCJK-{face}.ttc", size,
                                       index=0 if language == "ja" else 1)
         script = _SCRIPTS.get(language, "")
-        return ImageFont.truetype(f"/usr/share/fonts/truetype/noto/NotoSans{script}-Regular.ttf", size)
+        return ImageFont.truetype(f"/usr/share/fonts/truetype/noto/NotoSans{script}-{face}.ttf", size)
     except OSError:
         return _font(size, weight)
 
 
+def headline_font(size, weight, language, text):
+    if all(char.isspace() or ord(char) in _GILROY_GLYPHS for char in text):
+        return _font(size, weight)
+    return _fallback_font(size, weight, language)
+
+
 def _fit(draw, text, width, size, weight="Bold", language="en"):
-    while size > 18 and draw.textlength(text, font=headline_font(size, weight, language)) > width:
+    font = headline_font(size, weight, language, text)
+    while size > 18 and draw.textlength(text, font=font) > width:
         size -= 1
-    return headline_font(size, weight, language)
+        font = headline_font(size, weight, language, text)
+    return font
 
 
 def artwork(campaign, theme, *, creative=None, subtitle="", scene=None):
@@ -282,7 +305,7 @@ def artwork(campaign, theme, *, creative=None, subtitle="", scene=None):
         }.get(campaign.kind, (SCENES[campaign.kind],))
         if studio:
             scenes = STUDIO_SCENES.get(campaign.kind, STUDIO_SCENES["mini_app"])
-            scene = f"studio-{scenes[art_variant % len(scenes)]}"
+            scene = f"studio-{rich.get('studio_scene') or scenes[art_variant % len(scenes)]}"
         else:
             scene = scenes[art_variant % len(scenes)]
     with Image.open(ART_DIR / f"{scene}.jpg") as source:
@@ -298,6 +321,8 @@ def artwork(campaign, theme, *, creative=None, subtitle="", scene=None):
         image = image.crop((left, top, width - dx + left, height - dy + top))
         image = image.resize((width, height), Image.Resampling.LANCZOS)
     mirrored = rng is not None and bool(rng.getrandbits(1))
+    if rich.get("studio_scene"):
+        mirrored = art_variant % 2 == 1
     x_offset = 568 if mirrored else 0
     if mirrored:
         image = image.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
@@ -322,7 +347,7 @@ def artwork(campaign, theme, *, creative=None, subtitle="", scene=None):
     if campaign.kind in OFFERS:
         highlight = _fit(draw, campaign.highlight, 535, 132, "Black")
         draw.text((x - 4, 170), campaign.highlight, font=highlight, fill=accent, anchor="lt")
-        draw.text((x, 310), campaign.headline, font=_fit(draw, campaign.headline, 535, 56, "Medium"), fill=white, anchor="lt")
+        draw.text((x, 310), campaign.headline, font=_fit(draw, campaign.headline, 535, 56, "BlackItalic", campaign.language), fill=white, anchor="lt")
         if campaign.badge:
             code_label = "PROMO CODE" if en else "ПРОМОКОД"
             label_font = _font(21, "SemiBold")
@@ -341,27 +366,27 @@ def artwork(campaign, theme, *, creative=None, subtitle="", scene=None):
         if campaign.kind != "mini_app" and campaign.badge:
             draw.text((x, 158), campaign.badge, font=_font(26, "SemiBold"), fill=accent, anchor="lt")
         title_size = 82
-        title_weight = "SemiBold" if campaign.kind in {"deposit", "withdraw", "autotrade"} else "Medium"
-        lines = wrap(draw, campaign.headline, 532, headline_font(title_size, title_weight, campaign.language))
+        title_weight = "Bold"
+        lines = wrap(draw, campaign.headline, 532, headline_font(title_size, title_weight, campaign.language, campaign.headline))
         while title_size > 38 and len(lines) > 3:
             title_size -= 4
-            lines = wrap(draw, campaign.headline, 532, headline_font(title_size, title_weight, campaign.language))
+            lines = wrap(draw, campaign.headline, 532, headline_font(title_size, title_weight, campaign.language, campaign.headline))
         top = 226 if subtitle else 285 - (len(lines) - 2) * 44
         for i, line in enumerate(lines):
             is_accent = i == len(lines) - 1 and len(lines) > 1
-            face = "BoldItalic" if is_accent and campaign.kind in {"feature", "mini_app", "copy_guide", "market_grid"} else title_weight
+            face = "BoldItalic" if is_accent else title_weight
             draw.text((x, top + i * (title_size - 4)), line, font=_fit(draw, line, 532, title_size, face, campaign.language),
                       fill=accent if is_accent else white, anchor="lt")
         if subtitle:
             size = 36
-            copy_lines = wrap(draw, subtitle, 510, _font(size, "Medium"))
+            copy_lines = wrap(draw, subtitle, 510, headline_font(size, "SemiBold", campaign.language, subtitle))
             while size > 26 and len(copy_lines) > 3:
                 size -= 2
-                copy_lines = wrap(draw, subtitle, 510, _font(size, "Medium"))
+                copy_lines = wrap(draw, subtitle, 510, headline_font(size, "SemiBold", campaign.language, subtitle))
             copy_top = max(420, top + len(lines) * (title_size + 2) + 14)
             for index, line in enumerate(copy_lines):
                 draw.text((x, copy_top + (size + 8) * index), line,
-                          font=_fit(draw, line, 510, size, "Medium"), fill=muted, anchor="lt")
+                          font=_fit(draw, line, 510, size, "SemiBold", campaign.language), fill=muted, anchor="lt")
     output = BytesIO()
     image.save(output, "PNG")
     return output.getvalue()

@@ -193,3 +193,34 @@ async def test_classic_banners_and_rich_layouts_are_in_rotation(request, monkeyp
     )
     assert (await service.send_campaign(telegram, 1, 7, story, [b"cover"] * 5)).message_id == 33
     assert telegram.send_photo.await_args.kwargs["reply_markup"].inline_keyboard[0][0].url.endswith("bbch_7_copy")
+
+
+def test_studio_catalog_uses_each_scene_before_repeating(request):
+    request.getfixturevalue("oauth")
+    from bot.editor import campaign_posts, rich_posts
+
+    assets = {path.stem.removeprefix("studio-") for path in campaign_posts.ART_DIR.glob("studio-*.jpg")}
+    catalog = campaign_posts.STUDIO_LIBRARY
+    assert len(assets) == 30
+    assert set().union(*map(set, catalog.values())) == assets
+    for topic, kind in rich_posts.KINDS.items():
+        palette = catalog[kind]
+        assert set(campaign_posts.STUDIO_SCENES[kind]) <= set(palette)
+        posts = [rich_posts.campaign(topic, "ru", i) for i in range(72)]
+        studio = [post for post in posts if post.rich["artwork"] == "studio"]
+        assert tuple(post.rich["studio_scene"] for post in studio[:len(palette)]) == palette
+        assert studio[len(palette)].rich["studio_scene"] == palette[0]
+        fresh = rich_posts.fresh(studio[0], 991)
+        assert fresh.rich["studio_scene"] == studio[0].rich["studio_scene"]
+
+
+def test_banner_typography_prefers_supplied_gilroy_when_glyphs_exist(request):
+    request.getfixturevalue("oauth")
+    from bot.editor import campaign_posts
+
+    for face in ("SemiBold", "Bold", "BoldItalic", "Black", "BlackItalic"):
+        for locale, text in (("ru", "Внести депозит"), ("es", "Añade saldo"), ("uk", "Поповніть рахунок")):
+            font = campaign_posts.headline_font(52, face, locale, text)
+            assert font.path == str(campaign_posts.BANNER_FONTS / f"Gilroy-{face}.ttf")
+    # The fallback is only tried for missing glyphs, irrespective of the publication language.
+    assert all(ord(char) not in campaign_posts._GILROY_GLYPHS for char in "入金")

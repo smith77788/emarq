@@ -127,8 +127,8 @@ def _headline(image, campaign, box, align):
     width = x1 - x0
     size = 76
     while True:
-        regular = headline_font(size, "Medium", campaign.language)
-        italic = headline_font(size, "BoldItalic", campaign.language)
+        regular = headline_font(size, "Bold", campaign.language, main)
+        italic = headline_font(size, "BoldItalic", campaign.language, accent)
         if accent and draw.textlength(main + " ", font=regular) + draw.textlength(accent, font=italic) <= width:
             lines = [[(main + " ", regular, WHITE), (accent, italic, MINT)]]
         else:

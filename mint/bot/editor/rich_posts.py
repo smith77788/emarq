@@ -18,7 +18,7 @@ from math import gcd
 import re
 import zlib
 
-from bot.editor.campaign_posts import LABELS, Campaign
+from bot.editor.campaign_posts import LABELS, STUDIO_LIBRARY, Campaign
 from bot.services import reference_copy
 
 
@@ -341,7 +341,11 @@ def campaign(topic: str, language: str, edition: int) -> Campaign | None:
         button, mode = pool.button, pool.mode
     kind = KINDS[topic]
     rich = {"style": "post", "visual": VISUALS[kind], "seed": seed_for(topic, language, edition), "edition": edition}
-    rich.update(art_direction(edition))
+    direction = art_direction(edition)
+    if direction["artwork"] == "studio":
+        scenes = STUDIO_LIBRARY[kind]
+        direction["studio_scene"] = scenes[direction["art_variant"] % len(scenes)]
+    rich.update(direction)
     rich["layout"] = ("checklist", "quote", "compact")[edition % 3]
     if mode:
         rich["mode"] = mode
@@ -355,8 +359,6 @@ def fresh(campaign_: Campaign, *salt) -> Campaign:
     rich = dict(campaign_.rich or {"style": "banner", "visual": "offer" if campaign_.expires else
                                    VISUALS.get(campaign_.kind, "chart")})
     rich["seed"] = seed_for(campaign_.kind, campaign_.language, *salt)
-    if is_post(campaign_) and salt and isinstance(salt[-1], int):
-        rich.update(art_direction(salt[-1]))
     return replace(campaign_, rich=rich)
 
 
