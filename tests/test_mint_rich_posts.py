@@ -1,14 +1,4 @@
 """Channel posts in the owner's reference form: fresh banner, rich caption, one section button."""
-import faulthandler
-import os
-import time as _time
-
-_T0 = _time.time()  # TEMPORARY (CI hang hunt on #208): dump stacks into the step's own log if the run stalls.
-try:
-    _DUMP = open(f"/proc/{os.getppid()}/fd/1", "a")  # noqa: SIM115
-    faulthandler.dump_traceback_later(240, exit=True, file=_DUMP)
-except OSError:
-    pass
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -17,28 +7,6 @@ import pytest
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.methods import SendPhoto
 from test_mint_oauth_admit import oauth  # noqa: F401 - isolated MINT module fixture
-
-
-def test_aaa_timing_probe(request):  # TEMPORARY: always fails, to report timings from CI
-    request.getfixturevalue("oauth")
-    from bot.editor import banner_art, channel_funnel, rich_posts
-
-    before = _time.time() - _T0
-    post = rich_posts.fresh(channel_funnel.quick_campaign("copy", "ru", 0), 1)
-    t = _time.time()
-    banner_art.render(post)
-    one = _time.time() - t
-    import cProfile
-    import io
-    import pstats
-    prof = cProfile.Profile()
-    prof.enable()
-    banner_art.render(rich_posts.fresh(post, 2))
-    prof.disable()
-    out = io.StringIO()
-    pstats.Stats(prof, stream=out).sort_stats("tottime").print_stats(6)
-    lines = [line for line in out.getvalue().splitlines() if line.strip()][-7:]
-    raise AssertionError(f"before={before:.1f}s render={one:.2f}s | " + " || ".join(x.strip()[:110] for x in lines))
 
 
 def test_every_topic_has_reference_form_and_section_button(request, monkeypatch):
