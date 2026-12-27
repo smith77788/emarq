@@ -340,7 +340,7 @@ async function chan(v,active=()=>true){
     <label>Дата и время · ${esc(d.timezone)}<input id="chQuickWhen" type="datetime-local"></label>
     <button class="ghost" id="chQuickSchedule">Поставить в расписание</button>
    </div></details>
-   ${canPublish?"":`<div class="mut">${esc(status)}. Доступны черновики и тестовая отправка.</div>`}
+   ${canPublish?"":`<div class="mut">${delivery.mode==="halted"?"Включён общий стоп-кран.":"Отправка в канал приостановлена."} Черновики и тестовая отправка доступны.</div>`}
   </div>
  </div>
  <details class="card ch-secondary"><summary>Следующий пост по расписанию</summary><div class="ps-fields ch-queue-schedule">

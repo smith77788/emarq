@@ -468,6 +468,9 @@ async def handle(action, uid, body):
                         stamp = int(date.timestamp())
                         if stamp <= int(time.time()):
                             raise ValueError("Выбери будущее время.")
+                        if current["category"] == "funnel_bot" and stamp % 60 == 0:
+                            # Leave the exact minute available for the public channel schedule.
+                            stamp += 1
                         if current["media_type"] == "funnel":
                             campaign, _ = channel_funnel.unpack(current)
                             if campaign.expires is not None and stamp >= campaign.expires:
