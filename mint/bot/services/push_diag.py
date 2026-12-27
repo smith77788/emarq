@@ -167,21 +167,36 @@ async def report(now: float | None = None, check_browser: bool = True) -> str:
 @router.message(Command("pushdiag"))
 async def cmd_pushdiag(message: Message) -> None:
     from bot.autopilot import core
-    if not message.from_user or not await core.is_owner(message.from_user.id):
+    if not message.from_user:
         return
-    if message.chat.type != "private":
+    uid = message.from_user.id
+
+    async def current_owner() -> bool:
+        if message.chat.type != "private" or message.chat.id != uid:
+            return False
+        try:
+            return await core.is_owner(uid)
+        except Exception:  # noqa: BLE001 — no authorization on an unavailable role check
+            logger.warning("pushdiag owner check unavailable")
+            return False
+
+    if not await current_owner():
         return
     await message.answer("Собираю диагностику рассылок, до минуты…")
     try:
         text = await report()
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("pushdiag failed: %s", exc)
-        text = f"Диагностика не собралась: {html.escape(type(exc).__name__)}"
+    except Exception:  # noqa: BLE001 — do not export the exception or its arguments
+        logger.warning("pushdiag report unavailable")
+        text = "Диагностика не собралась. Попробуйте позже."
     chunk = ""
     for line in text.split("\n"):  # по строкам, чтобы не резать HTML-теги
         if chunk and len(chunk) + len(line) > 3900:
+            # The report can take a minute, and a prior send can await network I/O.
+            # Recheck the existing owner authority before releasing each chunk.
+            if not await current_owner():
+                return
             await message.answer(chunk, parse_mode="HTML", disable_web_page_preview=True)
             chunk = ""
         chunk += line[:3900] + "\n"
-    if chunk.strip():
+    if chunk.strip() and await current_owner():
         await message.answer(chunk, parse_mode="HTML", disable_web_page_preview=True)
