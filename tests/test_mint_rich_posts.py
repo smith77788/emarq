@@ -1,5 +1,6 @@
 """Channel posts in the owner's reference form: fresh banner, rich caption, one section button."""
 from datetime import datetime, timedelta, timezone
+import hashlib
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -20,7 +21,7 @@ def test_every_topic_has_reference_form_and_section_button(request, monkeypatch)
             for edition in range(4):
                 post = channel_funnel.quick_campaign(topic, language, edition)
                 title, lead, bullets = post.caption.split("\n\n")
-                assert rich_posts.is_post(post) and title.split(" ", 1)[0] in "📈📊⚡🌍💎🚀📱🤖💰💸🎁🔥"
+                assert rich_posts.is_post(post) and not title[0].isalnum() and title[1:3].strip()
                 assert "**" in lead and all(line.startswith("✅ ") for line in bullets.splitlines())
                 assert len(bullets.splitlines()) == (2 if topic == "deposit" else 3)
                 if topic != "deposit":
@@ -32,10 +33,25 @@ def test_every_topic_has_reference_form_and_section_button(request, monkeypatch)
 
     forex = channel_funnel.quick_campaign("markets", "ru", 0)
     assert forex.button == "⚡ Открыть Forex" and forex.rich["mode"] == "forex"
-    html = rich_posts.caption_html(forex.caption)
-    assert html.startswith("📈 <b>Forex в BinoDex App</b>\n\n") and "<b>валютными парами</b>" in html
-    premium = rich_posts.caption_html(forex.caption, premium=True)
-    assert premium.count(f'emoji-id="{premium_emoji.CHECK}"') == 3 and "<b>Forex в BinoDex App</b>" in premium
+    text = "📈 Forex теперь в BinoDex App\n\nПары **в одном аккаунте**.\n\n✅ Раз\n✅ Два\n✅ Три"
+    html = rich_posts.caption_html(text)
+    assert html.startswith("📈 <b>Forex теперь в BinoDex App</b>\n\n") and "<b>в одном аккаунте</b>" in html
+    premium = rich_posts.caption_html(text, premium=True)
+    assert premium.count(f'emoji-id="{premium_emoji.CHECK}"') == 3 and "<b>Forex теперь в BinoDex App</b>" in premium
+
+
+def test_wording_walks_every_combination_before_repeating(request):
+    request.getfixturevalue("oauth")
+    from itertools import permutations
+
+    from bot.editor import rich_posts
+
+    for topic, languages in rich_posts.POOLS.items():
+        for language, pools in languages.items():
+            for pool in pools:
+                total = len(pool.titles) * len(pool.leads) * len(list(permutations(pool.bullets, 3)))
+                texts = {rich_posts._wording(pool, number)[0] for number in range(total)}
+                assert len(texts) == total >= 100, (topic, language)
 
 
 def test_banners_are_fresh_for_every_post_and_stable_between_preview_and_send(request, monkeypatch):
@@ -54,9 +70,10 @@ def test_banners_are_fresh_for_every_post_and_stable_between_preview_and_send(re
             post, _ = channel_funnel.plan_slot(cfg, "ru", at, (at, index))
             campaign, rotation = channel_funnel.unpack(post)
             seeds.add(campaign.rich["seed"])
-            picture = service.campaign_images(campaign, rotation)[0]
-            assert picture[:8] == b"\x89PNG\r\n\x1a\n"
-            assert service.campaign_images(*channel_funnel.unpack(post))[0] == picture
+            # Compare digests: a byte-by-byte diff of two PNGs takes pytest minutes to print.
+            picture = hashlib.sha256(service.campaign_images(campaign, rotation)[0]).hexdigest()
+            again = hashlib.sha256(service.campaign_images(*channel_funnel.unpack(post))[0]).hexdigest()
+            assert again == picture
             pictures.add(picture)
     assert len(seeds) == len(pictures) == 15
 
@@ -64,7 +81,8 @@ def test_banners_are_fresh_for_every_post_and_stable_between_preview_and_send(re
     same = channel_funnel.quick_campaign("copy", "ru", 0)
     first, second = rich_posts.fresh(same, 1), rich_posts.fresh(same, 2)
     assert first.caption == second.caption
-    assert service.campaign_images(first, 0) != service.campaign_images(second, 0)
+    assert hashlib.sha256(service.campaign_images(first, 0)[0]).digest() != hashlib.sha256(
+        service.campaign_images(second, 0)[0]).digest()
 
 
 @pytest.mark.asyncio

@@ -1,376 +1,426 @@
-"""Fresh BinoDex App banners for channel posts: every seed gives a new composition.
+"""Fresh BinoDex App banners for channel and bot posts: every seed gives a new composition.
 
-The banner follows the owner's reference (BinoDex «Forex copy trading is here»): the BinoDex logo
-top left, a large headline with the last words in italic brand green, and glass interface cards
-under it on a dark background with soft colour glows. Palette, glows, layout, card positions,
-charts and avatars all come from ``random.Random(seed)``, so two posts never share a banner while
-the preview and the published post (same seed) are identical.
+Modelled on the owner's reference banner (BinoDex «Forex copy trading is here», 27.12): the BinoDex
+logo top left, one large headline with the last words in italic brand green, and dark glass cards
+in perspective, each lit from behind by its own coloured light. Drawn at twice the size and scaled
+down, so edges stay smooth.
 
-The cards are drawn illustrations of the app's sections. They carry no balances, profits, win rates
-or trade counts: nothing on a banner reads as a result.
+Everything that can vary comes from ``random.Random(seed)``: base tone, light colours and beams,
+layout, card tilt and size, avatars (the app's own 3D avatars, webapp/static/img), names, pairs and
+chart lines. A slot's seed comes from its time, so every post in years of daily posting gets its own
+banner while the preview and the published post (same seed) are the same picture.
+
+The cards are illustrations of the app's sections. They carry no balances, profits, win rates or
+trade counts: nothing on a banner reads as a result.
 """
 from __future__ import annotations
 
+from functools import lru_cache
 from io import BytesIO
 import math
+from pathlib import Path
 import random
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
-from bot.editor.campaign_posts import ART_DIR, _font
-from bot.editor.content_formats import wrap
+from bot.editor.campaign_posts import _font
 
+S = 2                      # cards are drawn at twice the size and scaled down onto the banner
 W, H = 1280, 720
 MINT = (128, 246, 188)
-WHITE = (242, 255, 249)
-MUTED = (186, 204, 214)
-GLOWS = ((128, 246, 188), (52, 211, 153), (139, 92, 246), (59, 130, 246), (34, 211, 238), (168, 85, 247),
-         (16, 185, 129), (99, 102, 241))
-BASES = ((11, 14, 28), (8, 18, 24), (16, 12, 30), (7, 22, 18), (10, 16, 34), (14, 14, 18))
-ACCENTS = ((128, 246, 188), (110, 231, 183), (94, 234, 212), (134, 239, 172))
-UP, DOWN = (52, 211, 153), (244, 91, 105)
-SCENES = {"traders": ("copy-leader", "copy_guide"), "chart": ("market-cover", "feature"), "phone": ("platform",),
-          "bot": ("autotrade",), "wallet": ("bonus", "deposit-aurora"), "withdraw": ("withdraw",),
-          "invite": ("referral",), "offer": ("bonus", "reminder", "contest")}
-PAIRS = {"forex": ("EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD", "EUR/GBP"),
-         "futures": ("BTC/USDT", "ETH/USDT", "SOL/USDT"), "options": ("EUR/USD", "BTC/USD", "GOLD"),
-         "predict": ("YES / NO",), None: ("EUR/USD", "BTC/USD", "GBP/JPY", "ETH/USD")}
-MODE_NAMES = {"forex": "Forex", "futures": "Futures", "options": "Options", "predict": "Predictions",
-              "copy": "Copy trading"}
+WHITE = (244, 247, 250)
+MUTED = (158, 166, 182)
+BASES = ((13, 16, 23), (12, 14, 22), (15, 15, 24), (11, 16, 21), (14, 16, 26))
+LIGHTS = {"purple": (150, 70, 255), "mint": (60, 220, 160), "blue": (60, 120, 255), "cyan": (40, 200, 230),
+          "pink": (230, 80, 190), "violet": (110, 90, 255)}
+UP, DOWN = (52, 211, 153), (244, 96, 110)
+AVATARS = Path(__file__).resolve().parents[3] / "webapp" / "static" / "img"
+AVATAR_BG = ((150, 70, 255), (250, 204, 21), (96, 165, 250), (52, 211, 153), (244, 114, 182), (251, 146, 60))
+NAMES = ("Nova", "Atlas", "Orion", "Vega", "Lynx", "Echo", "Kai", "Zen", "Rhea", "Milo", "Axel", "Iris",
+         "Leo", "Luna", "Max", "Sky", "Rex", "Ada", "Finn", "Mia")
 TIERS = ("Diamond", "Pro", "Expert", "Master", "Elite", "Gold")
+PAIRS = {"forex": ("EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD", "EUR/GBP", "USD/CHF"),
+         "futures": ("BTC/USDT", "ETH/USDT", "SOL/USDT", "XRP/USDT"),
+         "options": ("EUR/USD", "BTC/USD", "GBP/JPY", "ETH/USD"),
+         "predict": ("Event market",), None: ("EUR/USD", "BTC/USD", "GBP/JPY", "ETH/USD", "USD/JPY")}
+SIDES = {"forex": ("Buy", "Sell"), "futures": ("Long", "Short"), "options": ("Up", "Down"), "predict": ("Yes", "No"),
+         None: ("Up", "Down")}
+MODE_NAMES = {"forex": "Forex", "futures": "Futures", "options": "Options", "predict": "Predictions"}
 
 
-def _rgba(color, alpha):
-    return (*color[:3], int(alpha))
+def s(value):
+    return int(round(value * S))
+
+
+def _font_s(size, weight="Medium"):
+    return _font(s(size), weight)
 
 
 def _over(image, layer, pos=(0, 0)):
-    """Blend an RGBA layer: the banner canvas is RGB so that ImageDraw blends translucent fills."""
-    if image.mode == "RGBA":
-        image.alpha_composite(layer, tuple(map(int, pos)))
-    else:
-        image.paste(layer, tuple(map(int, pos)), layer)
+    image.paste(layer, tuple(map(int, pos)), layer)
 
 
-def _background(rng, layer_scene=None):
+def _soft(size, draw_fn, blur, scale=4):
+    """A blurred light mask drawn at a quarter size (cheap, and soft anyway)."""
+    small = Image.new("L", (size[0] // scale, size[1] // scale), 0)
+    draw_fn(ImageDraw.Draw(small), scale)
+    return small.filter(ImageFilter.GaussianBlur(blur / scale)).resize(size, Image.Resampling.BICUBIC)
+
+
+# ── background ────────────────────────────────────────────────────────────────
+
+def _background(rng, lights):
     base = rng.choice(BASES)
     image = Image.new("RGB", (W, H), base)
-    # Vertical light falloff plus a few large blurred glows.
-    shade = Image.linear_gradient("L").resize((W, H))
-    dark = Image.new("RGB", (W, H), tuple(max(0, c - 8) for c in base))
-    image = Image.composite(dark, image, shade)
-    # Glows are blurred at quarter size: the same soft light at a fraction of the cost.
-    q = 4
-    glow = Image.new("RGBA", (W // q, H // q), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(glow, "RGBA")
-    for _ in range(rng.randint(3, 5)):
-        color = rng.choice(GLOWS)
-        r = rng.randint(160, 360) / q
-        x, y = rng.randint(-100, W + 100) / q, rng.randint(120, H + 120) / q
-        draw.ellipse((x - r, y - r * 0.8, x + r, y + r * 0.8), fill=_rgba(color, rng.randint(70, 140)))
-    glow = glow.filter(ImageFilter.GaussianBlur(rng.randint(90, 130) / q)).resize((W, H), Image.Resampling.BICUBIC)
-    image.paste(glow, (0, 0), glow)
-    if layer_scene:
-        with Image.open(ART_DIR / f"{layer_scene}.jpg") as source:
-            photo = source.convert("RGB").resize((W, H))
-        if rng.random() < .5:
-            photo = photo.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
-        zoom = rng.uniform(1.0, 1.25)
-        cw, ch = int(W / zoom), int(H / zoom)
-        x0, y0 = rng.randint(0, W - cw), rng.randint(0, H - ch)
-        photo = photo.crop((x0, y0, x0 + cw, y0 + ch)).resize((W, H), Image.Resampling.LANCZOS)
-        mask = Image.linear_gradient("L").rotate(rng.choice((90, -90)), expand=False).resize((W, H))
-        mask = mask.point(lambda v: int(v * rng.uniform(.55, .8)))
-        image.paste(photo, (0, 0), mask)
-    if rng.random() < .6:  # faint dot grid
-        dots = ImageDraw.Draw(image, "RGBA")
-        step = rng.choice((36, 44, 52))
-        for gx in range(step // 2, W, step):
-            for gy in range(step // 2, H, step):
-                dots.point((gx, gy), fill=(255, 255, 255, 26))
-    return image
+    # Slightly lighter centre, darker corners.
+    vignette = _soft((W, H), lambda d, q: d.ellipse((W * .1 / q, -H * .3 / q, W * .9 / q, H * 1.1 / q), fill=255), 260)
+    image.paste(tuple(min(255, c + 9) for c in base), (0, 0, W, H), vignette.point(lambda v: int(v * .6)))
+    # Diagonal light beams behind the cards, in the cards' colours.
+    for color, cx in lights:
+        for _ in range(rng.randint(1, 2)):
+            angle = rng.uniform(18, 42) * rng.choice((-1, 1))
+            length, width = rng.uniform(.9, 1.4) * H, rng.uniform(.08, .16) * W
+            x, y = cx + rng.uniform(-.06, .06) * W, H * rng.uniform(.55, .8)
+
+            def beam(d, q, x=x, y=y, length=length, width=width, angle=angle):
+                rad = math.radians(angle)
+                dx, dy = math.sin(rad) * length / 2, math.cos(rad) * length / 2
+                px, py = math.cos(rad) * width / 2, -math.sin(rad) * width / 2
+                d.polygon([((x - dx - px) / q, (y - dy - py) / q), ((x - dx + px) / q, (y - dy + py) / q),
+                           ((x + dx + px) / q, (y + dy + py) / q), ((x + dx - px) / q, (y + dy - py) / q)], fill=255)
+            strength = rng.uniform(.22, .38)
+            mask = _soft((W, H), beam, rng.uniform(70, 110)).point(lambda v, k=strength: int(v * k))
+            image.paste(color, (0, 0, W, H), mask)
+    # Fine grain keeps large dark areas from banding. It comes from the seed too (effect_noise does not),
+    # so the published post is the exact picture the owner previewed.
+    small = Image.frombytes("L", (W // 2, H // 2), rng.randbytes(W // 2 * H // 2))
+    grain = small.resize((W, H), Image.Resampling.NEAREST).point(lambda v: 128 + (v - 128) // 22)
+    return ImageChops.add(image, Image.merge("RGB", (grain,) * 3), 1, -128)
 
 
-def _logo(image, x, y, size=34):
-    """BinoDex mark (two rounded capsules, as in assets/binui/logo.svg) and the wordmark."""
-    mark = Image.new("RGBA", (size * 3, size * 3), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(mark)
+def _logo(image, x, y, size=30):
+    """BinoDex mark (two capsules, assets/binui/logo.svg) and the wordmark."""
     unit = size / 36
-    for dx, dy in ((0, 0), (unit * 12, unit * 7)):
-        bar = Image.new("RGBA", (int(unit * 9) + 1, int(unit * 27) + 1), (0, 0, 0, 0))
+    mark = Image.new("RGBA", (int(unit * 60), int(unit * 60)), (0, 0, 0, 0))
+    for dx, dy, length in ((0, 0, 27), (unit * 11, unit * 8, 20)):
+        bar = Image.new("RGBA", (int(unit * 9), int(unit * length)), (0, 0, 0, 0))
         bd = ImageDraw.Draw(bar)
         for row in range(bar.height):
-            alpha = int(255 * (1 - row / bar.height) ** 1.2)
-            bd.line((0, row, bar.width, row), fill=(*MINT, alpha))
-        rounded = Image.new("L", bar.size, 0)
-        ImageDraw.Draw(rounded).rounded_rectangle((0, 0, bar.width - 1, bar.height - 1), radius=int(unit * 4.5), fill=255)
-        bar.putalpha(Image.composite(bar.getchannel("A"), Image.new("L", bar.size, 0), rounded))
-        bar = bar.rotate(30, expand=True, resample=Image.Resampling.BICUBIC)
-        mark.alpha_composite(bar, (int(size * .9 + dx), int(size * .4 + dy)))
-    del draw
-    _over(image, mark, (x - int(size * .9), y - int(size * .6)))
-    ImageDraw.Draw(image, "RGBA").text((x + int(size * 1.15), y + size // 2), "BinoDex", font=_font(int(size * .82), "SemiBold"),
-                               fill=WHITE, anchor="lm")
+            bd.line((0, row, bar.width, row), fill=(*MINT, int(255 * (1 - row / bar.height) ** .9)))
+        clip = Image.new("L", bar.size, 0)
+        ImageDraw.Draw(clip).rounded_rectangle((0, 0, bar.width - 1, bar.height - 1), radius=int(unit * 4.5), fill=255)
+        bar.putalpha(ImageChops.multiply(bar.getchannel("A"), clip))
+        bar = bar.rotate(28, expand=True, resample=Image.Resampling.BICUBIC)
+        mark.alpha_composite(bar, (int(unit * 8 + dx), int(unit * 6 + dy)))
+    _over(image, mark, (x - int(unit * 10), y - int(unit * 12)))
+    ImageDraw.Draw(image).text((x + int(unit * 36), y + int(unit * 18)), "BinoDex",
+                               font=_font(int(size * .78), "SemiBold"), fill=WHITE, anchor="lm")
 
 
-def _glass(image, box, rng, radius=26, tint=(255, 255, 255), alpha=26):
-    x0, y0, x1, y1 = map(int, box)
-    shadow = Image.new("RGBA", image.size, (0, 0, 0, 0))
-    ImageDraw.Draw(shadow).rounded_rectangle((x0 + 6, y0 + 18, x1 + 6, y1 + 22), radius=radius, fill=(0, 0, 0, 120))
-    _over(image, shadow.filter(ImageFilter.GaussianBlur(18)))
-    region = image.crop((x0, y0, x1, y1)).filter(ImageFilter.GaussianBlur(14))
-    mask = Image.new("L", region.size, 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, region.width - 1, region.height - 1), radius=radius, fill=255)
-    image.paste(region, (x0, y0), mask)
-    layer = Image.new("RGBA", image.size, (0, 0, 0, 0))
-    d = ImageDraw.Draw(layer, "RGBA")
-    d.rounded_rectangle(box, radius=radius, fill=_rgba(tint, alpha), outline=(255, 255, 255, 46), width=2)
-    _over(image, layer)
-    return ImageDraw.Draw(image, "RGBA")
-
-
-def _pill(draw, box, text, fill, color=(6, 24, 18), size=20, weight="SemiBold"):
-    draw.rounded_rectangle(box, radius=(box[3] - box[1]) // 2, fill=fill)
-    draw.text(((box[0] + box[2]) / 2, (box[1] + box[3]) / 2), text, font=_font(size, weight), fill=color, anchor="mm")
-
-
-def _avatar(image, center, radius, rng):
-    cx, cy = center
-    a, b = rng.sample(GLOWS, 2)
-    disc = Image.new("RGBA", (radius * 2, radius * 2), (0, 0, 0, 0))
-    grad = Image.linear_gradient("L").resize((radius * 2, radius * 2))
-    colored = Image.composite(Image.new("RGBA", disc.size, (*a, 255)), Image.new("RGBA", disc.size, (*b, 255)), grad)
-    mask = Image.new("L", disc.size, 0)
-    md = ImageDraw.Draw(mask)
-    md.ellipse((0, 0, radius * 2 - 1, radius * 2 - 1), fill=255)
-    disc.paste(colored, (0, 0), mask)
-    person = ImageDraw.Draw(disc)
-    skin = rng.choice(((255, 224, 196), (241, 194, 150), (198, 134, 92), (141, 85, 52)))
-    person.ellipse((radius * .62, radius * .42, radius * 1.38, radius * 1.18), fill=skin)
-    person.pieslice((radius * .28, radius * 1.24, radius * 1.72, radius * 2.6), 180, 360, fill=rng.choice(
-        ((30, 41, 59), (241, 245, 249), (15, 118, 110), (67, 56, 202), (190, 24, 93))))
-    clip = Image.new("L", disc.size, 0)
-    ImageDraw.Draw(clip).ellipse((0, 0, radius * 2 - 1, radius * 2 - 1), fill=255)
-    disc.putalpha(Image.composite(disc.getchannel("A"), Image.new("L", disc.size, 0), clip))
-    _over(image, disc, (cx - radius, cy - radius))
-
-
-def _spark(draw, box, rng, color=None, width=4, points=14):
-    x0, y0, x1, y1 = box
-    value, values = .5, []
-    for _ in range(points):
-        value = min(.95, max(.05, value + rng.uniform(-.22, .26)))
-        values.append(value)
-    color = color or (UP if values[-1] >= values[0] else DOWN)
-    line = [(x0 + (x1 - x0) * i / (points - 1), y1 - (y1 - y0) * v) for i, v in enumerate(values)]
-    draw.line(line, fill=color, width=width, joint="curve")
-
-
-def _candles(draw, box, rng, count=None):
-    x0, y0, x1, y1 = box
-    count = count or rng.randint(14, 22)
-    price, bars = 0.0, []
-    for _ in range(count):
-        move = rng.gauss(0.12, 1)
-        high = max(price, price + move) + abs(rng.gauss(0, .5))
-        low = min(price, price + move) - abs(rng.gauss(0, .5))
-        bars.append((price, price + move, high, low))
-        price += move
-    lo, hi = min(b[3] for b in bars), max(b[2] for b in bars)
-    scale = (y1 - y0) / (hi - lo or 1)
-    step = (x1 - x0) / count
-    for i, (o, c, h, low) in enumerate(bars):
-        color = UP if c >= o else DOWN
-        cx = x0 + step * (i + .5)
-        draw.line((cx, y1 - (h - lo) * scale, cx, y1 - (low - lo) * scale), fill=color, width=2)
-        top, bottom = y1 - (max(o, c) - lo) * scale, y1 - (min(o, c) - lo) * scale
-        draw.rounded_rectangle((cx - step * .3, top, cx + step * .3, max(bottom, top + 3)), radius=2, fill=color)
-
-
-# ── interface cards ───────────────────────────────────────────────────────────
-
-def _trader_cards(image, area, rng, accent):
-    x0, y0, x1, y1 = area
-    count = 3
-    cw, chh = min(250, (x1 - x0 - 40) / count), min(250, y1 - y0)
-    gap = (x1 - x0 - cw * count) / (count + 1)
-    tiers = rng.sample(TIERS, count)
-    middle = rng.randrange(count)
-    pad = 50
-    for i in range(count):
-        lift = -24 if i == middle else rng.randint(-6, 14)
-        left, top = x0 + gap + i * (cw + gap), y0 + 30 + lift
-        # Each card is drawn on its own small layer, so a slight tilt costs little.
-        card = Image.new("RGBA", (int(cw) + pad * 2, int(chh) + pad * 2), (0, 0, 0, 0))
-        lx, ly = pad, pad
-        draw = _glass(card, (lx, ly, lx + cw, ly + chh), rng, alpha=34 if i == middle else 24)
-        _avatar(card, (lx + cw / 2, ly + 62), 40, rng)
-        draw.text((lx + cw / 2, ly + 126), "Trader", font=_font(24, "SemiBold"), fill=WHITE, anchor="mm")
-        _pill(draw, (lx + cw / 2 - 48, ly + 144, lx + cw / 2 + 48, ly + 170), tiers[i], (255, 255, 255, 40),
-              color=MUTED, size=16, weight="Medium")
-        _spark(draw, (lx + 26, ly + 176, lx + cw - 26, ly + 200), rng, width=3, points=10)
-        fill = accent if i == middle else (245, 248, 250)
-        _pill(draw, (lx + 26, ly + chh - 46, lx + cw - 26, ly + chh - 14), "Copy", fill, size=19)
-        card = card.rotate(rng.uniform(-3, 3), resample=Image.Resampling.BICUBIC)
-        _over(image, card, (left - pad, top - pad))
-
-
-def _chart_card(image, area, rng, accent, mode=None):
-    x0, y0, x1, y1 = area
-    draw = _glass(image, area, rng)
-    pair = rng.choice(PAIRS.get(mode, PAIRS[None]))
-    draw.text((x0 + 30, y0 + 34), pair, font=_font(26, "SemiBold"), fill=WHITE, anchor="lm")
-    label = MODE_NAMES.get(mode, rng.choice(("Forex", "Futures", "Options")))
-    _pill(draw, (x1 - 170, y0 + 18, x1 - 26, y0 + 52), label, (255, 255, 255, 36), color=MUTED, size=17, weight="Medium")
-    _candles(draw, (x0 + 30, y0 + 70, x1 - 30, y1 - 86), rng)
-    half = (x1 - x0 - 76) / 2
-    _pill(draw, (x0 + 30, y1 - 66, x0 + 30 + half, y1 - 24), "Up", UP, size=20)
-    _pill(draw, (x1 - 30 - half, y1 - 66, x1 - 30, y1 - 24), "Down", DOWN, color=(255, 255, 255), size=20)
-
-
-def _market_chips(image, area, rng, accent, mode=None):
-    names = ["Options", "Forex", "Futures", "Predictions"]
-    rng.shuffle(names)
-    x0, y0, x1, y1 = area
-    draw = ImageDraw.Draw(image, "RGBA")
-    for i, name in enumerate(names):
-        cx = x0 + (x1 - x0) * rng.uniform(.05, .95)
-        cy = y0 + (y1 - y0) * (i + .5) / len(names)
-        width = 30 + draw.textlength(name, font=_font(20, "SemiBold"))
-        chosen = MODE_NAMES.get(mode) == name
-        draw = _glass(image, (cx - width / 2, cy - 22, cx + width / 2, cy + 22), rng, radius=22,
-                      tint=accent if chosen else (255, 255, 255), alpha=70 if chosen else 22)
-        draw.text((cx, cy), name, font=_font(20, "SemiBold"), fill=WHITE, anchor="mm")
-
-
-def _phone(image, area, rng, accent):
-    x0, y0, x1, y1 = area
-    ph = y1 - y0 + 60
-    pw = ph * .5
-    cx = (x0 + x1) / 2 + rng.randint(-60, 60)
-    box = (cx - pw / 2, y0 - 10, cx + pw / 2, y0 - 10 + ph)
-    draw = _glass(image, box, rng, radius=44, tint=(10, 14, 22), alpha=210)
-    bx0, by0, bx1, by1 = box
-    draw.rounded_rectangle((cx - 40, by0 + 16, cx + 40, by0 + 30), radius=7, fill=(0, 0, 0, 255))
-    _logo(image, int(bx0 + 34), int(by0 + 52), size=20)
-    draw = ImageDraw.Draw(image, "RGBA")
-    _candles(draw, (bx0 + 24, by0 + 96, bx1 - 24, by0 + ph * .52), rng, count=12)
-    _pill(draw, (bx0 + 24, by0 + ph * .58, bx1 - 24, by0 + ph * .58 + 40), "Trade", accent, size=18)
-    for i in range(3):
-        top = by0 + ph * .58 + 56 + i * 34
-        draw.rounded_rectangle((bx0 + 24, top, bx1 - 24, top + 24), radius=8, fill=(255, 255, 255, 22))
-    _market_chips(image, (x0, y0 + 20, x1, y1 - 20), rng, accent)
-
-
-def _bot_card(image, area, rng, accent):
-    x0, y0, x1, y1 = area
-    draw = _glass(image, area, rng)
-    draw.text((x0 + 30, y0 + 38), "Autotrade", font=_font(28, "SemiBold"), fill=WHITE, anchor="lm")
-    draw.rounded_rectangle((x1 - 104, y0 + 20, x1 - 30, y0 + 56), radius=18, fill=accent)
-    draw.ellipse((x1 - 66, y0 + 23, x1 - 34, y0 + 53), fill=(255, 255, 255))
-    pairs = rng.sample(PAIRS[None], 3)
-    rows = (y1 - y0 - 100) / 3
-    for i, pair in enumerate(pairs):
-        top = y0 + 80 + i * rows
-        draw.rounded_rectangle((x0 + 24, top, x1 - 24, top + rows - 14), radius=16, fill=(255, 255, 255, 20))
-        up = rng.random() < .6
-        arrow = UP if up else DOWN
-        mid = top + (rows - 14) / 2
-        draw.polygon(((x0 + 52, mid + (8 if up else -8)), (x0 + 64, mid + (-8 if up else 8)), (x0 + 76, mid + (8 if up else -8))),
-                     fill=arrow)
-        draw.text((x0 + 96, mid), pair, font=_font(22, "SemiBold"), fill=WHITE, anchor="lm")
-        _spark(draw, (x1 - 200, mid - 16, x1 - 44, mid + 16), rng, color=arrow, width=3, points=9)
-
-
-def _wallet_card(image, area, rng, accent, title="Deposit", arrow_up=False):
-    x0, y0, x1, y1 = area
-    draw = _glass(image, area, rng)
-    draw.text((x0 + 30, y0 + 40), title, font=_font(30, "SemiBold"), fill=WHITE, anchor="lm")
-    draw.rounded_rectangle((x0 + 30, y0 + 80, x1 - 30, y0 + 140), radius=16, fill=(255, 255, 255, 22))
-    draw.text((x0 + 52, y0 + 110), "$", font=_font(30, "SemiBold"), fill=MUTED, anchor="lm")
-    draw.rounded_rectangle((x0 + 84, y0 + 102, x0 + 84 + rng.randint(80, 180), y0 + 118), radius=8, fill=(255, 255, 255, 40))
-    chips = rng.sample(("Card", "Crypto", "Wallet", "Bank"), 3) if not arrow_up else ("Request", "Review", "Done")
-    cw = (x1 - x0 - 60 - 24) / 3
-    for i, chip in enumerate(chips):
-        left = x0 + 30 + i * (cw + 12)
-        _pill(draw, (left, y0 + 158, left + cw, y0 + 192), chip, (255, 255, 255, 34 if i else 60), color=MUTED, size=17,
-              weight="Medium")
-    _pill(draw, (x0 + 30, y1 - 70, x1 - 30, y1 - 24), title, accent, size=22)
-    for _ in range(rng.randint(2, 4)):  # floating coins
-        r = rng.randint(18, 34)
-        cx = rng.choice((x0 - rng.randint(30, 90), x1 + rng.randint(30, 90)))
-        cy = rng.randint(int(y0), int(y1))
-        coin = ImageDraw.Draw(image, "RGBA")
-        coin.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(*accent, 210), outline=(255, 255, 255, 120), width=3)
-        coin.text((cx, cy), "$" if not arrow_up else "↑", font=_font(int(r * 1.1), "Bold"), fill=(6, 24, 18), anchor="mm")
-
-
-def _invite(image, area, rng, accent):
-    x0, y0, x1, y1 = area
-    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-    draw = ImageDraw.Draw(image, "RGBA")
-    spots = []
-    for i in range(5):
-        angle = math.pi * (1 + i / 4) + rng.uniform(-.15, .15)  # upper half: the pill sits below the gift
-        spots.append((cx + math.cos(angle) * (x1 - x0) * .4, cy + math.sin(angle) * (y1 - y0) * .42 + 40))
-    for sx, sy in spots:
-        draw.line((cx, cy, sx, sy), fill=(*accent, 120), width=3)
-    for sx, sy in spots:
-        _avatar(image, (sx, sy), rng.randint(32, 42), rng)
-    draw = _glass(image, (cx - 92, cy - 70, cx + 92, cy + 70), rng, alpha=40)
-    draw.rectangle((cx - 40, cy - 18, cx + 40, cy + 40), fill=accent)
-    draw.rectangle((cx - 48, cy - 36, cx + 48, cy - 14), fill=tuple(max(0, c - 40) for c in accent))
-    draw.rectangle((cx - 7, cy - 36, cx + 7, cy + 40), fill=(255, 255, 255))
-    _pill(draw, (cx - 70, cy + 82, cx + 70, cy + 118), "+ Mints", accent, size=19)
-
-
-def _offer(image, area, rng, accent, campaign):
-    x0, y0, x1, y1 = area
-    draw = _glass(image, area, rng, alpha=30)
-    big = campaign.highlight or ""
-    size = 150
-    while size > 50 and draw.textlength(big, font=_font(size, "Black")) > x1 - x0 - 60:
-        size -= 6
-    draw.text(((x0 + x1) / 2, y0 + (y1 - y0) * .36), big, font=_font(size, "Black"), fill=accent, anchor="mm")
-    if campaign.badge:
-        code = campaign.badge
-        width = draw.textlength(code, font=_font(40, "Bold")) + 80
-        _pill(draw, ((x0 + x1 - width) / 2, y1 - 120, (x0 + x1 + width) / 2, y1 - 56), code, (245, 248, 250), size=40,
-              weight="Bold")
-
-
-# ── composition ───────────────────────────────────────────────────────────────
-
-def _headline(image, campaign, rng, box, accent, align):
-    x0, y0, x1, _ = box
-    draw = ImageDraw.Draw(image, "RGBA")
+def _headline(image, campaign, box, align):
+    x0, y0, x1 = box
+    draw = ImageDraw.Draw(image)
     main = (campaign.headline or "").strip()
-    accent_words = (campaign.highlight or "").strip()
-    if accent_words == main or campaign.expires:
-        accent_words = ""
+    accent = (campaign.highlight or "").strip()
+    if accent == main or campaign.expires:
+        accent = ""
     width = x1 - x0
-    size = rng.choice((70, 76, 82))
+    size = 76
     while True:
         regular, italic = _font(size, "Medium"), _font(size, "BoldItalic")
-        joined = draw.textlength(f"{main} ", font=regular) + draw.textlength(accent_words, font=italic)
-        if accent_words and joined <= width:
-            lines = [[(main + " ", regular, WHITE), (accent_words, italic, accent)]]
+        if accent and draw.textlength(main + " ", font=regular) + draw.textlength(accent, font=italic) <= width:
+            lines = [[(main + " ", regular, WHITE), (accent, italic, MINT)]]
         else:
-            lines = [[(line, regular, WHITE)] for line in wrap(draw, main, width, regular)]
-            if accent_words:
-                lines += [[(line, italic, accent)] for line in wrap(draw, accent_words, width, italic)]
-        if len(lines) <= 3 or size <= 44:
+            lines = [[(main, regular, WHITE)]] + ([[(accent, italic, MINT)]] if accent else [])
+        widest = max(sum(draw.textlength(t, font=f) for t, f, _ in line) for line in lines)
+        if widest <= width or size <= 40:
             break
-        size -= 6
+        size -= 4
     y = y0
     for line in lines:
-        total = sum(draw.textlength(text, font=font) for text, font, _ in line)
+        total = sum(draw.textlength(t, font=f) for t, f, _ in line)
         x = x0 + (width - total) / 2 if align == "center" else x0
         for text, font, color in line:
             draw.text((x, y), text, font=font, fill=color, anchor="lt")
             x += draw.textlength(text, font=font)
-        y += size + 6
+        y += int(size * 1.06)
     return y
+
+
+# ── cards ─────────────────────────────────────────────────────────────────────
+
+def _card(w, h, light, *, radius=26):
+    """A dark glass card on its own layer, with room around it for the shadow."""
+    pad = s(60)
+    layer = Image.new("RGBA", (w + pad * 2, h + pad * 2), (0, 0, 0, 0))
+    r = s(radius)
+    shadow = Image.new("L", layer.size, 0)
+    ImageDraw.Draw(shadow).rounded_rectangle((pad, pad + s(18), pad + w, pad + h + s(18)), radius=r, fill=170)
+    black = Image.new("RGBA", layer.size, (0, 0, 0, 255))
+    black.putalpha(shadow.filter(ImageFilter.GaussianBlur(s(22))))
+    layer.alpha_composite(black)
+    top = tuple(min(255, int(c * .10 + b)) for c, b in zip(light, (30, 33, 44)))
+    bottom = tuple(min(255, int(c * .05 + b)) for c, b in zip(light, (19, 21, 30)))
+    gradient = Image.linear_gradient("L").resize((w, h))
+    body = Image.composite(Image.new("RGBA", (w, h), (*bottom, 242)), Image.new("RGBA", (w, h), (*top, 242)), gradient)
+    mask = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, w - 1, h - 1), radius=r, fill=255)
+    body.putalpha(ImageChops.multiply(body.getchannel("A"), mask))
+    layer.alpha_composite(body, (pad, pad))
+    edge = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    ImageDraw.Draw(edge).rounded_rectangle((0, 0, w - 1, h - 1), radius=r, outline=(255, 255, 255, 60), width=s(1.5))
+    fade = Image.linear_gradient("L").resize((w, h)).point(lambda v: 255 - int(v * .7))
+    edge.putalpha(ImageChops.multiply(edge.getchannel("A"), fade))
+    layer.alpha_composite(edge, (pad, pad))
+    return layer, pad
+
+
+def _solve(matrix, vector):
+    n = len(vector)
+    rows = [list(map(float, row)) + [float(v)] for row, v in zip(matrix, vector)]
+    for col in range(n):
+        pivot = max(range(col, n), key=lambda r: abs(rows[r][col]))
+        rows[col], rows[pivot] = rows[pivot], rows[col]
+        for r in range(n):
+            if r != col:
+                factor = rows[r][col] / rows[col][col]
+                rows[r] = [a - factor * b for a, b in zip(rows[r], rows[col])]
+    return [rows[i][n] / rows[i][i] for i in range(n)]
+
+
+def _perspective(layer, yaw):
+    """Turn a card around its vertical axis: ``yaw`` > 0 pushes the right edge back."""
+    if abs(yaw) < .5:
+        return layer
+    w, h = layer.size
+    shrink = h * math.sin(math.radians(abs(yaw))) * .35
+    narrow = w * (1 - math.cos(math.radians(abs(yaw)))) * 1.6
+    if yaw > 0:
+        dest = [(0, 0), (w - narrow, shrink), (w - narrow, h - shrink), (0, h)]
+    else:
+        dest = [(narrow, shrink), (w, 0), (w, h), (narrow, h - shrink)]
+    src = [(0, 0), (w, 0), (w, h), (0, h)]
+    matrix, vector = [], []
+    for (x, y), (u, v) in zip(dest, src):
+        matrix.append([x, y, 1, 0, 0, 0, -u * x, -u * y])
+        vector.append(u)
+        matrix.append([0, 0, 0, x, y, 1, -v * x, -v * y])
+        vector.append(v)
+    return layer.transform((w, h), Image.Transform.PERSPECTIVE, _solve(matrix, vector), Image.Resampling.BICUBIC)
+
+
+def _glow(image, center, size, light, strength):
+    cx, cy = center
+    w, h = size
+    mask = _soft((W, H), lambda d, q: d.rounded_rectangle(((cx - w * .55) / q, (cy - h * .5) / q, (cx + w * .55) / q,
+                                                           (cy + h * .62) / q), radius=40 / q, fill=255), 70)
+    image.paste(light, (0, 0, W, H), mask.point(lambda v: int(v * strength)))
+
+
+@lru_cache(maxsize=32)
+def _avatar_picture(index, size):
+    path = AVATARS / f"avatar-{index:02d}.webp"
+    if not path.exists():
+        return None
+    with Image.open(path) as source:
+        picture = source.convert("RGBA")
+    return picture.resize((size, size), Image.Resampling.LANCZOS)
+
+
+def _avatar(layer, center, radius, rng):
+    cx, cy = center
+    d = radius * 2
+    disc = Image.new("RGBA", (d, d), (*rng.choice(AVATAR_BG), 255))
+    shade = Image.new("RGBA", (d, d), (0, 0, 0, 255))
+    shade.putalpha(Image.linear_gradient("L").resize((d, d)).point(lambda v: int(v * .35)))
+    disc.alpha_composite(shade)
+    picture = _avatar_picture(rng.randint(1, 24), int(d * 1.15))
+    if picture is not None:
+        disc.alpha_composite(picture, (-(picture.width - d) // 2, -(picture.height - d) // 2 + int(d * .04)))
+    clip = Image.new("L", (d, d), 0)
+    ImageDraw.Draw(clip).ellipse((0, 0, d - 1, d - 1), fill=255)
+    disc.putalpha(clip)
+    layer.alpha_composite(disc, (int(cx - radius), int(cy - radius)))
+
+
+def _pill(draw, box, text, fill, color=(8, 20, 16), size=18, weight="SemiBold"):
+    draw.rounded_rectangle(box, radius=(box[3] - box[1]) // 2, fill=fill)
+    draw.text(((box[0] + box[2]) / 2, (box[1] + box[3]) / 2 + s(1)), text, font=_font_s(size, weight), fill=color,
+              anchor="mm")
+
+
+def _line_chart(layer, box, rng, color, *, fill=True, points=40, width=3):
+    x0, y0, x1, y1 = box
+    value, values, trend = .5, [], rng.uniform(-.004, .012)
+    for _ in range(points):
+        value = min(.95, max(.05, value + trend + rng.gauss(0, .045)))
+        values.append(value)
+    lo, hi = min(values), max(values)
+    pts = [(x0 + (x1 - x0) * i / (points - 1), y1 - (y1 - y0) * ((v - lo) / ((hi - lo) or 1) * .85 + .05))
+           for i, v in enumerate(values)]
+    if fill:
+        area = Image.new("L", layer.size, 0)
+        ImageDraw.Draw(area).polygon(pts + [(x1, y1), (x0, y1)], fill=110)
+        fade = Image.new("L", layer.size, 0)
+        span = max(1, int(y1 - y0))
+        fade.paste(Image.linear_gradient("L").resize((int(x1 - x0) + 1, span)).point(lambda v: 255 - v), (int(x0), int(y0)))
+        tint = Image.new("RGBA", layer.size, (*color, 255))
+        tint.putalpha(ImageChops.multiply(area, fade))
+        layer.alpha_composite(tint)
+    ImageDraw.Draw(layer).line(pts, fill=color, width=s(width), joint="curve")
+
+
+def _trader(layer, pad, w, h, rng, accent, highlighted, used):
+    draw = ImageDraw.Draw(layer)
+    cx = pad + w / 2
+    _avatar(layer, (cx, pad + h * .26), int(h * .165), rng)
+    first = rng.choice([n for n in NAMES if n not in used])
+    used.add(first)
+    name = f"{first} {rng.choice('ABCDEFGHKLMNPRST')}."
+    tier = rng.choice(TIERS)
+    name_font, tier_font = _font_s(24, "SemiBold"), _font_s(14, "Medium")
+    tw = draw.textlength(tier, font=tier_font) + s(18)
+    total = draw.textlength(name, font=name_font) + s(8) + tw
+    left = cx - total / 2
+    ny = pad + h * .53
+    draw.text((left, ny), name, font=name_font, fill=WHITE, anchor="lm")
+    tl = left + draw.textlength(name, font=name_font) + s(8)
+    _pill(draw, (tl, ny - s(13), tl + tw, ny + s(13)), tier, (255, 255, 255, 34), color=MUTED, size=14, weight="Medium")
+    markets = " · ".join(rng.sample(("Forex", "Options", "Futures"), 2))
+    draw.text((cx, pad + h * .655), markets, font=_font_s(17, "Medium"), fill=MUTED, anchor="mm")
+    fill = accent if highlighted else (246, 248, 250)
+    _pill(draw, (pad + w * .12, pad + h * .75, pad + w * .88, pad + h * .9), "Copy", fill, size=22)
+
+
+def _pair_card(layer, pad, w, h, rng, mode):
+    draw = ImageDraw.Draw(layer)
+    pair = rng.choice(PAIRS.get(mode, PAIRS[None]))
+    draw.text((pad + s(22), pad + s(32)), pair, font=_font_s(20, "SemiBold"), fill=WHITE, anchor="lm")
+    color = UP if rng.random() < .65 else DOWN
+    _line_chart(layer, (pad + s(18), pad + h * .3, pad + w - s(18), pad + h * .68), rng, color, points=24)
+    buy, sell = SIDES.get(mode, SIDES[None])
+    half = (w - s(18) * 2 - s(10)) / 2
+    top, bottom = pad + h * .76, pad + h * .9
+    _pill(draw, (pad + s(18), top, pad + s(18) + half, bottom), buy, (246, 248, 250), size=17)
+    _pill(draw, (pad + w - s(18) - half, top, pad + w - s(18), bottom), sell, (255, 255, 255, 34), color=WHITE, size=17)
+
+
+def _chart_card(layer, pad, w, h, rng, accent, mode):
+    draw = ImageDraw.Draw(layer)
+    pair = rng.choice(PAIRS.get(mode, PAIRS[None]))
+    draw.text((pad + s(26), pad + s(36)), pair, font=_font_s(24, "SemiBold"), fill=WHITE, anchor="lm")
+    label = MODE_NAMES.get(mode, rng.choice(("Forex", "Options", "Futures")))
+    lw = draw.textlength(label, font=_font_s(14, "Medium")) + s(24)
+    _pill(draw, (pad + w - s(24) - lw, pad + s(22), pad + w - s(24), pad + s(50)), label, (255, 255, 255, 30),
+          color=MUTED, size=14, weight="Medium")
+    for i in range(1, 4):  # faint grid
+        y = pad + h * (.2 + .15 * i)
+        draw.line((pad + s(24), y, pad + w - s(24), y), fill=(255, 255, 255, 14), width=s(1))
+    _line_chart(layer, (pad + s(20), pad + h * .22, pad + w - s(20), pad + h * .72), rng, accent, points=48, width=3.5)
+    buy, sell = SIDES.get(mode, SIDES[None])
+    half = (w - s(26) * 2 - s(12)) / 2
+    top, bottom = pad + h * .78, pad + h * .91
+    _pill(draw, (pad + s(26), top, pad + s(26) + half, bottom), buy, UP, size=19)
+    _pill(draw, (pad + w - s(26) - half, top, pad + w - s(26), bottom), sell, DOWN, color=WHITE, size=19)
+
+
+def _autotrade_card(layer, pad, w, h, rng, accent):
+    draw = ImageDraw.Draw(layer)
+    draw.text((pad + s(26), pad + s(38)), "Autotrade", font=_font_s(24, "SemiBold"), fill=WHITE, anchor="lm")
+    tx = pad + w - s(26) - s(64)
+    draw.rounded_rectangle((tx, pad + s(22), tx + s(64), pad + s(54)), radius=s(16), fill=accent)
+    draw.ellipse((tx + s(34), pad + s(25), tx + s(60), pad + s(51)), fill=(255, 255, 255))
+    pairs = rng.sample(PAIRS[None], 3)
+    rows = (h - s(80) - s(20)) / 3
+    for i, pair in enumerate(pairs):
+        top = pad + s(76) + i * rows
+        draw.rounded_rectangle((pad + s(18), top, pad + w - s(18), top + rows - s(10)), radius=s(14), fill=(255, 255, 255, 14))
+        up = rng.random() < .6
+        mid = top + (rows - s(10)) / 2
+        color = UP if up else DOWN
+        sign = 1 if up else -1
+        tri = ((pad + s(38), mid + s(7) * sign), (pad + s(48), mid - s(7) * sign), (pad + s(58), mid + s(7) * sign))
+        draw.polygon(tri, fill=color)
+        draw.text((pad + s(72), mid), pair, font=_font_s(18, "SemiBold"), fill=WHITE, anchor="lm")
+        _line_chart(layer, (pad + w - s(150), mid - s(14), pad + w - s(34), mid + s(14)), rng, color, fill=False,
+                    points=12, width=2.5)
+
+
+def _wallet_card(layer, pad, w, h, rng, accent, withdraw=False):
+    draw = ImageDraw.Draw(layer)
+    title = "Withdraw" if withdraw else "Deposit"
+    draw.text((pad + s(26), pad + s(38)), title, font=_font_s(26, "SemiBold"), fill=WHITE, anchor="lm")
+    field = (pad + s(22), pad + h * .26, pad + w - s(22), pad + h * .46)
+    draw.rounded_rectangle(field, radius=s(14), fill=(255, 255, 255, 16), outline=(255, 255, 255, 30), width=s(1))
+    mid = (field[1] + field[3]) / 2
+    draw.text((field[0] + s(20), mid), "USD", font=_font_s(16, "Medium"), fill=MUTED, anchor="lm")
+    draw.rounded_rectangle((field[0] + s(72), mid - s(4), field[0] + s(72) + s(rng.randint(70, 150)), mid + s(4)),
+                           radius=s(4), fill=(255, 255, 255, 50))
+    chips = ("Request", "Review", "Done") if withdraw else tuple(rng.sample(("Card", "Wallet", "Transfer"), 3))
+    cw = (w - s(22) * 2 - s(16)) / 3
+    for i, chip in enumerate(chips):
+        left = pad + s(22) + i * (cw + s(8))
+        active = i == (2 if withdraw else 0)
+        _pill(draw, (left, pad + h * .53, left + cw, pad + h * .65), chip,
+              (*accent, 60) if active else (255, 255, 255, 22), color=WHITE if active else MUTED, size=14, weight="Medium")
+    _pill(draw, (pad + s(22), pad + h * .76, pad + w - s(22), pad + h * .9), title, accent, size=20)
+
+
+def _invite_card(layer, pad, w, h, accent):
+    draw = ImageDraw.Draw(layer)
+    cx = pad + w / 2
+    gift_top = pad + h * .1
+    size = h * .3
+    draw.rounded_rectangle((cx - size / 2, gift_top + size * .3, cx + size / 2, gift_top + size), radius=s(10), fill=accent)
+    draw.rounded_rectangle((cx - size * .58, gift_top + size * .12, cx + size * .58, gift_top + size * .36), radius=s(8),
+                           fill=tuple(max(0, c - 40) for c in accent))
+    draw.rectangle((cx - size * .08, gift_top + size * .12, cx + size * .08, gift_top + size), fill=(255, 255, 255))
+    draw.text((cx, pad + h * .56), "+ Mints", font=_font_s(28, "Bold"), fill=WHITE, anchor="mm")
+    draw.text((cx, pad + h * .67), "for every friend", font=_font_s(15, "Medium"), fill=MUTED, anchor="mm")
+    _pill(draw, (pad + w * .12, pad + h * .76, pad + w * .88, pad + h * .9), "Invite", accent, size=19)
+
+
+def _friend_card(layer, pad, w, h, rng, used):
+    draw = ImageDraw.Draw(layer)
+    cx = pad + w / 2
+    _avatar(layer, (cx, pad + h * .3), int(h * .16), rng)
+    name = rng.choice([n for n in NAMES if n not in used])
+    used.add(name)
+    draw.text((cx, pad + h * .58), name, font=_font_s(22, "SemiBold"), fill=WHITE, anchor="mm")
+    _pill(draw, (pad + w * .18, pad + h * .74, pad + w * .82, pad + h * .88), "Joined", (255, 255, 255, 30),
+          color=WHITE, size=16, weight="Medium")
+
+
+def _offer_card(layer, pad, w, h, accent, campaign):
+    draw = ImageDraw.Draw(layer)
+    big = campaign.highlight or ""
+    size = 120
+    while size > 40 and draw.textlength(big, font=_font_s(size, "Black")) > w - s(60):
+        size -= 4
+    draw.text((pad + w / 2, pad + h * .36), big, font=_font_s(size, "Black"), fill=accent, anchor="mm")
+    if campaign.badge:
+        code_font = _font_s(30, "Bold")
+        cw = draw.textlength(campaign.badge, font=code_font) + s(60)
+        _pill(draw, (pad + (w - cw) / 2, pad + h * .7, pad + (w + cw) / 2, pad + h * .88), campaign.badge,
+              (246, 248, 250), size=30, weight="Bold")
+
+
+# ── composition ───────────────────────────────────────────────────────────────
+
+def _content(visual, hero, layer, pad, w, h, rng, campaign, mode, used):
+    if visual == "traders":
+        return _trader(layer, pad, w, h, rng, MINT, hero, used)
+    if visual == "invite":
+        return _invite_card(layer, pad, w, h, MINT) if hero else _friend_card(layer, pad, w, h, rng, used)
+    if not hero:
+        return _pair_card(layer, pad, w, h, rng, mode)
+    if visual == "bot":
+        return _autotrade_card(layer, pad, w, h, rng, MINT)
+    if visual in {"wallet", "withdraw"}:
+        return _wallet_card(layer, pad, w, h, rng, MINT, withdraw=visual == "withdraw")
+    if visual == "offer":
+        return _offer_card(layer, pad, w, h, MINT, campaign)
+    return _chart_card(layer, pad, w, h, rng, MINT, mode)
 
 
 def render(campaign, seed=None) -> bytes:
@@ -379,57 +429,51 @@ def render(campaign, seed=None) -> bytes:
     rng = random.Random(seed)
     visual = rich.get("visual") or "chart"
     mode = rich.get("mode")
-    scene = rng.choice(SCENES.get(visual, ("feature",))) if rng.random() < .35 else None
-    image = _background(rng, scene)
-    accent = rng.choice(ACCENTS)
-    layout = rng.choice(("top", "top", "split"))
-    if scene:  # keep the words readable over the photo
-        scrim = Image.linear_gradient("L").point(lambda v: int(200 * (1 - v / 255) ** 1.4))
-        if layout == "top":
-            scrim = scrim.resize((W, 360))
-            image.paste((4, 10, 14), (0, 0, W, 360), scrim)
-        else:
-            scrim = scrim.rotate(90, expand=True).transpose(Image.Transpose.FLIP_LEFT_RIGHT).resize((700, H))
-            image.paste((4, 10, 14), (0, 0, 700, H), scrim)
-    _logo(image, 60, 48)
-    if layout == "top":
-        align = rng.choice(("left", "center"))
-        bottom = _headline(image, campaign, rng, (60, 112, W - 60, 0), accent, align)
-        area = (90, max(bottom + 26, 300), W - 90, H - 30)
+    colors = [LIGHTS[name] for name in rng.sample(sorted(LIGHTS), 3)]
+    layout = rng.choices(("trio", "trio-low", "split"), weights=(6, 3, 1))[0]
+    if layout == "split":
+        cards = [(rng.uniform(1080, 1130), rng.uniform(450, 500), False),
+                 (rng.uniform(830, 880), rng.uniform(390, 420), True)]
     else:
-        bottom = _headline(image, campaign, rng, (60, 230, 600, 0), accent, "left")
-        area = (650, 70, W - 50, H - 60)
-    ax0, ay0, ax1, ay1 = area
-    cx = (ax0 + ax1) / 2
-    if visual == "traders":
-        _trader_cards(image, area, rng, accent)
-    elif visual == "phone":
-        _phone(image, area, rng, accent)
-    elif visual == "bot":
-        w = min(560, ax1 - ax0)
-        _bot_card(image, (cx - w / 2 + rng.randint(-40, 40), ay0, cx + w / 2, ay1), rng, accent)
-    elif visual in {"wallet", "withdraw"}:
-        w = min(460, ax1 - ax0 - 160)
-        h = min(330, ay1 - ay0)
-        top = ay0 + (ay1 - ay0 - h) / 2
-        title = "Withdraw" if visual == "withdraw" else "Deposit"
-        _wallet_card(image, (cx - w / 2, top, cx + w / 2, top + h), rng, accent, title, visual == "withdraw")
-    elif visual == "invite":
-        _invite(image, area, rng, accent)
-    elif visual == "offer":
-        w = min(620, ax1 - ax0)
-        _offer(image, (cx - w / 2, ay0, cx + w / 2, ay1), rng, accent, campaign)
+        spread = rng.uniform(370, 395)
+        centre = 640 + rng.uniform(-20, 20)
+        base_y = rng.uniform(480, 500) if layout == "trio" else rng.uniform(500, 520)
+        cards = [(centre - spread, base_y + rng.uniform(0, 18), False),
+                 (centre + spread, base_y + rng.uniform(0, 18), False),
+                 (centre, base_y - rng.uniform(16, 34), True)]
+    image = _background(rng, [(colors[i], cx) for i, (cx, _, _) in enumerate(cards)])
+    _logo(image, 54, 40, size=36)
+    if layout == "split":
+        _headline(image, campaign, (64, 250, 600), "left")
     else:
-        if layout == "top" and ax1 - ax0 > 800:
-            w = 560
-            left = ax0 + rng.randint(0, int(ax1 - ax0 - w))
-            if left - ax0 > 220:
-                _market_chips(image, (ax0, ay0, left - 10, ay1), rng, accent, mode)
-            _chart_card(image, (left, ay0, left + w, ay1), rng, accent, mode)
-            if ax1 - (left + w) > 220:
-                _market_chips(image, (left + w + 10, ay0, ax1, ay1), rng, accent, mode)
+        _headline(image, campaign, (70, 96, 1210), rng.choice(("center", "center", "left")))
+    big = visual in {"bot", "wallet", "withdraw", "offer", "chart"}
+    used: set[str] = set()
+    for i, (cx, cy, hero) in enumerate(cards):  # the hero card is last, so it lies on top
+        if hero and big:
+            w, h = s(rng.uniform(430, 460)), s(rng.uniform(350, 370))
         else:
-            _chart_card(image, area, rng, accent, mode)
+            w, h = s(rng.uniform(290, 305)), s(rng.uniform(268, 282))
+            if hero:
+                w, h = int(w * 1.05), int(h * 1.04)
+        light = colors[i]
+        _glow(image, (cx, cy), (w / S, h / S), light, rng.uniform(.42, .58) if hero else rng.uniform(.3, .45))
+        layer, pad = _card(w, h, light)
+        # Content goes on its own transparent layer: ImageDraw replaces RGBA pixels instead of blending,
+        # so translucent pills drawn straight onto the card would punch holes in it.
+        content = Image.new("RGBA", layer.size, (0, 0, 0, 0))
+        _content(visual, hero, content, pad, w, h, rng, campaign, mode, used)
+        layer.alpha_composite(content)
+        if layout == "split":
+            yaw = -rng.uniform(8, 12) if hero else rng.uniform(6, 10)
+        elif hero:
+            yaw = rng.uniform(-2, 2)
+        else:
+            yaw = rng.uniform(9, 14) * (-1 if cx < W / 2 else 1)  # outer edges recede
+        # Scale down first, then turn: the warp at banner size costs a quarter of the 2x one.
+        layer = layer.resize((layer.width // S, layer.height // S), Image.Resampling.LANCZOS)
+        layer = _perspective(layer, yaw).rotate(rng.uniform(-2.2, 2.2), resample=Image.Resampling.BICUBIC)
+        _over(image, layer, (cx - layer.width / 2, cy - layer.height / 2))
     output = BytesIO()
-    image.convert("RGB").save(output, "PNG", compress_level=6)
+    image.save(output, "PNG", compress_level=1)
     return output.getvalue()

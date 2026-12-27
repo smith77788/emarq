@@ -64,6 +64,7 @@ replace stale lines instead of appending history).
 
 ## Decisions log (latest first)
 
+- 2026-12-27 (2): owner found #207 «school-level». Banner v2 (`banner_art.py`): 2× supersampled, glass cards in perspective lit by coloured beams, the app's 3D avatars, no numbers on cards. Copy v2 (`rich_posts.POOLS`): pools of titles/leads/bullets walked combination by combination, so the default 5-a-day editorial repeats a text after ~15 months; banners never repeat (seed per slot). Bot schedule commands accept up to 8 slots, as the mini app does.
 - 2026-12-27: «Канал» generator posts follow the owner's BinoDex reference: `editor/rich_posts.py` (emoji + bold title, `**bold**` value line, ✅ list, one button with a premium icon that deep-links to the section, e.g. `_forex`) and `editor/banner_art.py` (seeded procedural banner with the BinoDex logo; seed per slot/preview, so every post gets a new banner and preview == sent). Premium emoji first, ordinary emoji resend on Bad Request. Old story/market formats still decode for queued posts.
 - 2026-12-27: `/pushdiag` checks the same owner role and private chat after the awaited acknowledgement, before the report read, and before every report part; unexpected report/role-check exceptions use fixed text rather than raw details. Diagnostic data sources and delivery engines unchanged.
 
