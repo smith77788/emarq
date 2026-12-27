@@ -1,8 +1,9 @@
-"""Premium (custom) emoji registry — the ONLY ids the bot may send.
+"""Premium emoji registry plus the owner-approved Binodex set.
 
 Every id here was captured by the sniffer in bot/middleware/access_gate.py from
 ШЕФ's admin account (var/custom_emoji_dump.jsonl, 2026-09-19 16:13 and 21:17).
-ШЕФ: «Принимай только их!» — nothing else goes into an outgoing message.
+Legacy ids remain approved. The owner also approved https://t.me/addemoji/binodex;
+new ids are accepted only from Telegram’s verified custom emoji set receipt.
 
 Telegram renders <tg-emoji emoji-id="…">fallback</tg-emoji> only in HTML
 parse_mode. Clients that can't show the custom emoji fall back to the plain
@@ -11,6 +12,13 @@ text has to read correctly without a single custom emoji rendering.
 """
 
 from __future__ import annotations
+
+import asyncio
+import logging
+import time
+import unicodedata
+
+logger = logging.getLogger(__name__)
 
 # ШЕФ 2026-09-20: ОДНА ракета на весь продукт. Batch 1 привёз свою ракету
 # (`5188481279963715781`), batch 2 — другую; два стиля в одном боте = халтура.
@@ -144,6 +152,115 @@ ALLOWED: dict[str, str] = {
     CHECK_CHANNEL: "✅", SMIRK: "😏",
     POINT_UP: "👆", SALUTE: "🫡",
 }
+
+
+# The public set name is fixed by the owner, not supplied by a prompt or a lead.
+BRAND_SET = "binodex"
+_PACK_TTL = 6 * 3600
+_RETRY_TTL = 300
+_pack: dict[str, tuple[str, ...]] = {}
+_refresh_after = 0.0
+_refresh_lock = asyncio.Lock()
+
+
+def _glyph(value: str) -> str:
+    return value.replace("\ufe0f", "").replace("\ufe0e", "")
+
+
+def _simple_emoji(value: object) -> bool:
+    # Only single-symbol emoji (with an optional presentation selector). Never
+    # accept arbitrary text, URLs, whole grapheme sequences or markup as a key.
+    if not isinstance(value, str) or len(value) > 2 or len(_glyph(value)) != 1:
+        return False
+    char = _glyph(value)
+    # Do not treat letterlike/copyright symbols as decorative merely because
+    # Telegram associates them with an emoji; accept common symbol emoji ranges.
+    code = ord(char)
+    return (unicodedata.category(char) == "So" and (code >= 0x1F000
+            or 0x2300 <= code <= 0x27FF or 0x2B00 <= code <= 0x2BFF
+            or char in {_glyph(glyph) for glyph in ALLOWED.values()}))
+
+
+def parse_brand_set(sticker_set) -> dict[str, tuple[str, ...]]:
+    if (str(getattr(sticker_set, "name", "")).casefold() != BRAND_SET
+            or getattr(sticker_set, "sticker_type", None) != "custom_emoji"):
+        raise ValueError("unexpected custom emoji set receipt")
+    stickers = getattr(sticker_set, "stickers", None)
+    if not isinstance(stickers, (list, tuple)):
+        raise ValueError("missing custom emoji set stickers")
+    found: dict[str, list[str]] = {}
+    for sticker in stickers:
+        glyph = getattr(sticker, "emoji", None)
+        icon = getattr(sticker, "custom_emoji_id", None)
+        if (getattr(sticker, "type", None) != "custom_emoji" or not _simple_emoji(glyph)
+                or not isinstance(icon, str) or not icon.isascii() or not icon.isdigit()
+                or not 1 <= len(icon) <= 20 or int(icon) == 0):
+            continue
+        key = _glyph(glyph)
+        if icon not in found.setdefault(key, []):
+            found[key].append(icon)
+    return {key: tuple(ids) for key, ids in found.items()}
+
+
+async def refresh_brand_pack(bot) -> bool:
+    """Read only the named Telegram set, once per TTL. A failed read leaves legacy behaviour intact."""
+    global _pack, _refresh_after
+    get_set = getattr(bot, "get_sticker_set", None)
+    if not callable(get_set):
+        return bool(_pack)
+    if time.monotonic() < _refresh_after:
+        return bool(_pack)
+    async with _refresh_lock:
+        if time.monotonic() < _refresh_after:
+            return bool(_pack)
+        try:
+            receipt = await asyncio.wait_for(get_set(BRAND_SET), timeout=3.0)
+            pack = parse_brand_set(receipt)
+            if not pack:
+                raise ValueError("no usable custom emoji in set")
+        except Exception:
+            # Do not retain outdated pack ids, log Telegram tokens/URLs or fail a post.
+            _pack = {}
+            _refresh_after = time.monotonic() + _RETRY_TTL
+            logger.warning("Binodex emoji set unavailable; using existing emoji")
+            return False
+        _pack = pack
+        _refresh_after = time.monotonic() + _PACK_TTL
+        return True
+
+
+# These visuals are assigned to a specific product role, not merely a glyph.
+_ROLE_SPECIFIC = frozenset({MINT, COPY_LINK, ZAP_TOPUP, CHECK_CHANNEL})
+
+
+def brand_icon(emoji_id: str, fallback: str | None = None) -> str:
+    """Prefer a verified set id with the same glyph; preserve explicit product-specific icons."""
+    known = ALLOWED.get(emoji_id)
+    if known is None or emoji_id in _ROLE_SPECIFIC:
+        return emoji_id
+    if fallback and _glyph(fallback) != _glyph(known):
+        return emoji_id
+    ids = _pack.get(_glyph(known), ())
+    if not ids or emoji_id in ids:
+        return emoji_id
+    return ids[0]
+
+
+def brand_glyphs() -> tuple[str, ...]:
+    return tuple(_pack)
+
+
+def brand_id_for_glyph(glyph: str) -> str | None:
+    if not _simple_emoji(glyph):
+        return None
+    ids = _pack.get(_glyph(glyph), ())
+    return ids[0] if ids else None
+
+
+def brand_emoji(glyph: str) -> str | None:
+    """A tag for a verified glyph in the approved set; None means no matching emoji."""
+    icon = brand_id_for_glyph(glyph)
+    return f'<tg-emoji emoji-id="{icon}">{glyph}</tg-emoji>' if icon else None
 
 
 def emoji(emoji_id: str, fallback: str | None = None) -> str:

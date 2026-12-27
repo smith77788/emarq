@@ -23,6 +23,7 @@ async def test_new_entrypoint_handles_start_premium_ui_and_web(tmp_path, databas
     sent = []
     queued = []
     menus = []
+    requested_emoji_sets = []
     bot_user = {"id": 123456789, "is_bot": True, "first_name": "BinoDex App Test", "username": "binodex_test_bot"}
     bot_info = {**bot_user, **dict.fromkeys((
         "can_join_groups", "can_read_all_group_messages", "supports_guest_queries", "supports_inline_queries",
@@ -39,6 +40,13 @@ async def test_new_entrypoint_handles_start_premium_ui_and_web(tmp_path, databas
             data = {k: str(v) for k, v in form.items()}
         if method == "getme":
             result = bot_info
+        elif method == "getstickerset":
+            requested_emoji_sets.append(data.get("name"))
+            result = {"name": "binodex", "title": "Offline brand set", "sticker_type": "custom_emoji",
+                      "stickers": [{"file_id": "fixture-emoji", "file_unique_id": "fixture-emoji-id",
+                                    "type": "custom_emoji", "width": 100, "height": 100,
+                                    "is_animated": False, "is_video": False, "emoji": "⚠️",
+                                    "custom_emoji_id": "12345678901"}]}
         elif method == "getupdates":
             await asyncio.sleep(0.05)
             result = list(queued)
@@ -72,6 +80,7 @@ async def test_new_entrypoint_handles_start_premium_ui_and_web(tmp_path, databas
         k.startswith(prefix) for prefix in ("RAILWAY_", "BROKER_", "PARTNER_", "POSTBACK_"))}
     for key in ("TELEGRAM_BOT_TOKEN", "TOKEN_ENCRYPTION_SECRET", "MINT_DATABASE_PATH", "DB_PATH",
                 "WEBAPP_URL", "OAUTH_REDIRECT_URI", "ADMIN_TG_IDS", "ADMIN_IDS", "BOT_PUBLIC_URL",
+                "MANAGER_USERNAME", "SUPPORT_URL",
                 "ALL_PROXY", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "http_proxy", "https_proxy"):
         env.pop(key, None)
     env.update({"BOT_TOKEN": "123456789:local-test-token-not-valid-for-telegram", "BINODEX_RUNTIME": "mint",
@@ -136,6 +145,9 @@ async def test_new_entrypoint_handles_start_premium_ui_and_web(tmp_path, databas
             while not any("ad:system" in str(data.get("reply_markup", "")) for _, data in sent):
                 assert time.monotonic() < deadline, "Admin home was not visible"
                 await asyncio.sleep(0.1)
+            assert requested_emoji_sets == ["binodex"]
+            admin_messages = [data.get("text", "") for _, data in sent if "BinoDex App · Администрирование" in data.get("text", "")]
+            assert any('<tg-emoji emoji-id="12345678901">⚠️</tg-emoji> Менеджер не задан' in text for text in admin_messages)
             queued.append({"update_id": 5, "callback_query": {"id": "admin-roles", "from": user,
                            "chat_instance": "local-test", "data": "ad:roles", "message": {"message_id": 23,
                            "date": int(time.time()), "from": bot_user, "chat": {"id": user["id"], "type": "private"}, "text": "Admin"}}})

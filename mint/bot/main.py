@@ -194,6 +194,8 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     try:
         identity = await bot.get_me()
         settings.bot_public_url = f"https://t.me/{identity.username}"
+        from bot.premium_emoji import refresh_brand_pack
+        await refresh_brand_pack(bot)
         await bot.delete_webhook(drop_pending_updates=False)
     except BaseException:
         await bot.session.close()
@@ -207,6 +209,8 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     dp.message.outer_middleware(antispam.SpamGate())
     dp.callback_query.outer_middleware(antispam.SpamGate())
     bot.session.middleware(antispam.BannedSendGuard())  # исходящее забаненным не уходит
+    from bot.middleware.brand_emoji import BrandEmojiMiddleware
+    bot.session.middleware(BrandEmojiMiddleware())
     # i18n OUTER: ставит язык лида в ContextVar до фильтрации — чтобы t() по всему
     # коду (включая reply-кнопки и FSM-шаги) уже знал локаль.
     dp.message.outer_middleware(I18nMiddleware())
