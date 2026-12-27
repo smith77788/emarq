@@ -1,4 +1,9 @@
 """Channel posts in the owner's reference form: fresh banner, rich caption, one section button."""
+import faulthandler
+import sys
+
+# TEMPORARY (CI hang hunt on #208): print every thread's stack and stop if the run stalls.
+faulthandler.dump_traceback_later(420, exit=True, file=sys.stdout)
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
