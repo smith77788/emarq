@@ -43,7 +43,7 @@ from pathlib import Path
 from aiogram import F, Router
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandObject
-from aiogram.types import CallbackQuery, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from bot.config import settings
 from bot.services import channel_gap
@@ -290,7 +290,7 @@ class Post:
     kind: str
     lang: str
     text: str
-    photo: str | None = None
+    photo: bytes | None = None
     ref: str | None = None
     demo: bool = False          # demo-account trades: an edited text keeps its «демо» mark
 
@@ -298,6 +298,12 @@ class Post:
 def _badge(post: Post) -> bool:
     """The post's card shows the big «Демо-счёт» badge (app style), so its text needs no demo words."""
     return bool(post.photo) and not results.demo_note()
+
+
+def _render_photo(renderer, summary, language, pairs):
+    with tempfile.TemporaryDirectory(prefix="mint-channel-") as directory:
+        path = renderer(summary, Path(directory) / "card.png", language, pairs=pairs)
+        return path.read_bytes()
 
 
 async def build(kind: str, now: float, lg: str | None = None, tag: str = "", demo: bool | None = None) -> Post | None:
@@ -321,7 +327,6 @@ async def build(kind: str, now: float, lg: str | None = None, tag: str = "", dem
         else:
             style = kind.split("_", 1)[1]
         return Post("promo", lg, channel_copy.promo_caption(p, lg, links(), style))
-    var = Path(tempfile.gettempdir()) / "mint-channel"
     channel_cards = results.cards()
     help_line = bool(_help_url())
     if kind in ("daystats", "daytrades", "weekstats"):
@@ -329,14 +334,13 @@ async def build(kind: str, now: float, lg: str | None = None, tag: str = "", dem
         if s is None:
             return None
         pairs = await results.asset_names(sorted({t.asset_id for t in s.trades if t.asset_id is not None}))
-        if kind == "daystats":
-            path = await asyncio.to_thread(channel_cards.render_day, s, var / "daystats.png", card_lang(), pairs=pairs)
-            return Post(kind, lg, results.day_caption(s, lg, help_line), str(path), s.day, s.demo)
+        if kind == "daytrades":
+            photo = await asyncio.to_thread(_render_photo, channel_cards.render_table, s, card_lang(), pairs)
+            return Post(kind, lg, results.table_caption(s, lg), photo, s.day, s.demo)
+        photo = await asyncio.to_thread(_render_photo, channel_cards.render_day, s, card_lang(), pairs)
         if kind == "weekstats":
-            path = await asyncio.to_thread(channel_cards.render_day, s, var / "weekstats.png", card_lang(), pairs=pairs)
-            return Post(kind, lg, results.week_caption(s, lg, help_line), str(path), s.period, s.demo)
-        path = await asyncio.to_thread(channel_cards.render_table, s, var / "daytrades.png", card_lang(), pairs=pairs)
-        return Post(kind, lg, results.table_caption(s, lg), str(path), s.day, s.demo)
+            return Post(kind, lg, results.week_caption(s, lg, help_line), photo, s.period, s.demo)
+        return Post(kind, lg, results.day_caption(s, lg, help_line), photo, s.day, s.demo)
     if kind == "series":
         s = await results.series(now, demo=demo)
         if s is None:
@@ -345,8 +349,8 @@ async def build(kind: str, now: float, lg: str | None = None, tag: str = "", dem
         if await _series_posted(ref + tag):
             return None
         pairs = await results.asset_names([s.trades[0].asset_id])
-        path = await asyncio.to_thread(channel_cards.render_series, s, var / "series.png", card_lang(), pairs=pairs)
-        return Post(kind, lg, results.series_caption(s, lg), str(path), ref, s.demo)
+        photo = await asyncio.to_thread(_render_photo, channel_cards.render_series, s, card_lang(), pairs)
+        return Post(kind, lg, results.series_caption(s, lg), photo, ref, s.demo)
     raise KeyError(kind)
 
 
@@ -363,7 +367,7 @@ async def send(post: Post, send_photo, send_text, premium: bool | None = None):
     for i, (text, kb) in enumerate(variants):
         try:
             if post.photo:
-                return await send_photo(FSInputFile(post.photo), text, kb)
+                return await send_photo(BufferedInputFile(post.photo, filename=f"{post.kind}.png"), text, kb)
             return await send_text(text, kb)
         except TelegramBadRequest as exc:
             if i == len(variants) - 1:

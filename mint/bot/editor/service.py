@@ -1,4 +1,5 @@
 """Scheduled publishing and local campaign attribution for the BinoDex App community."""
+from base64 import b64decode
 import asyncio
 import logging
 import time
@@ -38,8 +39,8 @@ def slots(zone, hours, now=None, days=14):
 def validate_schedule(zone, clocks):
     ZoneInfo(zone)
     parts = sorted(set(clocks.split(',')))
-    if not 1 <= len(parts) <= 3:
-        raise ValueError('Укажи от одного до трёх времён через запятую')
+    if not 1 <= len(parts) <= 8:
+        raise ValueError('Укажи от одного до восьми времён через запятую')
     for clock in parts:
         if len(clock) != 5 or clock[2] != ':' or not (clock[:2]+clock[3:]).isdigit():
             raise ValueError('Формат времени: 10:00,18:00')
@@ -47,6 +48,15 @@ def validate_schedule(zone, clocks):
         if h > 23 or m > 59:
             raise ValueError('Неверное время')
     return ','.join(parts)
+
+
+def fill_daily_slots(hours):
+    slots = set(hours.split(","))
+    for time in ("09:00", "12:00", "15:00", "18:00", "21:00"):
+        if len(slots) >= 5:
+            break
+        slots.add(time)
+    return ",".join(sorted(slots))
 
 
 async def seed():
@@ -75,16 +85,41 @@ def keyboard(post_id, caption=None):
 
 def campaign_images(campaign, rotation):
     """Used by the Telegram sender and the owner preview."""
+    if campaign.report_image:
+        return [b64decode(campaign.report_image)]
     themes = ("premium", "neon", "terminal", "gold", "minimal")
-    theme = "premium" if campaign.kind == "mini_app" else themes[rotation % len(themes)]
+    theme = "premium" if campaign.kind in {"mini_app", "market_grid", "copy_guide"} else themes[rotation % len(themes)]
     slides = product_story.slides(campaign) or [(campaign, "")]
+    scenes = {
+        "copy_guide": ("copy-leader", "platform", "copy-leader", "copy_guide", "autotrade"),
+        "market_grid": ("market-cover", "feature", "withdraw", "autotrade", "contest"),
+    }.get(campaign.kind, (None,))
     return [
-        campaign_posts.artwork(slide, theme, creative=rotation + i, subtitle=subtitle)
-        for i, (slide, subtitle) in enumerate(slides)
+        campaign_posts.artwork(slide, theme, creative=rotation + i, subtitle=subtitle, scene=scene)
+        for i, ((slide, subtitle), scene) in enumerate(zip(slides, scenes, strict=True))
     ]
 
 
 def campaign_buttons(post_id, campaign):
+    if campaign.destination:
+        return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+            text=campaign.button, url=campaign.destination, style="success",
+        )]])
+    if campaign.report_image:
+        from bot.services import bot_links, channel_copy
+
+        base = keyboard(post_id, "MINT").inline_keyboard[0][0].url
+        manager = bot_links.manager_url()
+        if manager and campaign.kind != "series":
+            label = "JOIN US" if campaign.language == "ru" else "MESSAGE US"
+            return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=label, url=manager, style="success")]])
+        destinations = product_story.allowed_destinations(campaign.kind)
+        return InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text=channel_copy.button(label, campaign.language),
+                                 url=f"{base}_{action}", style=style)]
+            for action, label, style in (("autotrade", "demo", "danger"), ("deposit", "deposit", "primary"))
+            if action in destinations
+        ])
     if not product_story.sections(campaign):
         return keyboard(post_id, campaign_posts.channel_action(campaign))
     default = keyboard(post_id, "Открыть MINT" if campaign.language == "ru" else "Open MINT")
@@ -184,9 +219,7 @@ async def deliver(bot, post_id=None, *, profit_revision=None, profit_owner=None,
                         return False
                     sent = await bot.send_photo(
                         chat_id=post["chat_id"], photo=BufferedInputFile(picture, filename="mint-edition.png"),
-                        caption=campaign_posts.telegram_caption(
-                            campaign.caption, code=campaign.badge if campaign.expires else "",
-                        ), parse_mode="HTML",
+                        caption=campaign_posts.publication_caption(campaign), parse_mode="HTML",
                         reply_markup=campaign_buttons(post["id"], campaign),
                     )
             elif post.get('media_type') == 'photo':
@@ -245,7 +278,7 @@ async def tick(bot, *, legacy=False, seed_legacy=False, now=None):
     if autopilot and autopilot["enabled"]:
         if not await admin_access.allowed(cfg["owner_id"], "owner"):
             return
-        await channel_funnel.enqueue_due(cfg, autopilot["language"], now or datetime.now(timezone.utc))
+        await channel_funnel.enqueue_due({**cfg, "policy": autopilot}, autopilot["language"], now or datetime.now(timezone.utc))
     elif legacy:
         if seed_legacy:
             await seed()

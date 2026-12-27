@@ -178,6 +178,8 @@ async def channel(page=0, history=False) -> dict:
 
     policy = await store.funnel_policy(cfg)
     funnel_enabled = bool(policy and policy["enabled"])
+    program = (policy or {}).get("program")
+    cfg = {**cfg, "policy": policy}
     async with connection() as db:
         pending = await (await db.execute(
             "SELECT status FROM editor_post WHERE chat_id=? AND status IN ('sending','uncertain') "
@@ -204,6 +206,7 @@ async def channel(page=0, history=False) -> dict:
     zone = ZoneInfo(cfg["timezone"])
     posts = [{"id": r["id"], "status": r["status"], "due_at": r["due_at"], "media_type": r["media_type"],
               "local": datetime.fromtimestamp(r["due_at"], zone).strftime("%Y-%m-%dT%H:%M"),
+               "format": channel_funnel.unpack(r)[0].kind if r["media_type"] == "funnel" else r["media_type"],
               "preview": channel_funnel.unpack(r)[0].caption if r["media_type"] == "funnel" else plain(r["body"])} for r in rows]
     now = datetime.now(timezone.utc)
     slots = await channel_funnel.scheduled_slots(cfg, now)
@@ -216,8 +219,12 @@ async def channel(page=0, history=False) -> dict:
         for (at, index), eligible in slots:
             stamp = int(at.timestamp())
             if eligible is not False and stamp not in saved:
-                campaign, _ = channel_funnel.editorial(language, at, index, len(cfg["hours"].split(",")))
-                upcoming.append({"slot": stamp, "when": at.strftime("%d.%m.%Y %H:%M"), "title": campaign.headline})
+                post, _ = channel_funnel.plan_slot(cfg, language, now, (at, index))
+                campaign, _ = channel_funnel.unpack(post)
+                topic = channel_funnel.slot_topic(cfg, (at, index))
+                upcoming.append({"slot": stamp, "when": at.strftime("%d.%m.%Y %H:%M"),
+                                 "topic": channel_funnel.TOPICS.get(topic),
+                                 "title": campaign.caption.splitlines()[0]})
     if runtime_flags.pushes_halted():
         mode = "halted"
     elif pending:
@@ -225,13 +232,14 @@ async def channel(page=0, history=False) -> dict:
     elif not cfg["enabled"]:
         mode = "rejected" if cfg["last_error"] == "telegram_rejected" else "paused"
     else:
-        mode = "auto" if funnel_enabled else "manual"
+        mode = ("review" if (program or {}).get("review") else "auto") if funnel_enabled else "manual"
     delivery = {
         "mode": mode,
         "next": slot[0].strftime("%d.%m.%Y %H:%M") if slot else None,
         "last": datetime.fromtimestamp(last["sent_at"], zone).strftime("%d.%m.%Y %H:%M") if last else None,
     }
     return {"connected": True, "title": cfg["title"], "enabled": bool(cfg["enabled"]), "delivery": delivery,
-            "funnel": {"enabled": bool(policy and policy["enabled"]), "language": policy["language"] if policy else "ru"},
+            "funnel": {"enabled": funnel_enabled, "language": language, "program": program,
+                       "topics": channel_funnel.TOPICS, "defaults": channel_funnel.DEFAULT_TOPICS},
             "timezone": cfg["timezone"], "hours": cfg["hours"], "posts": posts, "upcoming": upcoming,
             "pagination": {"page": page, "total": total, "size": size, "history": history}}

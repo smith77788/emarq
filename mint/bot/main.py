@@ -228,6 +228,8 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     dp.include_router(quick_replies_router)  # «⚡ Быстрый ответ»: шаблоны саппорта по категориям
     from bot.admin_console import router as admin_router
     dp.include_router(admin_router)
+    from bot.editor import bot_feed
+    dp.include_router(bot_feed.router)
     from bot.editor.profit_handlers import router as profit_router
     dp.include_router(profit_router)
     extras = settings.mint_extras_enabled  # ШЕФ 09.12: по умолчанию — ровно загруженный MINT, без надстроек
@@ -320,6 +322,7 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     asyncio.create_task(ensure_public_commands(bot), name="public-slash-commands")
     from bot.editor.service import scheduler as editor_scheduler
     asyncio.create_task(editor_scheduler(bot, legacy_enabled=extras), name="channel_editor")
+    asyncio.create_task(bot_feed.scheduler(bot), name="editorial_bot_feed")
     if extras:
         # Автопилот держит вирусный слой сам: сторожевой таймер перезапускает упавшие/зависшие сервисы.
         from bot.league.service import scheduler as league_scheduler

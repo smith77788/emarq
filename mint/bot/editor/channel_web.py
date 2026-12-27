@@ -7,6 +7,7 @@ from dataclasses import replace
 from io import BytesIO
 import time
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from aiogram.exceptions import TelegramAPIError
@@ -45,13 +46,13 @@ def _publication_preview(post):
     for png in service.campaign_images(campaign, rotation):
         with Image.open(BytesIO(png)) as original:
             image = original.convert("RGB")
-            image.thumbnail((800, 450), Image.Resampling.LANCZOS)
+            image.thumbnail((800, 1120 if campaign.report_image else 450), Image.Resampling.LANCZOS)
             buffer = BytesIO()
             image.save(buffer, "JPEG", quality=87, optimize=True)
         pictures.append(base64.b64encode(buffer.getvalue()).decode("ascii"))
     keyboard = service.campaign_buttons(0, campaign)
     sections = product_story.sections(campaign)
-    preview = {"images": pictures, "caption": campaign.caption,
+    preview = {"images": pictures, "caption": campaign.caption, "format": campaign.kind,
                "buttons": [button.text for row in keyboard.inline_keyboard for button in row]}
     if sections:
         preview.update(format=campaign.kind, title=campaign.headline, intro=product_story.introduction(campaign),
@@ -89,6 +90,8 @@ def _edited_content(row, body):
         limit = 1024 if row["media_type"] in {"photo", "video"} else 4096
         return post_edit.from_plain(campaign_posts.field(body, "caption", limit)), row["media_id"]
     campaign, rotation = channel_funnel.unpack(row)
+    if campaign.report_image:
+        raise ValueError("Подпись отчёта рассчитывается из тех же сделок, что и карточка.")
     sections = product_story.sections(campaign)
     if sections:
         title = campaign_posts.field(body, "title", 72)
@@ -127,6 +130,7 @@ async def _future_queue(cfg, body):
     if not slot or not policy or not policy["enabled"]:
         raise ValueError("Слот уже изменился. Обнови расписание.")
     language = policy["language"]
+    cfg = {**cfg, "policy": policy}
     if op == "preview_slot":
         post = await channel_funnel.preview_slot(cfg, language, now, slot)
         return {"post": await asyncio.to_thread(_publication_preview, post)}
@@ -164,7 +168,8 @@ async def _quick_publish(cfg, uid, body):
     language = (policy or {}).get("language", "ru")
     request_id = body.get("request_id")
     if request_id is None and op == "preview":
-        request_id = token_hex(16)
+        stamp = int(time.time()) // 86400
+        request_id = f"{stamp:08x}{token_hex(12)}"
         previous = body.get("previous_request_id")
         if isinstance(previous, str) and re.fullmatch(r"[0-9a-f]{32}", previous):
             next_rotation = (int(previous[-7:], 16) + 1) % (2**28)
@@ -172,10 +177,32 @@ async def _quick_publish(cfg, uid, body):
     if not isinstance(request_id, str) or not re.fullmatch(r"[0-9a-f]{32}", request_id):
         raise ValueError("Открой новый предпросмотр.")
     rotation = int(request_id[-7:], 16)
-    campaign = channel_funnel.quick_campaign(body.get("kind"), language, rotation)
+    kind = body.get("kind")
+    if isinstance(kind, str) and kind in channel_funnel.REPORTS:
+        # Anchor the immediate edition to its request so variants and approval are reproducible.
+        # The first eight hex digits contain the day assigned by the server.
+        stamp = int(request_id[:8], 16)
+        today = int(time.time()) // 86400
+        if not today - 1 <= stamp <= today:
+            raise ValueError("Открой новый предпросмотр этой публикации.")
+        at = datetime.fromtimestamp(stamp * 86400 + 18 * 3600, timezone.utc)
+        campaign = await channel_funnel.report_campaign(kind, language, at, rotation)
+    elif kind in ("bonus", "reminder", "contest"):
+        now = datetime.now(timezone.utc)
+        if kind == "contest":
+            offer = channel_funnel.live_contest((policy or {}).get("program"), language, now)
+        else:
+            offer = channel_funnel.live_offer(now, language, reminder=kind == "reminder")
+        if not offer:
+            if kind == "reminder":
+                raise ValueError("Напоминание доступно в последние 3 часа действующей акции.")
+            raise ValueError("Укажи действующие условия и срок в настройках, чтобы запустить этот выпуск.")
+        campaign, _ = offer
+    else:
+        campaign = channel_funnel.quick_campaign(kind, language, rotation)
     text, media = campaign.caption, channel_funnel.packed(campaign, rotation)
     if "caption" in body:
-        if campaign.kind != "deposit":
+        if product_story.sections(campaign):
             raise ValueError("Текст этого формата можно изменить в черновике.")
         text, media = _edited_content({"body": text, "media_id": media, "media_type": "funnel"}, body)
     revision = store.funnel_revision(cfg["chat_id"], 0, text, media)
@@ -206,6 +233,24 @@ async def _quick_publish(cfg, uid, body):
     if not sent:
         raise ValueError(f"Отправка не подтверждена. Проверь пост #{pid} в очереди.")
     return {"ok": True, "id": pid}
+
+
+def _validated_contest(value, language):
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ValueError("Некорректные условия турнира.")
+    details = {key: campaign_posts.field(value, key, limit, required=required)
+               for key, limit, required in (("title", 72, False), ("terms", 480, True), ("code", 24, False),
+                                            ("prize_pool", 16, True), ("expires", 40, True),
+                                            ("source", 180, True), ("join", 180, True))}
+    target = urlsplit(details["join"])
+    if target.scheme != "https" or not target.hostname or target.username or target.password or any(
+        c.isspace() for c in details["join"]
+    ):
+        raise ValueError("Нужна прямая HTTPS-ссылка на участие в турнире.")
+    campaign_posts.build("contest", language, details)
+    return details
 
 
 async def handle(action, uid, body):
@@ -243,7 +288,27 @@ async def handle(action, uid, body):
             enabled, language = body.get("enabled"), body.get("language")
             if type(enabled) is not bool or language not in {"ru", "en"}:
                 raise ValueError("Выбери режим и язык автопубликации.")
-            if not await store.configure_funnel(cfg["chat_id"], cfg["owner_id"], enabled, language):
+            program = body.get("program")
+            if program is not None:
+                if not isinstance(program, dict):
+                    raise ValueError("Некорректные настройки воронки.")
+                topics = program.get("topics")
+                if (not isinstance(topics, list) or not 1 <= len(topics) <= len(channel_funnel.TOPICS)
+                    or any(not isinstance(topic, str) or topic not in channel_funnel.TOPICS for topic in topics)
+                    or len(set(topics)) != len(topics)
+                    or type(program.get("offers")) is not bool or type(program.get("review")) is not bool
+                    or type(program.get("feed", True)) is not bool):
+                    raise ValueError("Выбери хотя бы одну тему, режим отправки и правило для акций.")
+                existing = await store.funnel_policy(cfg)
+                saved = ((existing or {}).get("program") or {}).get("contest")
+                contest = program.get("contest")
+                prior = ((existing or {}).get("program") or {}).get("feed_since")
+                feed = program.get("feed", True)
+                feed_since = (prior or int(time.time())) if feed and enabled and not program["review"] else 0
+                program = {**{key: program[key] for key in ("topics", "offers", "review")},
+                           "contest": saved if saved == contest else _validated_contest(contest, language),
+                           "feed": feed, "feed_since": feed_since}
+            if not await store.configure_funnel(cfg["chat_id"], cfg["owner_id"], enabled, language, program):
                 raise ValueError("Подключённый канал изменился.")
             await admin_access.audit(uid, "channel_funnel_on" if enabled else "channel_funnel_off")
             return {"ok":True}
@@ -269,6 +334,7 @@ async def handle(action, uid, body):
             stamp = int(at.timestamp())
             policy = await store.funnel_policy(cfg)
             language = (policy or {}).get("language", "ru")
+            cfg = {**cfg, "policy": policy}
             if preview:
                 post = await channel_funnel.preview_slot(cfg, language, now, slot)
                 data = {"slot": stamp, "when": at.strftime("%d.%m.%Y %H:%M"), "channel": cfg["title"],
@@ -303,6 +369,10 @@ async def handle(action, uid, body):
         if action=="channel_schedule":
             zone=str(body.get("zone",""))
             hours=service.validate_schedule(zone,str(body.get("hours","")))
+            policy = await store.funnel_policy(cfg)
+            program = (policy or {}).get("program")
+            if program and policy["enabled"] and not program["review"] and len(hours.split(",")) < 5:
+                raise ValueError("Для автопилота укажи минимум пять слотов в день.")
             await store.schedule(zone,hours)
             await admin_access.audit(uid,"schedule_changed")
             return {"ok":True}
