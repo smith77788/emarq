@@ -218,6 +218,7 @@ async def _quick_publish(cfg, uid, body):
     if body.get("revision") != revision:
         raise ValueError("Пост изменился. Обнови предпросмотр.")
     if op == "test":
+        campaign, rotation = channel_funnel.unpack({"body": text, "media_id": media})
         bot = admin_ops._bot()
         try:
             pictures = await asyncio.to_thread(service.campaign_images, campaign, rotation)
