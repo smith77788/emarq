@@ -64,6 +64,8 @@ replace stale lines instead of appending history).
 
 ## Decisions log (latest first)
 
+- 2026-12-27: unify optional Binodex emoji rendering across ordinary and rich editorial captions, inline button labels and broker-source channel previews/sends. Rich Telegram messages use verified native custom emoji nodes, with exact ordinary-layout fallback on explicit rejection. Preserve all visible content, artwork and routing; unlabelled synthetic report examples do not receive additional promotional styling.
+
 - 2026-12-27: owner approved `t.me/addemoji/binodex` for editorial captions and matching normal bot messages. Read-only `getStickerSet("binodex")` validates the exact custom emoji set/ids and caches it per process; legacy role-specific icons and unchanged plain-text fallback survive a refusal. Only suitable existing glyphs are decorated, not code, links, or unrelated content.
 
 - 2026-12-27 (2): owner found #207 «school-level». Banner v2 (`banner_art.py`): 2× supersampled, glass cards in perspective lit by coloured beams, the app's 3D avatars, no numbers on cards. Copy v2 (`rich_posts.POOLS`): pools of titles/leads/bullets walked combination by combination, so the default 5-a-day editorial repeats a text after ~15 months; banners never repeat (seed per slot). Bot schedule commands accept up to 8 slots, as the mini app does.

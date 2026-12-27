@@ -117,6 +117,8 @@ async def localize(campaign, language, rotation):
         return None
     # Old rich slides and report images contain text in the source language.
     rich = dict(campaign.rich or {})
+    if campaign.report_image or rich.get("training_example"):
+        rich["training_example"] = True
     rich.update(style="banner" if campaign.expires else "post",
                 visual=rich.get("visual") or rich_posts.VISUALS.get(campaign.kind, "chart"),
                 seed=rich.get("seed", rotation))

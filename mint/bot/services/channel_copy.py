@@ -421,6 +421,17 @@ def _glyph_pattern(*, brand_only=False):
                       + r")(?:\ufe0f)?(?![\ufe0f\ufe0e\u200d\u20e3\U0001f3fb-\U0001f3ff])")
 
 
+
+def brand_spans(text: str):
+    """Verified set glyphs and their exact positions in plain text, not HTML."""
+    pattern = _glyph_pattern(brand_only=True)
+    if pattern is None or any(link in text.lower() for link in ("https://", "http://", "tg://")):
+        return
+    for match in pattern.finditer(text):
+        if icon := pe.brand_id_for_glyph(match.group(0)):
+            yield match.start(), match.end(), icon
+
+
 def _wrap_glyph(match):
     glyph = match.group(0)
     legacy = PREMIUM.get(match.group(1))

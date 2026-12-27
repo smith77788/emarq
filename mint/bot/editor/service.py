@@ -13,7 +13,7 @@ from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, Teleg
 from aiogram.types import (
     BufferedInputFile, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto,
     InputRichBlockBlockQuotation, InputRichBlockButtons, InputRichBlockParagraph, InputRichBlockPhoto,
-    InputRichBlockSectionHeading, InputRichBlockSlideshow, InputRichMessage, RichMessageButton,
+    InputRichBlockSectionHeading, InputRichBlockSlideshow, InputRichMessage, RichMessageButton, RichTextCustomEmoji,
 )
 
 from bot.config import settings
@@ -226,35 +226,109 @@ def story_message(post_id, campaign, pictures):
     return InputRichMessage(blocks=blocks)
 
 
+
+def _brand_keyboard(keyboard):
+    """Convert only existing matching glyphs; preserve all button destinations and attributes."""
+    from bot.services.channel_copy import split_icon
+
+    if not isinstance(keyboard, InlineKeyboardMarkup):
+        return keyboard
+    rows = []
+    for row in keyboard.inline_keyboard:
+        branded = []
+        for button in row:
+            if button.icon_custom_emoji_id:
+                branded.append(button)
+                continue
+            text, icon = split_icon(button.text)
+            branded.append(button.model_copy(update={"text": text, "icon_custom_emoji_id": icon})
+                           if icon and text else button)
+        rows.append(branded)
+    return keyboard.model_copy(update={"inline_keyboard": rows})
+
+
+
+def _brand_rich(node):
+    """Native rich-message emoji nodes; preserve photos, structure and buttons."""
+    from bot.services.channel_copy import brand_spans
+
+    changes = {}
+    text = getattr(node, "text", None)
+    if isinstance(text, str):
+        parts, pos = [], 0
+        for start, end, icon in brand_spans(text):
+            if start > pos:
+                parts.append(text[pos:start])
+            parts.append(RichTextCustomEmoji(custom_emoji_id=icon, alternative_text=text[start:end]))
+            pos = end
+        if parts:
+            if pos < len(text):
+                parts.append(text[pos:])
+            changes["text"] = parts
+    for field in ("blocks", "buttons"):
+        children = getattr(node, field, None)
+        if isinstance(children, list):
+            decorated = [_brand_rich(child) for child in children]
+            if any(new is not old for new, old in zip(decorated, children, strict=True)):
+                changes[field] = decorated
+    return node.model_copy(update=changes) if changes else node
+
+
+def _brand_eligible(campaign):
+    # Generated illustrative reports must not gain promotional styling unless
+    # explicitly identified as simulations in the visible text. Do not alter
+    # the author's body, artwork or destination to accommodate decoration.
+    if not campaign.report_image and not (campaign.rich or {}).get("training_example"):
+        return True
+    first = campaign.caption.splitlines()[0].casefold() if campaign.caption else ""
+    return first.startswith(("учебный пример · симуляция", "training example · simulation"))
+
+
 async def send_campaign(bot, chat_id, post_id, campaign, pictures, *, reply_markup=None):
     """Use the same Telegram layout for production and owner previews."""
+    from bot.services.channel_posts import premium_on
+
+    branded = premium_on() and _brand_eligible(campaign)
+    if branded:
+        from bot.premium_emoji import refresh_brand_pack
+
+        await refresh_brand_pack(bot)
     if len(pictures) > 1:
         kwargs = {"reply_markup": reply_markup} if reply_markup else {}
-        try:
-            return await bot.send_rich_message(
-                chat_id=chat_id, rich_message=story_message(post_id, campaign, pictures), **kwargs,
-            )
-        except (TelegramBadRequest, TelegramNotFound):
-            log.info("Telegram rich layout unavailable for post %s; sending the cover and caption", post_id)
+        plain_story = story_message(post_id, campaign, pictures)
+        premium_story = _brand_rich(plain_story) if branded else plain_story
+        stories = [premium_story, plain_story] if premium_story is not plain_story else [plain_story]
+        for story in stories:
+            try:
+                return await bot.send_rich_message(chat_id=chat_id, rich_message=story, **kwargs)
+            except TelegramNotFound:
+                break
+            except TelegramBadRequest:
+                # Explicit rejection only: retry identical rich layout without
+                # custom nodes; unknown network results are never replayed.
+                continue
+        log.info("Telegram rich layout unavailable for post %s; sending the cover and caption", post_id)
     picture = pictures[0]
     photo = BufferedInputFile(picture, filename="binodex-post.png") if isinstance(picture, bytes) else picture
     # Reference-form posts go with BinoDex App premium emoji first. A bot without the right to custom
     # emoji in this chat gets a Bad Request; the same post then goes with ordinary emoji.
-    from bot.services.channel_posts import premium_on
-
-    tries = (True, False) if rich_posts.is_post(campaign) and premium_on() else (False,)
-    if tries[0]:
-        from bot.premium_emoji import refresh_brand_pack
-        await refresh_brand_pack(bot)
-    for premium in tries:
+    plain_caption = campaign_posts.publication_caption(campaign)
+    plain_keyboard = reply_markup if reply_markup is not None else campaign_buttons(post_id, campaign)
+    variants = [(plain_caption, plain_keyboard)]
+    if branded:
+        branded_caption = campaign_posts.publication_caption(campaign, premium=True)
+        branded_keyboard = _brand_keyboard(
+            reply_markup if reply_markup is not None else campaign_buttons(post_id, campaign, premium=True)
+        )
+        if branded_caption != plain_caption or branded_keyboard != plain_keyboard:
+            variants.insert(0, (branded_caption, branded_keyboard))
+    for index, (caption, markup) in enumerate(variants):
         try:
             return await bot.send_photo(
-                chat_id=chat_id, photo=photo,
-                caption=campaign_posts.publication_caption(campaign, premium=premium), parse_mode="HTML",
-                reply_markup=reply_markup if reply_markup else campaign_buttons(post_id, campaign, premium=premium),
+                chat_id=chat_id, photo=photo, caption=caption, parse_mode="HTML", reply_markup=markup,
             )
         except TelegramBadRequest:
-            if not premium:
+            if index == len(variants) - 1:
                 raise
             log.warning("Channel post: premium emoji refused, sending ordinary emoji")
     raise RuntimeError("unreachable")

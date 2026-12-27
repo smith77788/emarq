@@ -354,7 +354,7 @@ async def build(kind: str, now: float, lg: str | None = None, tag: str = "", dem
     raise KeyError(kind)
 
 
-async def send(post: Post, send_photo, send_text, premium: bool | None = None):
+async def send(post: Post, send_photo, send_text, premium: bool | None = None, *, bot=None):
     """Deliver ``post`` with Binodex premium emoji (caption ``<tg-emoji>`` + button icons).
 
     If Telegram refuses that version (a bot without the right to custom emoji in this chat gets
@@ -362,6 +362,10 @@ async def send(post: Post, send_photo, send_text, premium: bool | None = None):
     ``send_photo(photo, caption, kb)`` / ``send_text(text, kb)`` do the actual call."""
     from bot.services.channel_copy import premium as with_premium
     premium = premium_on() if premium is None else premium
+    if premium and bot is not None:
+        from bot.premium_emoji import refresh_brand_pack
+
+        await refresh_brand_pack(bot)
     variants = [(with_premium(post.text), keyboard(post.kind, post.lang, True))] if premium else []
     variants.append((post.text, keyboard(post.kind, post.lang, False)))
     for i, (text, kb) in enumerate(variants):
@@ -407,7 +411,7 @@ async def publish(bot, kind: str, now: float, key: str | None = None,
         if post is None:
             await _settle(kind, slot, 0)       # нечего постить честно: помним, не повторяем
             return "skipped"
-        msg = await send(post, *_to_chat(bot, chat))
+        msg = await send(post, *_to_chat(bot, chat), bot=bot)
     except Exception as exc:  # noqa: BLE001 — освободить слот, повторить позже
         await _settle(kind, slot, None)
         _failed[(kind, tag)] = now
@@ -554,7 +558,7 @@ async def cmd_postpreview(message: Message, command: CommandObject) -> None:
             await message.answer(f"{kind}: поста не будет — {NOTHING.get(kind, 'нечего показать')}.")
             continue
         try:
-            await send(post, *senders)
+            await send(post, *senders, bot=getattr(message, 'bot', None))
         except Exception as exc:  # noqa: BLE001 — например, бот не админ тестового чата
             logger.warning("post preview %s → %s failed: %s", kind, dest, exc)
             await message.answer(f"{kind}: Telegram не принял пост ({type(exc).__name__}: "
@@ -650,7 +654,7 @@ async def cmd_postnow(message: Message, command: CommandObject) -> None:
             continue
         shown.add(post.lang)
         try:
-            await send(post, *_dm(message))
+            await send(post, *_dm(message), bot=getattr(message, 'bot', None))
         except Exception as exc:  # noqa: BLE001
             logger.warning("postnow preview %s failed: %s", kind, exc)
     token = secrets.token_hex(4)
@@ -711,7 +715,7 @@ async def _reword(cq: CallbackQuery, token: str, item: dict) -> None:
             continue
         shown.add(post.lang)
         try:
-            await send(post, *_dm(cq.message))
+            await send(post, *_dm(cq.message), bot=getattr(cq.message, 'bot', None))
         except Exception as exc:  # noqa: BLE001
             logger.warning("postnow reword preview failed: %s", exc)
     await _confirm(cq.message, token)
@@ -842,7 +846,7 @@ async def on_edit_text(message: Message) -> None:
         if preview is not None:
             await message.answer("Новый текст — так пост уйдёт:")
             try:
-                await send(preview, *_dm(message))
+                await send(preview, *_dm(message), bot=getattr(message, 'bot', None))
             except TelegramBadRequest as exc:
                 await message.answer(f"Telegram не принял текст: {html.escape(str(exc))}", parse_mode="HTML")
                 return
@@ -871,6 +875,10 @@ async def edit_published(bot, chat, message_id: int, post: Post, premium: bool |
     """Replace the text of a published post, keeping its buttons; premium emoji first, plain on refusal."""
     from bot.services.channel_copy import premium as with_premium
     premium = premium_on() if premium is None else premium
+    if premium and bot is not None:
+        from bot.premium_emoji import refresh_brand_pack
+
+        await refresh_brand_pack(bot)
     variants = [(with_premium(post.text), keyboard(post.kind, post.lang, True))] if premium else []
     variants.append((post.text, keyboard(post.kind, post.lang, False)))
     for text, kb in variants:

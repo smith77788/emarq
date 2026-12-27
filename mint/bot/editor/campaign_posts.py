@@ -250,7 +250,12 @@ def publication_caption(campaign, *, premium=False):
     if campaign.rich and campaign.rich.get("style") == "post":
         from bot.editor.rich_posts import caption_html
         return caption_html(campaign.caption, premium=premium, layout=campaign.rich.get("layout"))
-    return telegram_caption(campaign.caption, code=campaign.badge if campaign.expires else "")
+    html = telegram_caption(campaign.caption, code=campaign.badge if campaign.expires else "")
+    if premium:
+        from bot.services.channel_copy import premium as with_premium
+
+        return with_premium(html)
+    return html
 
 
 @lru_cache(maxsize=256)
