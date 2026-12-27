@@ -18,7 +18,46 @@ from math import gcd
 import re
 import zlib
 
-from bot.editor.campaign_posts import Campaign
+from bot.editor.campaign_posts import LABELS, Campaign
+from bot.services import reference_copy
+
+
+@dataclass(frozen=True)
+class Variant:
+    emoji: str
+    title: str
+    lead: str
+    bullets: tuple[str, ...]
+    banner: tuple[str, str]      # banner headline: main words, accent words (italic, brand colour)
+    button: str                  # leading glyph becomes the button's premium icon
+    mode: str | None = None      # app section opened by the button (product_story.MARKETS / copy)
+
+
+# Deposit posts queued before the scenario-led stories; unpack upgrades them by their text.
+LEGACY_DEPOSIT_VARIANTS = {
+    "ru": (
+        Variant("💰", "Пополнение прямо в Telegram", "Пополните счёт BinoDex App **не выходя из чата**, форма открывается кнопкой ниже.",
+                ("Доступные способы оплаты в одной форме", "Сумму видно до подтверждения", "Статус платежа в кабинете"),
+                ("Top up", "in one tap"), "💰 Внести депозит"),
+        Variant("🚀", "Готовы к реальному счёту?", "Освоились на демо? Пополните счёт и торгуйте **на всех четырёх рынках**.",
+                ("Опционы, Forex, фьючерсы и Predictions", "Копитрейдинг и автотрейд", "Вывод средств там же, в Telegram"),
+                ("Ready to", "go live?"), "💰 Внести депозит"),
+        Variant("💎", "Подключайтесь к копитрейдингу", "Пополните счёт и выберите, **чьи сделки повторять**.",
+                ("Пополнение прямо в Telegram", "Трейдеры с открытой историей", "Размер копии задаёте вы"),
+                ("Fund it.", "Copy it."), "💰 Внести депозит"),
+    ),
+    "en": (
+        Variant("💰", "Deposits right in Telegram", "Top up your BinoDex App account **without leaving the chat**, the form opens below.",
+                ("Available payment methods in one form", "See the amount before you confirm", "Payment status in your account"),
+                ("Top up", "in one tap"), "💰 Make a deposit"),
+        Variant("🚀", "Ready for a real account?", "Done with the demo? Fund your account and trade **on all four markets**.",
+                ("Options, Forex, futures and Predictions", "Copy trading and autotrading", "Withdrawals right there in Telegram"),
+                ("Ready to", "go live?"), "💰 Make a deposit"),
+        Variant("💎", "Join copy trading", "Fund your account and choose **whose trades to follow**.",
+                ("Deposit right in Telegram", "Traders with an open history", "You set the copy size"),
+                ("Fund it.", "Copy it."), "💰 Make a deposit"),
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -192,28 +231,6 @@ POOLS: dict[str, dict[str, tuple[Pool, ...]]] = {
             (("Autotrade", "on autopilot"), ("Let the bot", "trade for you"), ("Sit back,", "watch it trade")),
             "🚀 Launch autotrade"),),
     },
-    "deposit": {
-        RU: (_pool(
-            ("💰 Пополнение прямо в Telegram", "🚀 Пора на реальный счёт?", "💎 Пополните счёт и копируйте профи",
-             "⚡ Пополнение в пару касаний"),
-            ("Пополните счёт BinoDex App **в пару касаний**, не выходя из чата.",
-             "Освоились на демо? Пополните счёт и откройте **все четыре рынка** с реальным балансом.",
-             "Пополните баланс и выберите, **чьи сделки будут повторяться** на вашем счёте."),
-            ("Все доступные способы оплаты в одной форме", "Сумма видна до подтверждения", "Статус платежа в кабинете",
-             "Опционы, Forex, фьючерсы и Predictions", "Копитрейдинг и автотрейд", "Вывод средств прямо в Telegram"),
-            (("Top up", "in one tap"), ("Ready to", "go live?"), ("Fund it.", "Trade it.")),
-            "💰 Внести депозит"),),
-        EN: (_pool(
-            ("💰 Deposits right in Telegram", "🚀 Ready for a real account?", "💎 Fund your account and copy the pros",
-             "⚡ Top up in a couple of taps"),
-            ("Top up your BinoDex App account **in a couple of taps** without leaving the chat.",
-             "Done with the demo? Fund your account and open **all four markets** with a real balance.",
-             "Fund your balance and choose **whose trades repeat** on your account."),
-            ("Every available payment method in one form", "See the amount before you confirm", "Payment status in your account",
-             "Options, Forex, futures and Predictions", "Copy trading and autotrading", "Withdrawals right in Telegram"),
-            (("Top up", "in one tap"), ("Ready to", "go live?"), ("Fund it.", "Trade it.")),
-            "💰 Make a deposit"),),
-    },
     "withdraw": {
         RU: (_pool(
             ("💸 Вывод средств прямо в Telegram", "💸 Ваши выводы под контролем", "⚡ Вывод в пару касаний",
@@ -259,7 +276,7 @@ POOLS: dict[str, dict[str, tuple[Pool, ...]]] = {
             "🎁 Invite friends"),),
     },
 }
-TOPICS = frozenset(POOLS)
+TOPICS = frozenset({*POOLS, "deposit"})
 KINDS = {"copy": "copy_guide", "markets": "market_grid", "mini_app": "mini_app", "autotrade": "autotrade",
          "deposit": "deposit", "withdraw": "withdraw", "referral": "referral"}
 VISUALS = {"copy_guide": "traders", "market_grid": "chart", "mini_app": "phone", "autotrade": "bot",
@@ -268,6 +285,11 @@ VISUALS = {"copy_guide": "traders", "market_grid": "chart", "mini_app": "phone",
 
 def seed_for(*parts) -> int:
     return zlib.crc32(":".join(map(str, parts)).encode()) & 0x7FFFFFFF
+
+
+def text_of(variant: Variant) -> str:
+    bullets = "\n".join(f"✅ {line}" for line in variant.bullets)
+    return f"{variant.emoji} {variant.title}\n\n{variant.lead}\n\n{bullets}"
 
 
 def _wording(pool: Pool, number: int):
@@ -285,16 +307,28 @@ def _wording(pool: Pool, number: int):
 
 def campaign(topic: str, language: str, edition: int) -> Campaign | None:
     """The post for ``topic``: ``edition`` picks the wording, and every edition has its own banner."""
-    pools = POOLS.get(topic, {}).get(language)
-    if not pools:
-        return None
-    pool = pools[edition % len(pools)]
-    text, (main, accent) = _wording(pool, edition // len(pools))
+    if topic == "deposit" and language in reference_copy.DEPOSIT_STORIES:
+        # Scenario-led deposit stories: each gives the reader a reason to fund the account.
+        stories = reference_copy.DEPOSIT_STORIES[language]
+        next_step, story = divmod(edition, len(stories))
+        banner, title, lead = stories[story]
+        detail, action = reference_copy.edition_blocks(next_step, *reference_copy.DEPOSIT_NEXT[language])
+        main, _, accent = banner.rpartition(" ")
+        variant = Variant("💰", title, lead, (detail, f"{action} 👇"),
+                          (main, accent), LABELS["deposit"][language == "en"])
+        text, button, mode = text_of(variant), variant.button, variant.mode
+    else:
+        pools = POOLS.get(topic, {}).get(language)
+        if not pools:
+            return None
+        pool = pools[edition % len(pools)]
+        text, (main, accent) = _wording(pool, edition // len(pools))
+        button, mode = pool.button, pool.mode
     kind = KINDS[topic]
     rich = {"style": "post", "visual": VISUALS[kind], "seed": seed_for(topic, language, edition)}
-    if pool.mode:
-        rich["mode"] = pool.mode
-    return Campaign(kind, language, main, accent, "", text, pool.button, None, rich=rich)
+    if mode:
+        rich["mode"] = mode
+    return Campaign(kind, language, main, accent, "", text, button, None, rich=rich)
 
 
 def fresh(campaign_: Campaign, *salt) -> Campaign:

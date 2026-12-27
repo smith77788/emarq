@@ -414,11 +414,11 @@ async def handle(action, uid, body):
             return {"items":rows}
         if action=="channel_schedule":
             zone=str(body.get("zone",""))
-            hours=service.validate_schedule(zone, str(body.get("hours", "")), max_slots=8)
+            hours=service.validate_schedule(zone, str(body.get("hours", "")), max_slots=service.MAX_DAILY_TIMES)
             policy = await store.funnel_policy(cfg)
             program = (policy or {}).get("program")
-            if program and policy["enabled"] and not program["review"] and len(hours.split(",")) < 5:
-                raise ValueError("Для автопилота укажи минимум пять слотов в день.")
+            if policy and policy["enabled"] and not (program or {}).get("review"):
+                hours = service.fill_daily_slots(hours, program)
             await store.schedule(zone,hours)
             await admin_access.audit(uid,"schedule_changed")
             return {"ok":True}

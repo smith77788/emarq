@@ -105,7 +105,7 @@ async def manual_connect(message: Message, command: CommandObject):
 async def schedule(message: Message, command: CommandObject):
     try:
         zone, clocks = (command.args or '').split()
-        clocks = service.validate_schedule(zone, clocks, max_slots=8)  # the autopilot posts 5+ a day
+        clocks = service.validate_schedule(zone, clocks, max_slots=service.MAX_DAILY_TIMES)  # the autopilot posts 5+ a day
         if not await store.channel():
             raise ValueError('Сначала подключи канал: /channel')
         await store.schedule(zone, clocks)

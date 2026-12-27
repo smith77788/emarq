@@ -271,6 +271,9 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     await antispam.load()
     from bot.editor import store as editor_store
     await editor_store.init()
+    daily_plan = await editor_store.upgrade_autopilot_schedule()
+    if daily_plan:
+        logger.info("Editorial schedule ready: %d channel editions/day, %d bot editions/day", *daily_plan)
     from bot.editor.profit_web import recover as recover_profit_web
     await recover_profit_web()
     from bot.editor.content_automation import scheduler as content_scheduler
