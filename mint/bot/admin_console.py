@@ -263,7 +263,7 @@ async def action(cb: CallbackQuery, state: FSMContext):
             value = cb.data.split(':',2)[2]
             zone = value if name=='zone' else cfg['timezone']
             clocks = cfg['hours'] if name=='zone' else value
-            clocks = service.validate_schedule(zone,clocks)
+            clocks = service.validate_schedule(zone,clocks,max_slots=8)  # the autopilot posts 5+ a day
             await store.schedule(zone,clocks)
             await service.seed()
             await access.audit(uid,'schedule_changed')

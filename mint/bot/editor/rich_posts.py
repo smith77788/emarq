@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from html import escape
+from itertools import permutations
+from math import gcd
 import re
 import zlib
 
@@ -20,179 +22,244 @@ from bot.editor.campaign_posts import Campaign
 
 
 @dataclass(frozen=True)
-class Variant:
-    emoji: str
-    title: str
-    lead: str
-    bullets: tuple[str, ...]
-    banner: tuple[str, str]      # banner headline: main words, accent words (italic, brand colour)
-    button: str                  # leading glyph becomes the button's premium icon
-    mode: str | None = None      # app section opened by the button (product_story.MARKETS / copy)
+class Pool:
+    """Interchangeable parts of one kind of post. Any title fits any lead and any three bullets."""
+    titles: tuple[str, ...]                  # each starts with its emoji
+    leads: tuple[str, ...]                   # **words** are bold
+    bullets: tuple[str, ...]                 # three are picked per post
+    banners: tuple[tuple[str, str], ...]     # banner headline: main words, accent words (italic, brand green)
+    button: str                              # leading glyph becomes the button's premium icon
+    mode: str | None = None                  # app section the button opens (product_story.MARKETS / copy)
 
 
-_FOREX = {
-    "ru": Variant("📈", "Forex в BinoDex App", "Торгуйте **валютными парами** прямо из Telegram, в том же аккаунте, что и опционы.",
-                  ("Основные валютные пары в одном списке", "Сделки на рост и на снижение", "История сделок всегда под рукой"),
-                  ("Forex trading", "is here"), "⚡ Открыть Forex", "forex"),
-    "en": Variant("📈", "Forex in BinoDex App", "Trade **currency pairs** right from Telegram, in the same account as options.",
-                  ("Major currency pairs in one list", "Go long or short", "Your trade history always at hand"),
-                  ("Forex trading", "is here"), "⚡ Open Forex", "forex"),
-}
-_FUTURES = {
-    "ru": Variant("📊", "Фьючерсы в BinoDex App", "Открывайте позиции **на рост или снижение** цены без перехода на другую платформу.",
-                  ("Long и short в пару касаний", "Позиции и история в одном экране", "Тот же аккаунт и баланс"),
-                  ("Futures,", "one tap away"), "⚡ Открыть Futures", "futures"),
-    "en": Variant("📊", "Futures in BinoDex App", "Open positions **on a rise or a fall** in price without leaving Telegram.",
-                  ("Long and short in a couple of taps", "Positions and history on one screen", "Same account, same balance"),
-                  ("Futures,", "one tap away"), "⚡ Open Futures", "futures"),
-}
-_OPTIONS = {
-    "ru": Variant("⚡", "Цифровые опционы", "Выберите **направление и срок** сделки, всё остальное уже на экране.",
-                  ("Направление: вверх или вниз", "Срок сделки на ваш выбор", "Результат сразу в истории"),
-                  ("Digital options", "made simple"), "⚡ Открыть опционы", "options"),
-    "en": Variant("⚡", "Digital options", "Pick a **direction and an expiry**, everything else is already on screen.",
-                  ("Direction: up or down", "Expiry of your choice", "The result lands in your history"),
-                  ("Digital options", "made simple"), "⚡ Open options", "options"),
-}
-_PREDICT = {
-    "ru": Variant("🌍", "Predictions: рынки событий", "Торгуйте **исходами событий**: выберите вариант, который считаете верным.",
-                  ("Рынки на реальные события", "Понятный выбор исхода", "Всё в том же аккаунте"),
-                  ("Trade the", "outcome"), "⚡ Открыть Predictions", "predict"),
-    "en": Variant("🌍", "Predictions: event markets", "Trade **event outcomes**: pick the one you believe in.",
-                  ("Markets on real events", "A clear choice of outcome", "All in the same account"),
-                  ("Trade the", "outcome"), "⚡ Open Predictions", "predict"),
-}
+def _pool(titles, leads, bullets, banners, button, mode=None):
+    return Pool(tuple(titles), tuple(leads), tuple(bullets), tuple(banners), button, mode)
 
-VARIANTS: dict[str, dict[str, tuple[Variant, ...]]] = {
+
+RU, EN = "ru", "en"
+POOLS: dict[str, dict[str, tuple[Pool, ...]]] = {
     "copy": {
-        "ru": (
-            Variant("📈", "Копитрейдинг в BinoDex App", "Копируйте сделки опытных трейдеров **на опционах, фьючерсах и валютных парах**.",
-                    ("Выберите трейдера по истории сделок", "Задайте сумму для копирования", "Сделки повторяются на вашем счёте **автоматически**"),
-                    ("Copy trading", "is here"), "⚡ Открыть копитрейдинг", "copy"),
-            Variant("💎", "Повторяйте сделки трейдеров", "Сделки выбранного трейдера **открываются на вашем счёте сами**, вы только задаёте размер.",
-                    ("История трейдера открыта до подключения", "Размер копии настраиваете вы", "Остановить копирование можно в любой момент"),
-                    ("Their trades.", "Your size."), "⚡ Выбрать трейдера", "copy"),
-            Variant("🚀", "Копитрейдинг за три шага", "Подключиться к трейдеру можно **прямо в Telegram**, без отдельного приложения.",
-                    ("Откройте список трейдеров", "Сравните историю их сделок", "Задайте сумму и подтвердите"),
-                    ("Copy the pros", "in 3 steps"), "⚡ Открыть копитрейдинг", "copy"),
+        RU: (_pool(
+            ("📈 Копитрейдинг теперь на всех рынках", "💎 Торгуйте вместе с опытными трейдерами",
+             "🚀 Сделки профи на вашем счёте", "🔥 Копитрейдинг в BinoDex App", "🧠 Пусть опыт работает на вас"),
+            ("Повторяйте сделки опытных трейдеров не только в опционах, но и на **Forex и фьючерсах**.",
+             "Не нужно сидеть у графика весь день: сделки выбранного трейдера **открываются на вашем счёте сами**.",
+             "Выберите трейдера, задайте сумму, и его сделки **повторяются у вас автоматически**.",
+             "Подключиться к трейдеру можно **прямо в Telegram**, без отдельного приложения и сложных настроек."),
+            ("Выберите трейдера по истории сделок", "Задайте сумму для копирования",
+             "Сделки повторяются на вашем счёте **автоматически**", "История каждого трейдера открыта",
+             "Размер копии задаёте вы", "Опционы, Forex и фьючерсы в одном месте"),
+            (("Copy trading", "is here"), ("Trade alongside", "the pros"), ("Their trades.", "Your size."),
+             ("Copy the pros", "in one tap")),
+            "⚡ Открыть копитрейдинг", "copy"),),
+        EN: (_pool(
+            ("📈 Copy trading, now on every market", "💎 Trade alongside experienced traders",
+             "🚀 Pro trades on your account", "🔥 Copy trading in BinoDex App", "🧠 Put experience to work for you"),
+            ("Copy experienced traders not only in options but on **Forex and futures** too.",
+             "No need to watch charts all day: a chosen trader's trades **open on your account by themselves**.",
+             "Pick a trader, set the amount, and their trades **repeat for you automatically**.",
+             "Connect to a trader **right inside Telegram**, no extra app and no complex setup."),
+            ("Pick a trader by their trade history", "Set the amount to copy",
+             "Trades repeat on your account **automatically**", "Every trader's history is open",
+             "You set the copy size", "Options, Forex and futures in one place"),
+            (("Copy trading", "is here"), ("Trade alongside", "the pros"), ("Their trades.", "Your size."),
+             ("Copy the pros", "in one tap")),
+            "⚡ Open copy trading", "copy"),),
+    },
+    "markets": {
+        RU: (
+            _pool(("📈 Forex теперь в BinoDex App", "💱 Валютные пары в одном тапе", "🌍 Мировые валюты прямо в Telegram"),
+                  ("Валютные пары, опционы и фьючерсы **в одном аккаунте**, без перехода на другие платформы.",
+                   "Открывайте сделки **на главных валютных парах** прямо из чата.",
+                   "Новый рынок в BinoDex App: **Forex** с тем же балансом, что и опционы."),
+                  ("Главные валютные пары в одном списке", "Сделки на рост и на падение", "Один баланс для всех рынков",
+                   "История сделок всегда под рукой", "Копитрейдинг работает и на Forex"),
+                  (("Forex trading", "is here"), ("Major pairs,", "one tap away"), ("Trade the world's", "currencies")),
+                  "⚡ Открыть Forex", "forex"),
+            _pool(("📊 Фьючерсы: сделки в обе стороны", "🚀 Фьючерсы в BinoDex App", "⚡ Long или short? Решать вам"),
+                  ("Цена растёт или падает, вы можете открыть позицию **в любую сторону**.",
+                   "Фьючерсы в том же аккаунте и с **тем же балансом**, что и остальные рынки.",
+                   "Открывайте позиции на рост и на падение **без перехода на другую платформу**."),
+                  ("Long и short в пару касаний", "Позиции и история на одном экране", "Тот же аккаунт и баланс",
+                   "Сделки на рост и на падение цены", "Копитрейдинг работает и на фьючерсах"),
+                  (("Futures,", "both ways"), ("Go long.", "Go short."), ("Futures", "made simple")),
+                  "⚡ Открыть Futures", "futures"),
+            _pool(("⚡ Цифровые опционы за 3 касания", "🎯 Вверх или вниз? Решать вам", "📈 Опционы в BinoDex App"),
+                  ("Выберите актив, **направление и срок**, и сделка открыта.",
+                   "Самый простой способ торговать: **один прогноз**, понятный срок и результат в истории.",
+                   "Опционы открываются **прямо в Telegram**, без отдельного терминала."),
+                  ("Вверх или вниз: решаете вы", "Срок сделки на ваш выбор", "Результат сразу в истории",
+                   "Понятный результат каждой сделки", "Попробовать можно на демо-счёте"),
+                  (("Digital options", "in 3 taps"), ("Up or down?", "Your call."), ("Options", "made simple")),
+                  "⚡ Открыть опционы", "options"),
+            _pool(("🌍 Predictions: торгуйте исходами событий", "🔮 Новый рынок: Predictions", "🎯 Выберите исход, в который верите"),
+                  ("Новый рынок в BinoDex App: выберите исход, в который **верите**, и откройте позицию.",
+                   "Торгуйте **исходами реальных событий** в том же аккаунте, что и остальные рынки."),
+                  ("Рынки на реальные события", "Понятный выбор исхода", "Всё в одном аккаунте",
+                   "Позиции и история на одном экране"),
+                  (("Trade the", "outcome"), ("Predict.", "Trade."), ("Event markets", "are here")),
+                  "⚡ Открыть Predictions", "predict"),
         ),
-        "en": (
-            Variant("📈", "Copy trading in BinoDex App", "Copy experienced traders **on options, futures and currency pairs**.",
-                    ("Pick a trader by their trade history", "Set the amount to copy", "Trades repeat on your account **automatically**"),
-                    ("Copy trading", "is here"), "⚡ Open copy trading", "copy"),
-            Variant("💎", "Follow traders' trades", "A chosen trader's trades **open on your account by themselves**, you just set the size.",
-                    ("See the full history before you start", "You set the copy size", "Stop copying at any time"),
-                    ("Their trades.", "Your size."), "⚡ Pick a trader", "copy"),
-            Variant("🚀", "Copy trading in three steps", "Connect to a trader **right inside Telegram**, no extra app needed.",
-                    ("Open the trader list", "Compare their trade history", "Set the amount and confirm"),
-                    ("Copy the pros", "in 3 steps"), "⚡ Open copy trading", "copy"),
+        EN: (
+            _pool(("📈 Forex is now in BinoDex App", "💱 Currency pairs in one tap", "🌍 World currencies right in Telegram"),
+                  ("Currency pairs, options and futures **in one account**, no other platforms needed.",
+                   "Open trades **on the major currency pairs** right from the chat.",
+                   "A new market in BinoDex App: **Forex**, on the same balance as options."),
+                  ("Major currency pairs in one list", "Go long or short", "One balance for every market",
+                   "Your trade history always at hand", "Copy trading works on Forex too"),
+                  (("Forex trading", "is here"), ("Major pairs,", "one tap away"), ("Trade the world's", "currencies")),
+                  "⚡ Open Forex", "forex"),
+            _pool(("📊 Futures: trade both ways", "🚀 Futures in BinoDex App", "⚡ Long or short? Your call"),
+                  ("Price up or down, you can open a position **either way**.",
+                   "Futures in the same account, on **the same balance** as every other market.",
+                   "Open long and short positions **without leaving Telegram**."),
+                  ("Long and short in a couple of taps", "Positions and history on one screen", "Same account, same balance",
+                   "Trades on a rise or a fall in price", "Copy trading works on futures too"),
+                  (("Futures,", "both ways"), ("Go long.", "Go short."), ("Futures", "made simple")),
+                  "⚡ Open Futures", "futures"),
+            _pool(("⚡ Digital options in 3 taps", "🎯 Up or down? Your call", "📈 Options in BinoDex App"),
+                  ("Pick an asset, **a direction and an expiry**, and the trade is open.",
+                   "The simplest way to trade: **one call**, a clear expiry and the result in your history.",
+                   "Options open **right inside Telegram**, no separate terminal."),
+                  ("Up or down: you decide", "Expiry of your choice", "The result lands in your history",
+                   "A clear result for every trade", "Try it on the demo account"),
+                  (("Digital options", "in 3 taps"), ("Up or down?", "Your call."), ("Options", "made simple")),
+                  "⚡ Open options", "options"),
+            _pool(("🌍 Predictions: trade event outcomes", "🔮 A new market: Predictions", "🎯 Pick the outcome you believe in"),
+                  ("A new market in BinoDex App: pick the outcome you **believe in** and open a position.",
+                   "Trade **real-world event outcomes** in the same account as every other market."),
+                  ("Markets on real events", "A clear choice of outcome", "All in one account",
+                   "Positions and history on one screen"),
+                  (("Trade the", "outcome"), ("Predict.", "Trade."), ("Event markets", "are here")),
+                  "⚡ Open Predictions", "predict"),
         ),
     },
-    "markets": {lang: (_FOREX[lang], _FUTURES[lang], _OPTIONS[lang], _PREDICT[lang]) for lang in ("ru", "en")},
     "mini_app": {
-        "ru": (
-            Variant("📱", "BinoDex App прямо в Telegram", "Графики, сделки и баланс открываются **в один тап**, без отдельного приложения.",
-                    ("Четыре рынка в одном аккаунте", "Демо-счёт для первых шагов", "Пополнение и вывод не выходя из чата"),
-                    ("Your trading app", "inside Telegram"), "⚡ Открыть приложение"),
-            Variant("🚀", "Начните с демо-счёта", "Освойтесь на **учебном балансе**: те же графики и рынки, что на реальном счёте.",
-                    ("Все разделы доступны сразу", "Сделки и история как на реальном счёте", "Перейти на реальный счёт можно в любой момент"),
-                    ("Start with", "the demo"), "⚡ Открыть демо"),
-            Variant("⚡", "Всё для трейдинга в одном чате", "Опционы, Forex, фьючерсы и Predictions **в одном приложении** внутри Telegram.",
-                    ("Один аккаунт для всех рынков", "Копитрейдинг и автотрейд", "Поддержка прямо в боте"),
-                    ("Four markets.", "One app."), "⚡ Открыть BinoDex App"),
-        ),
-        "en": (
-            Variant("📱", "BinoDex App inside Telegram", "Charts, trades and balance open **in one tap**, no separate app.",
-                    ("Four markets in one account", "A demo account for your first steps", "Deposits and withdrawals without leaving the chat"),
-                    ("Your trading app", "inside Telegram"), "⚡ Open the app"),
-            Variant("🚀", "Start with the demo", "Get comfortable on a **practice balance**: the same charts and markets as the real account.",
-                    ("Every section available right away", "Trades and history as on a real account", "Switch to a real account whenever you like"),
-                    ("Start with", "the demo"), "⚡ Open the demo"),
-            Variant("⚡", "Everything for trading in one chat", "Options, Forex, futures and Predictions **in one app** inside Telegram.",
-                    ("One account for every market", "Copy trading and autotrading", "Support right in the bot"),
-                    ("Four markets.", "One app."), "⚡ Open BinoDex App"),
-        ),
+        RU: (_pool(
+            ("📱 Весь трейдинг в одном чате", "⚡ Четыре рынка. Одно приложение.", "🚀 BinoDex App прямо в Telegram",
+             "💎 Трейдинг, который всегда под рукой"),
+            ("Графики, сделки, пополнение и вывод **в одном тапе от переписки**. Никаких отдельных приложений.",
+             "Опционы, Forex, фьючерсы и Predictions **в одном аккаунте** внутри Telegram.",
+             "Откройте BinoDex App **прямо из чата**: всё для торговли уже на месте."),
+            ("Опционы, Forex, фьючерсы и Predictions", "Копитрейдинг и автотрейд", "Поддержка прямо в боте",
+             "Один баланс для всех рынков", "Пополнение и вывод в пару касаний", "Демо-счёт для первых шагов"),
+            (("Your trading app", "inside Telegram"), ("Four markets.", "One app."), ("Trading,", "always at hand")),
+            "⚡ Открыть BinoDex App"),
+            _pool(
+            ("🚀 Начните с демо-счёта", "🎮 Сначала потренируйтесь", "🧠 Учитесь на демо, торгуйте с уверенностью"),
+            ("Попробуйте все рынки на **учебном балансе**: те же графики и сделки, что на реальном счёте.",
+             "Демо-счёт открывается **сразу после регистрации**: тренируйтесь, сколько нужно."),
+            ("Все разделы открыты сразу", "Ничем не рискуете, пока учитесь", "Перейти на реальный счёт можно в любой момент",
+             "Те же графики, что на реальном счёте", "Автотрейд тоже работает на демо"),
+            (("Practice first,", "go live later"), ("Start with", "the demo"), ("Learn the ropes", "risk-free")),
+            "⚡ Открыть демо")),
+        EN: (_pool(
+            ("📱 All your trading in one chat", "⚡ Four markets. One app.", "🚀 BinoDex App right inside Telegram",
+             "💎 Trading that's always at hand"),
+            ("Charts, trades, deposits and withdrawals **one tap from your chats**. No separate apps.",
+             "Options, Forex, futures and Predictions **in one account** inside Telegram.",
+             "Open BinoDex App **right from the chat**: everything for trading is already there."),
+            ("Options, Forex, futures and Predictions", "Copy trading and autotrading", "Support right in the bot",
+             "One balance for every market", "Deposits and withdrawals in a couple of taps", "A demo account for your first steps"),
+            (("Your trading app", "inside Telegram"), ("Four markets.", "One app."), ("Trading,", "always at hand")),
+            "⚡ Open BinoDex App"),
+            _pool(
+            ("🚀 Start with the demo account", "🎮 Practice first", "🧠 Learn on demo, trade with confidence"),
+            ("Try every market on a **practice balance**: the same charts and trades as the real account.",
+             "The demo account opens **right after sign-up**: practise as long as you need."),
+            ("Every section open right away", "Nothing at stake while you learn", "Switch to a real account whenever you like",
+             "The same charts as the real account", "Autotrading works on demo too"),
+            (("Practice first,", "go live later"), ("Start with", "the demo"), ("Learn the ropes", "risk-free")),
+            "⚡ Open the demo")),
     },
     "autotrade": {
-        "ru": (
-            Variant("🤖", "Автотрейд на демо-счёте", "Посмотрите, как бот **сам открывает и закрывает сделки**, на учебном балансе.",
-                    ("Выберите пару", "Задайте сумму сделки", "Следите за сделками в истории"),
-                    ("Autotrade", "on autopilot"), "🚀 Запустить автотрейд"),
-            Variant("🚀", "Пусть сделки открывает бот", "Включите автотрейд на **демо-счёте** и посмотрите весь процесс от входа до закрытия.",
-                    ("Запуск в пару касаний", "Сумму сделки задаёте вы", "Каждая сделка видна в истории"),
-                    ("Let the bot", "trade for you"), "🚀 Запустить автотрейд"),
-        ),
-        "en": (
-            Variant("🤖", "Autotrade on the demo account", "Watch the bot **open and close trades by itself** on a practice balance.",
-                    ("Pick a pair", "Set the trade amount", "Follow every trade in your history"),
-                    ("Autotrade", "on autopilot"), "🚀 Launch autotrade"),
-            Variant("🚀", "Let the bot open the trades", "Turn on autotrade on the **demo account** and watch the whole flow from entry to close.",
-                    ("Starts in a couple of taps", "You set the trade amount", "Every trade shows in your history"),
-                    ("Let the bot", "trade for you"), "🚀 Launch autotrade"),
-        ),
+        RU: (_pool(
+            ("🤖 Бот торгует, вы наблюдаете", "🚀 Автотрейд в пару касаний", "⚡ Включите автопилот", "🧠 Автотрейд на демо-счёте"),
+            ("Включите автотрейд на демо-счёте и смотрите, как бот **сам открывает и закрывает сделки**.",
+             "Запустите бота на **учебном балансе** и пройдите весь путь сделки: от входа до закрытия.",
+             "Пока вы заняты своими делами, **бот ведёт сделки** на демо-счёте."),
+            ("Выберите пару", "Задайте сумму сделки", "Каждая сделка видна в истории", "Запуск без сложных настроек",
+             "Работает на учебном балансе"),
+            (("Autotrade", "on autopilot"), ("Let the bot", "trade for you"), ("Sit back,", "watch it trade")),
+            "🚀 Запустить автотрейд"),),
+        EN: (_pool(
+            ("🤖 The bot trades, you watch", "🚀 Autotrade in a couple of taps", "⚡ Switch on autopilot", "🧠 Autotrade on the demo account"),
+            ("Turn on autotrade on the demo account and watch the bot **open and close trades by itself**.",
+             "Run the bot on a **practice balance** and follow a trade from entry to close.",
+             "While you get on with your day, **the bot runs trades** on the demo account."),
+            ("Pick a pair", "Set the trade amount", "Every trade shows in your history", "No complex setup",
+             "Runs on a practice balance"),
+            (("Autotrade", "on autopilot"), ("Let the bot", "trade for you"), ("Sit back,", "watch it trade")),
+            "🚀 Launch autotrade"),),
     },
     "deposit": {
-        "ru": (
-            Variant("💰", "Пополнение прямо в Telegram", "Пополните счёт BinoDex App **не выходя из чата**, форма открывается кнопкой ниже.",
-                    ("Доступные способы оплаты в одной форме", "Сумму видно до подтверждения", "Статус платежа в кабинете"),
-                    ("Top up", "in one tap"), "💰 Внести депозит"),
-            Variant("🚀", "Готовы к реальному счёту?", "Освоились на демо? Пополните счёт и торгуйте **на всех четырёх рынках**.",
-                    ("Опционы, Forex, фьючерсы и Predictions", "Копитрейдинг и автотрейд", "Вывод средств там же, в Telegram"),
-                    ("Ready to", "go live?"), "💰 Внести депозит"),
-            Variant("💎", "Подключайтесь к копитрейдингу", "Пополните счёт и выберите, **чьи сделки повторять**.",
-                    ("Пополнение прямо в Telegram", "Трейдеры с открытой историей", "Размер копии задаёте вы"),
-                    ("Fund it.", "Copy it."), "💰 Внести депозит"),
-        ),
-        "en": (
-            Variant("💰", "Deposits right in Telegram", "Top up your BinoDex App account **without leaving the chat**, the form opens below.",
-                    ("Available payment methods in one form", "See the amount before you confirm", "Payment status in your account"),
-                    ("Top up", "in one tap"), "💰 Make a deposit"),
-            Variant("🚀", "Ready for a real account?", "Done with the demo? Fund your account and trade **on all four markets**.",
-                    ("Options, Forex, futures and Predictions", "Copy trading and autotrading", "Withdrawals right there in Telegram"),
-                    ("Ready to", "go live?"), "💰 Make a deposit"),
-            Variant("💎", "Join copy trading", "Fund your account and choose **whose trades to follow**.",
-                    ("Deposit right in Telegram", "Traders with an open history", "You set the copy size"),
-                    ("Fund it.", "Copy it."), "💰 Make a deposit"),
-        ),
+        RU: (_pool(
+            ("💰 Пополнение прямо в Telegram", "🚀 Пора на реальный счёт?", "💎 Пополните счёт и копируйте профи",
+             "⚡ Пополнение в пару касаний"),
+            ("Пополните счёт BinoDex App **в пару касаний**, не выходя из чата.",
+             "Освоились на демо? Пополните счёт и откройте **все четыре рынка** с реальным балансом.",
+             "Пополните баланс и выберите, **чьи сделки будут повторяться** на вашем счёте."),
+            ("Все доступные способы оплаты в одной форме", "Сумма видна до подтверждения", "Статус платежа в кабинете",
+             "Опционы, Forex, фьючерсы и Predictions", "Копитрейдинг и автотрейд", "Вывод средств прямо в Telegram"),
+            (("Top up", "in one tap"), ("Ready to", "go live?"), ("Fund it.", "Trade it.")),
+            "💰 Внести депозит"),),
+        EN: (_pool(
+            ("💰 Deposits right in Telegram", "🚀 Ready for a real account?", "💎 Fund your account and copy the pros",
+             "⚡ Top up in a couple of taps"),
+            ("Top up your BinoDex App account **in a couple of taps** without leaving the chat.",
+             "Done with the demo? Fund your account and open **all four markets** with a real balance.",
+             "Fund your balance and choose **whose trades repeat** on your account."),
+            ("Every available payment method in one form", "See the amount before you confirm", "Payment status in your account",
+             "Options, Forex, futures and Predictions", "Copy trading and autotrading", "Withdrawals right in Telegram"),
+            (("Top up", "in one tap"), ("Ready to", "go live?"), ("Fund it.", "Trade it.")),
+            "💰 Make a deposit"),),
     },
     "withdraw": {
-        "ru": (
-            Variant("💸", "Вывод средств в Telegram", "Оформите вывод **прямо в BinoDex App**: сумма и условия видны до подтверждения.",
-                    ("Форма вывода в один тап", "Реквизиты и сумма перед подтверждением", "Статус заявки в истории"),
-                    ("Withdraw", "in one tap"), "💸 Открыть вывод"),
-            Variant("💸", "Где посмотреть статус вывода", "Все заявки на вывод собраны **в истории кабинета**.",
-                    ("Статус каждой заявки", "Новая заявка из того же раздела", "Поддержка прямо в боте"),
-                    ("Your withdrawals,", "all in one place"), "💸 Открыть вывод"),
-        ),
-        "en": (
-            Variant("💸", "Withdrawals in Telegram", "Request a withdrawal **right in BinoDex App**: amount and terms are shown before you confirm.",
-                    ("The withdrawal form in one tap", "Details and amount before you confirm", "Request status in your history"),
-                    ("Withdraw", "in one tap"), "💸 Open withdrawals"),
-            Variant("💸", "Where to check a withdrawal", "All your withdrawal requests are **in your account history**.",
-                    ("Status of every request", "A new request from the same section", "Support right in the bot"),
-                    ("Your withdrawals,", "all in one place"), "💸 Open withdrawals"),
-        ),
+        RU: (_pool(
+            ("💸 Вывод средств прямо в Telegram", "💸 Ваши выводы под контролем", "⚡ Вывод в пару касаний",
+             "💰 Вывести средства? Это просто"),
+            ("Оформите вывод в BinoDex App **за пару касаний**: сумма и условия видны до подтверждения.",
+             "Все заявки на вывод собраны **в истории кабинета**: видно статус каждой.",
+             "Форма вывода открывается **прямо из Telegram**, без отдельного сайта."),
+            ("Форма вывода в один тап", "Реквизиты и сумма до подтверждения", "Статус заявки всегда в истории",
+             "Новая заявка из того же раздела", "Поддержка прямо в боте"),
+            (("Withdraw", "in one tap"), ("Your withdrawals,", "under control"), ("Cash out,", "the easy way")),
+            "💸 Открыть вывод"),),
+        EN: (_pool(
+            ("💸 Withdrawals right in Telegram", "💸 Your withdrawals, under control", "⚡ Withdraw in a couple of taps",
+             "💰 Want to withdraw? It's simple"),
+            ("Request a withdrawal in BinoDex App **in a couple of taps**: amount and terms are shown before you confirm.",
+             "Every withdrawal request is **in your account history**, with the status of each.",
+             "The withdrawal form opens **right from Telegram**, no separate website."),
+            ("The withdrawal form in one tap", "Details and amount before you confirm", "Request status always in your history",
+             "A new request from the same section", "Support right in the bot"),
+            (("Withdraw", "in one tap"), ("Your withdrawals,", "under control"), ("Cash out,", "the easy way")),
+            "💸 Open withdrawals"),),
     },
     "referral": {
-        "ru": (
-            Variant("🎁", "Приглашайте друзей в BinoDex App", "За друга, который пришёл по вашей ссылке, начисляются **Минты** после его первого подтверждённого пополнения.",
-                    ("Личная ссылка в разделе приглашений", "Награда за первое пополнение друга", "Условия программы там же"),
-                    ("Invite friends,", "earn Mints"), "🎁 Пригласить друзей"),
-            Variant("🔥", "Поделитесь своей ссылкой", "Покажите другу BinoDex App и получите **Минты** за его первое подтверждённое пополнение.",
-                    ("Скопируйте ссылку в один тап", "Друг начинает с демо-счёта", "Награда приходит на ваш баланс Минтов"),
-                    ("Share the app,", "get rewarded"), "🎁 Пригласить друзей"),
-        ),
-        "en": (
-            Variant("🎁", "Invite friends to BinoDex App", "A friend who joins with your link earns you **Mints** after their first confirmed deposit.",
-                    ("Your personal link in the referral section", "A reward for a friend's first deposit", "Program terms in the same place"),
-                    ("Invite friends,", "earn Mints"), "🎁 Invite friends"),
-            Variant("🔥", "Share your link", "Show a friend BinoDex App and get **Mints** for their first confirmed deposit.",
-                    ("Copy your link in one tap", "Your friend starts on the demo", "The reward lands in your Mints balance"),
-                    ("Share the app,", "get rewarded"), "🎁 Invite friends"),
-        ),
+        RU: (_pool(
+            ("🎁 Приглашайте друзей и получайте Минты", "🔥 Делитесь BinoDex App с друзьями", "💎 Ваша ссылка приносит Минты",
+             "🚀 Торгуйте вместе с друзьями", "🎁 Друзья в BinoDex App, Минты у вас"),
+            ("Поделитесь личной ссылкой: после **первого подтверждённого пополнения** друга вам начислят Минты.",
+             "Друг начинает с **демо-счёта**, а вы получаете Минты после его первого подтверждённого пополнения.",
+             "Расскажите друзьям о BinoDex App: за каждого, кто **пополнит счёт**, вам начислят Минты."),
+            ("Личная ссылка в один тап", "Награда за каждого друга с пополнением", "Условия программы в разделе приглашений",
+             "Друг осваивается на демо-счёте", "Минты приходят на ваш баланс"),
+            (("Invite friends,", "earn Mints"), ("Share the app,", "get rewarded"), ("Better", "together")),
+            "🎁 Пригласить друзей"),),
+        EN: (_pool(
+            ("🎁 Invite friends and earn Mints", "🔥 Share BinoDex App with friends", "💎 Your link earns you Mints",
+             "🚀 Trade together with friends", "🎁 Friends in BinoDex App, Mints for you"),
+            ("Share your personal link: after a friend's **first confirmed deposit** you get Mints.",
+             "Your friend starts on the **demo account**, and you get Mints after their first confirmed deposit.",
+             "Tell your friends about BinoDex App: for everyone who **funds their account**, you get Mints."),
+            ("Your personal link in one tap", "A reward for every friend who deposits", "Program terms in the referral section",
+             "Your friend learns on the demo account", "Mints land in your balance"),
+            (("Invite friends,", "earn Mints"), ("Share the app,", "get rewarded"), ("Better", "together")),
+            "🎁 Invite friends"),),
     },
 }
-TOPICS = frozenset(VARIANTS)
+TOPICS = frozenset(POOLS)
 KINDS = {"copy": "copy_guide", "markets": "market_grid", "mini_app": "mini_app", "autotrade": "autotrade",
          "deposit": "deposit", "withdraw": "withdraw", "referral": "referral"}
 VISUALS = {"copy_guide": "traders", "market_grid": "chart", "mini_app": "phone", "autotrade": "bot",
@@ -203,23 +270,31 @@ def seed_for(*parts) -> int:
     return zlib.crc32(":".join(map(str, parts)).encode()) & 0x7FFFFFFF
 
 
-def text_of(variant: Variant) -> str:
-    bullets = "\n".join(f"✅ {line}" for line in variant.bullets)
-    return f"{variant.emoji} {variant.title}\n\n{variant.lead}\n\n{bullets}"
+def _wording(pool: Pool, number: int):
+    """The ``number``-th wording of a pool. Consecutive numbers walk through every combination of
+    title, lead and ordered bullets before any text comes back (hundreds to thousands per pool)."""
+    orders = list(permutations(range(len(pool.bullets)), 3))
+    total = len(pool.titles) * len(pool.leads) * len(orders)
+    step = next(k for k in range(7919, 7919 + total + 2) if gcd(k, total) == 1)
+    index = number * step % total
+    index, title = divmod(index, len(pool.titles))
+    order, lead = divmod(index, len(pool.leads))
+    bullets = "\n".join(f"✅ {pool.bullets[i]}" for i in orders[order])
+    return f"{pool.titles[title]}\n\n{pool.leads[lead]}\n\n{bullets}", pool.banners[number % len(pool.banners)]
 
 
 def campaign(topic: str, language: str, edition: int) -> Campaign | None:
-    """The post for ``topic``; ``edition`` picks the wording, and every edition gets its own banner."""
-    variants = VARIANTS.get(topic, {}).get(language)
-    if not variants:
+    """The post for ``topic``: ``edition`` picks the wording, and every edition has its own banner."""
+    pools = POOLS.get(topic, {}).get(language)
+    if not pools:
         return None
-    variant = variants[edition % len(variants)]
+    pool = pools[edition % len(pools)]
+    text, (main, accent) = _wording(pool, edition // len(pools))
     kind = KINDS[topic]
-    main, accent = variant.banner
     rich = {"style": "post", "visual": VISUALS[kind], "seed": seed_for(topic, language, edition)}
-    if variant.mode:
-        rich["mode"] = variant.mode
-    return Campaign(kind, language, main, accent, "", text_of(variant), variant.button, None, rich=rich)
+    if pool.mode:
+        rich["mode"] = pool.mode
+    return Campaign(kind, language, main, accent, "", text, pool.button, None, rich=rich)
 
 
 def fresh(campaign_: Campaign, *salt) -> Campaign:

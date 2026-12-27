@@ -20,7 +20,7 @@ def test_every_topic_has_reference_form_and_section_button(request, monkeypatch)
             for edition in range(4):
                 post = channel_funnel.quick_campaign(topic, language, edition)
                 title, lead, bullets = post.caption.split("\n\n")
-                assert rich_posts.is_post(post) and title.split(" ", 1)[0] in "📈📊⚡🌍💎🚀📱🤖💰💸🎁🔥"
+                assert rich_posts.is_post(post) and not title[0].isalnum() and title[1:3].strip()
                 assert "**" in lead and all(line.startswith("✅ ") for line in bullets.splitlines())
                 assert "MINT" not in post.caption and len(bullets.splitlines()) == 3
                 button = service.campaign_buttons(7, post, premium=True).inline_keyboard[0][0]
@@ -30,10 +30,25 @@ def test_every_topic_has_reference_form_and_section_button(request, monkeypatch)
 
     forex = channel_funnel.quick_campaign("markets", "ru", 0)
     assert forex.button == "⚡ Открыть Forex" and forex.rich["mode"] == "forex"
-    html = rich_posts.caption_html(forex.caption)
-    assert html.startswith("📈 <b>Forex в BinoDex App</b>\n\n") and "<b>валютными парами</b>" in html
-    premium = rich_posts.caption_html(forex.caption, premium=True)
-    assert premium.count(f'emoji-id="{premium_emoji.CHECK}"') == 3 and "<b>Forex в BinoDex App</b>" in premium
+    text = "📈 Forex теперь в BinoDex App\n\nПары **в одном аккаунте**.\n\n✅ Раз\n✅ Два\n✅ Три"
+    html = rich_posts.caption_html(text)
+    assert html.startswith("📈 <b>Forex теперь в BinoDex App</b>\n\n") and "<b>в одном аккаунте</b>" in html
+    premium = rich_posts.caption_html(text, premium=True)
+    assert premium.count(f'emoji-id="{premium_emoji.CHECK}"') == 3 and "<b>Forex теперь в BinoDex App</b>" in premium
+
+
+def test_wording_walks_every_combination_before_repeating(request):
+    request.getfixturevalue("oauth")
+    from itertools import permutations
+
+    from bot.editor import rich_posts
+
+    for topic, languages in rich_posts.POOLS.items():
+        for language, pools in languages.items():
+            for pool in pools:
+                total = len(pool.titles) * len(pool.leads) * len(list(permutations(pool.bullets, 3)))
+                texts = {rich_posts._wording(pool, number)[0] for number in range(total)}
+                assert len(texts) == total >= 100, (topic, language)
 
 
 def test_banners_are_fresh_for_every_post_and_stable_between_preview_and_send(request, monkeypatch):

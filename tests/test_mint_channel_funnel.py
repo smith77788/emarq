@@ -142,7 +142,7 @@ def test_deposit_caption_speaks_like_a_post_and_preserves_owner_edits(request):
     request.getfixturevalue("oauth")
     from bot.editor import campaign_posts, channel_funnel
 
-    assert channel_funnel.quick_campaign("deposit", "en", 1).caption.startswith("🚀 Ready for a real account?\n\n")
+    assert channel_funnel.quick_campaign("deposit", "en", 1).caption.startswith("⚡ Top up in a couple of taps\n\n")
     for language in ("ru", "en"):
         for variants in (channel_funnel._LEGACY_DEPOSIT_ANGLES, channel_funnel._PREVIOUS_DEPOSIT_ANGLES,
                          channel_funnel._DIRECT_DEPOSIT_ANGLES):
@@ -462,8 +462,8 @@ async def test_connected_channel_uses_verified_publishing_rights_and_full_previe
     assert all(text not in caption for text in (
         "Запись", "Сверь названия", "Кнопка ниже", "Торговля связана с риском убытков.",
     ))
-    assert preview["post"]["buttons"] == ["⚡ Открыть демо"]
-    assert preview["post"]["caption_html"].startswith("🚀 <b>")
+    assert preview["post"]["buttons"] == ["⚡ Открыть BinoDex App"]
+    assert preview["post"]["caption_html"].startswith("💎 <b>")
     with Image.open(BytesIO(b64decode(preview["post"]["images"][0]))) as image:
         assert image.size == (800, 450)
     bot.send_photo.assert_not_awaited()
@@ -482,7 +482,7 @@ async def test_connected_channel_uses_verified_publishing_rights_and_full_previe
     assert result["ok"]
     bot.send_photo.assert_awaited_once()
     assert bot.send_photo.await_args.kwargs["chat_id"] == chat_id
-    last = preview["post"]["caption"].splitlines()[-1].removeprefix("✅ ")
+    last = preview["post"]["caption"].splitlines()[-1].removeprefix("✅ ").split("**")[0]
     assert last in bot.send_photo.await_args.kwargs["caption"]
     assert (await store.channel())["owner_id"] == saved_owner
     admin_access.audit.assert_any_await(publisher, "channel_funnel_send_now", result["id"])

@@ -35,7 +35,7 @@ async def opt_out(event: CallbackQuery):
 @router.message(F.chat.type == "private", Command("mint_news"))
 async def opt_in(message: Message):
     await _mute(message.from_user.id, False)
-    await message.answer("Ежедневные публикации MINT включены.")
+    await message.answer("Ежедневные публикации BinoDex App включены.")
 
 
 async def _edition(chat_id, now, started):

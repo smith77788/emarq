@@ -407,7 +407,7 @@ PREMIUM: dict[str, str] = {
     "🔥": pe.FIRE, "👇": pe.FINGER_DOWN, "🚀": pe.ROCKET, "💰": pe.MONEY, "🎁": pe.GIFT,
     "💎": pe.DIAMOND, "✅": pe.CHECK, "⭐": pe.STAR, "📱": pe.PHONE, "🤖": pe.ROBOT,
     "📨": pe.INCOMING_ENVELOPE, "🌍": pe.GLOBE, "📊": pe.CHART_BARS, "📈": pe.CHART_UP,
-    "⚡": pe.BOLT, "👋": pe.HAND_WAVE, "🟢": pe.GREEN, "💸": pe.MONEY_WINGS,
+    "⚡": pe.BOLT, "👋": pe.HAND_WAVE, "🟢": pe.GREEN, "💸": pe.MONEY_WINGS, "🧠": pe.BRAIN, "🎮": pe.GAME,
 }
 _GLYPH = re.compile("(" + "|".join(re.escape(g) for g in sorted(PREMIUM, key=len, reverse=True)) + ")\ufe0f?")
 _TAG = re.compile(r"(<[^>]+>)")
