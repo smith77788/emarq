@@ -1,7 +1,14 @@
 """Channel posts in the owner's reference form: fresh banner, rich caption, one section button."""
+import faulthandler
+import os
 import time as _time
 
-_T0 = _time.time()  # TEMPORARY (CI slowness hunt on #208)
+_T0 = _time.time()  # TEMPORARY (CI hang hunt on #208): dump stacks into the step's own log if the run stalls.
+try:
+    _DUMP = open(f"/proc/{os.getppid()}/fd/1", "a")  # noqa: SIM115
+    faulthandler.dump_traceback_later(240, exit=True, file=_DUMP)
+except OSError:
+    pass
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
