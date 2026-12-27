@@ -307,14 +307,17 @@ def _wording(pool: Pool, number: int):
 
 # Adjacent editions change composition, even when a fixed slot keeps the same subject all week.
 _ART_DIRECTION = (
-    ("classic", "scene"), ("glass", "panorama"), ("glass", "duet"), ("classic", "closeup"),
-    ("glass", "emblem"), ("classic", "scene"), ("glass", "cascade"), ("glass", "fan"),
+    ("classic", "scene"), ("studio", "scene"), ("glass", "duet"), ("studio", "closeup"),
+    ("glass", "panorama"), ("studio", "scene"), ("classic", "closeup"), ("glass", "cascade"),
+    ("studio", "wide"), ("glass", "split"), ("studio", "scene"), ("glass", "fan"),
 )
 
 
 def art_direction(edition):
-    artwork, composition = _ART_DIRECTION[edition % len(_ART_DIRECTION)]
-    return {"artwork": artwork, "composition": composition}
+    cycle, position = divmod(edition, len(_ART_DIRECTION))
+    artwork, composition = _ART_DIRECTION[position]
+    variants = [i for i, (family, _) in enumerate(_ART_DIRECTION) if family == artwork]
+    return {"artwork": artwork, "composition": composition, "art_variant": cycle * len(variants) + variants.index(position)}
 
 
 def campaign(topic: str, language: str, edition: int) -> Campaign | None:

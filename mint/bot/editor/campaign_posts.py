@@ -38,6 +38,15 @@ SCENES = {
     "feature": "feature", "mini_app": "platform", "referral": "referral", "copy_guide": "copy_guide",
     "market_grid": "market-cover", "autotrade": "autotrade", "withdraw": "withdraw",
 }
+STUDIO_SCENES = {
+    "deposit": ("coin", "entry", "stack", "orbit", "arrow", "links"),
+    "withdraw": ("entry", "arrow", "coin", "stack"),
+    "mini_app": ("orbit", "entry", "stack", "arrow"),
+    "market_grid": ("orbit", "arrow", "stack", "coin"),
+    "copy_guide": ("links", "stack", "orbit", "entry"),
+    "autotrade": ("arrow", "orbit", "entry", "stack"),
+    "referral": ("links", "orbit", "coin", "stack"),
+}
 COLORS = {
     "premium": "#77F6C3", "neon": "#62F5DF", "minimal": "#E6F2EE",
     "gold": "#F5D297", "terminal": "#A5D2FF", "light": "#C4FFE9",
@@ -261,19 +270,28 @@ def _fit(draw, text, width, size, weight="Bold", language="en"):
 def artwork(campaign, theme, *, creative=None, subtitle="", scene=None):
     """Overlay exact campaign text on an original 16:9 MINT scene."""
     rng = Random(creative) if creative is not None else None
-    composition = (campaign.rich or {}).get("composition")
+    rich = campaign.rich or {}
+    composition = rich.get("composition")
+    studio = rich.get("artwork") == "studio"
+    art_variant = rich.get("art_variant", creative or 0)
     if scene is None:
         scenes = {
             "deposit": ("bonus", "deposit-aurora"),
             "copy_guide": ("copy_guide", "copy-leader"),
             "market_grid": ("market-cover", "feature"),
         }.get(campaign.kind, (SCENES[campaign.kind],))
-        scene = rng.choice(scenes) if rng else scenes[0]
+        if studio:
+            scenes = STUDIO_SCENES.get(campaign.kind, STUDIO_SCENES["mini_app"])
+            scene = f"studio-{scenes[art_variant % len(scenes)]}"
+        else:
+            scene = scenes[art_variant % len(scenes)]
     with Image.open(ART_DIR / f"{scene}.jpg") as source:
         image = source.convert("RGB")
     width, height = image.size
     if rng:
         zoom = rng.uniform(.08, .15) if composition == "closeup" else rng.uniform(0, .08)
+        if composition == "wide":
+            zoom *= .45
         dx, dy = round(width * zoom), round(height * zoom)
         left = rng.randint(0, dx)
         top = rng.randint(0, dy)
@@ -294,8 +312,12 @@ def artwork(campaign, theme, *, creative=None, subtitle="", scene=None):
     draw = ImageDraw.Draw(image)
     white, muted = "#F2FFF9", "#C5DBD5"
     x = 60 + x_offset
-    draw.rounded_rectangle((x, 53, x + 10, 79), radius=5, fill=accent)
-    draw.text((x + 22, 53), "MINT TRADE", font=_font(25, "Medium"), fill=white, anchor="lt")
+    if studio:
+        from bot.editor.banner_art import _logo
+        _logo(image, x, 42, size=36)
+    else:
+        draw.rounded_rectangle((x, 53, x + 10, 79), radius=5, fill=accent)
+        draw.text((x + 22, 53), "MINT TRADE", font=_font(25, "Medium"), fill=white, anchor="lt")
     en = campaign.language == "en"
     if campaign.kind in OFFERS:
         highlight = _fit(draw, campaign.highlight, 535, 132, "Black")

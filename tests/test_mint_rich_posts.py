@@ -175,9 +175,9 @@ async def test_classic_banners_and_rich_layouts_are_in_rotation(request, monkeyp
     monkeypatch.setattr(mint.settings, "webapp_base", "https://example.invalid")
     monkeypatch.setattr(mint.settings, "bot_public_url", "https://t.me/FixtureMINTBot")
     designs = [channel_funnel.quick_campaign("deposit", "ru", edition) for edition in range(3)]
-    assert {post.rich["artwork"] for post in designs} == {"classic", "glass"}
-    rotation = [channel_funnel.quick_campaign("deposit", "ru", edition) for edition in range(8)]
-    assert len({post.rich["composition"] for post in rotation}) == 7
+    assert {post.rich["artwork"] for post in designs} == {"classic", "studio", "glass"}
+    rotation = [channel_funnel.quick_campaign("deposit", "ru", edition) for edition in range(12)]
+    assert len({(post.rich["artwork"], post.rich["composition"]) for post in rotation}) >= 10
     assert len({hashlib.sha256(service.campaign_images(post, i)[0]).digest()
                 for i, post in enumerate(rotation)}) == len(rotation)
     formatted = [campaign_posts.publication_caption(post) for post in designs]

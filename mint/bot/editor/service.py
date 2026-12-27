@@ -112,7 +112,7 @@ def campaign_images(campaign, rotation):
     if campaign.report_image:
         return [b64decode(campaign.report_image)]
     if campaign.rich:
-        if campaign.rich.get("artwork") == "classic" and not campaign.expires:
+        if campaign.rich.get("artwork") in {"classic", "studio"} and not campaign.expires:
             seed = campaign.rich["seed"]
             themes = ("premium", "neon", "terminal", "gold", "minimal")
             title = campaign.headline
