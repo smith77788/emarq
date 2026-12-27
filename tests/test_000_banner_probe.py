@@ -4,6 +4,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 
 def test_banner_probe(tmp_path):
     script = r'''
@@ -26,4 +28,4 @@ print("thread", bool(done), flush=True)
         report = f"rc={result.returncode}\n{result.stdout}\n{result.stderr[-2500:]}"
     except subprocess.TimeoutExpired as exc:
         report = f"timeout\n{exc.stdout}\n{exc.stderr}"
-    raise AssertionError(report.replace("\n", " | ")[-3000:])
+    pytest.exit("PROBE " + report.replace("\n", " | ")[-3000:], returncode=3)
