@@ -87,6 +87,7 @@ class Campaign:
     report_image: str | None = None
     destination: str | None = None
     channel_only: bool = False
+    audience: str | None = None
 
 
 def field(body, key, limit, *, required=True):

@@ -169,8 +169,8 @@ async def _quick_publish(cfg, uid, body):
     language = (policy or {}).get("language", "ru")
     bot_enabled = bool(((policy or {}).get("program") or {}).get("feed_since"))
     audience = body.get("audience", "both" if bot_enabled else "channel")
-    if audience not in ("channel", "both") or (audience == "both" and not bot_enabled):
-        raise ValueError("Рассылка в бот выключена. Обнови предпросмотр.")
+    if audience not in ("channel", "bot", "both"):
+        raise ValueError("Выбери, куда отправить публикацию.")
     request_id = body.get("request_id")
     if request_id is None and op == "preview":
         stamp = int(time.time()) // 86400
@@ -205,7 +205,7 @@ async def _quick_publish(cfg, uid, body):
         campaign, _ = offer
     else:
         campaign = channel_funnel.quick_campaign(kind, language, rotation)
-    campaign = replace(campaign, channel_only=audience == "channel")
+    campaign = replace(campaign, channel_only=audience == "channel", audience=audience)
     text, media = campaign.caption, channel_funnel.packed(campaign, rotation)
     if "caption" in body:
         if product_story.sections(campaign):
@@ -229,7 +229,7 @@ async def _quick_publish(cfg, uid, body):
             await bot.session.close()
         await admin_access.audit(uid, "channel_quick_test")
         return {"ok": True}
-    if op == "send" and (not cfg["enabled"] or runtime_flags.pushes_halted()):
+    if op == "send" and (runtime_flags.pushes_halted() or (audience != "bot" and not cfg["enabled"])):
         raise ValueError("Отправка приостановлена. Публикацию можно сохранить как черновик.")
     row = await store.quick_draft(cfg, request_id, text, media)
     if not row:
@@ -263,8 +263,13 @@ def _validated_slots(value, hours):
         topic = rule.get("topic")
         if topic is not None and (not isinstance(topic, str) or topic not in channel_funnel.TOPICS):
             raise ValueError("Выбери тему из списка.")
-        if topic or rule["channel_only"]:
+        audience = rule.get("audience")
+        if audience not in (None, "bot", "both"):
+            raise ValueError("Некорректные получатели выпуска.")
+        if topic or rule["channel_only"] or audience:
             slots[hour] = {"topic": topic, "channel_only": rule["channel_only"]}
+            if audience:
+                slots[hour]["audience"] = audience
     return slots
 
 
@@ -463,6 +468,9 @@ async def handle(action, uid, body):
                         stamp = int(date.timestamp())
                         if stamp <= int(time.time()):
                             raise ValueError("Выбери будущее время.")
+                        if current["category"] == "funnel_bot" and stamp % 60 == 0:
+                            # Leave the exact minute available for the public channel schedule.
+                            stamp += 1
                         if current["media_type"] == "funnel":
                             campaign, _ = channel_funnel.unpack(current)
                             if campaign.expires is not None and stamp >= campaign.expires:

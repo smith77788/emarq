@@ -6,9 +6,9 @@ import time
 from aiogram import F, Router
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
 from aiogram.filters import Command
-from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
-from bot.editor import campaign_posts, channel_funnel, product_story, service, store
+from bot.editor import channel_funnel, product_story, service, store
 from bot.services import runtime_flags
 
 router = Router(name="editorial_bot_feed")
@@ -38,15 +38,28 @@ async def opt_in(message: Message):
     await message.answer("Ежедневные публикации MINT включены.")
 
 
-async def _edition(chat_id, now):
+async def _edition(chat_id, now, started):
     async with store.connection() as db:
-        return await (await db.execute(
+        await db.execute("BEGIN IMMEDIATE")
+        await db.execute(
+            "UPDATE editor_post SET status='missed' WHERE chat_id=? AND category='funnel_bot' "
+            "AND status='queued' AND due_at<?", (chat_id, now - MAX_AGE),
+        )
+        post = await (await db.execute(
             "SELECT p.*,COALESCE(f.last_user,0) AS last_user FROM editor_post p "
             "LEFT JOIN editor_bot_delivery f ON f.post_id=p.id "
-            "WHERE p.chat_id=? AND p.status='sent' AND p.media_type='funnel' AND p.sent_at>=? "
-            "AND p.message_id IS NOT NULL AND COALESCE(f.finished,0)=0 AND COALESCE(f.retry_at,0)<=? "
-            "ORDER BY p.sent_at,p.id LIMIT 1", (chat_id, now - MAX_AGE, now),
+            "WHERE p.chat_id=? AND p.media_type='funnel' AND COALESCE(f.finished,0)=0 "
+            "AND COALESCE(f.retry_at,0)<=? AND ((p.status='queued' AND p.category='funnel_bot' AND p.due_at<=?) OR "
+            "(p.status='sent' AND p.sent_at>=? AND (p.category='funnel_bot' OR "
+            "(p.message_id IS NOT NULL AND (p.category='funnel_both' OR (? > 0 AND p.sent_at>=?)))))) "
+            "ORDER BY COALESCE(p.sent_at,p.due_at),p.id LIMIT 1",
+            (chat_id, now, now, now - MAX_AGE, started, started),
         )).fetchone()
+        if post and post["status"] == "queued":
+            await db.execute("UPDATE editor_post SET status='sent',sent_at=? WHERE id=?", (now, post["id"]))
+            post = {**dict(post), "status": "sent", "sent_at": now}
+        await db.commit()
+        return post
 
 
 async def _recipients(post, limit):
@@ -98,19 +111,19 @@ async def tick(bot):
     if runtime_flags.pushes_halted():
         return
     cfg = await store.channel()
-    if not cfg or not cfg["enabled"]:
+    if not cfg:
         return
     policy = await store.funnel_policy(cfg)
     now = int(time.time())
     program = (policy or {}).get("program") or {}
-    started = program.get("feed_since") or 0
-    if not started or not await admin_access.allowed(cfg["owner_id"], "owner"):
+    started = (program.get("feed_since") or 0) if cfg["enabled"] else 0
+    if not await admin_access.allowed(cfg["owner_id"], "owner"):
         return
-    post = await _edition(cfg["chat_id"], now)
+    post = await _edition(cfg["chat_id"], now, started)
     if post is None:
         return
     campaign, rotation = channel_funnel.unpack(post)
-    if campaign.channel_only or post["sent_at"] < started or (campaign.expires and campaign.expires <= now):
+    if campaign.channel_only or (campaign.expires and campaign.expires <= now):
         await _finished(post["id"], post["last_user"])
         return
     recipients = await _recipients(post, BATCH)
@@ -121,46 +134,40 @@ async def tick(bot):
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         *buttons, [InlineKeyboardButton(text=mute_label, callback_data="editor_feed:mute")],
     ])
+    pictures = None
+
+    async def send_direct(user):
+        nonlocal pictures
+        if pictures is None:
+            pictures = await asyncio.to_thread(service.campaign_images, campaign, rotation)
+        sent = await service.send_campaign(bot, user, post["id"], campaign, pictures, reply_markup=keyboard)
+        if not is_story and getattr(sent, "photo", None):
+            pictures = [sent.photo[-1].file_id]
+
     for user in recipients:
         if runtime_flags.pushes_halted() or (campaign.expires and campaign.expires <= time.time()):
             return
         if not await _reserve(post["id"], previous, user):
             return
         try:
-            await bot.copy_message(chat_id=user, from_chat_id=post["chat_id"], message_id=post["message_id"],
-                                   reply_markup=keyboard)
+            if post["message_id"] is None:
+                await send_direct(user)
+            else:
+                try:
+                    await bot.copy_message(chat_id=user, from_chat_id=post["chat_id"], message_id=post["message_id"],
+                                           reply_markup=keyboard)
+                except TelegramBadRequest:
+                    await send_direct(user)
         except TelegramRetryAfter as exc:
             await _complete(post["id"], user, retry=(previous, int(time.time()) + exc.retry_after + 2))
             return
         except TelegramForbiddenError:
             await mark_blocked(user)
             await _complete(post["id"], user)
-        except TelegramBadRequest:
-            # Telegram rejected the copy. The original publication can still be rendered in the bot.
-            try:
-                pictures = await asyncio.to_thread(service.campaign_images, campaign, rotation)
-                if is_story:
-                    await bot.send_rich_message(chat_id=user, rich_message=service.story_message(post["id"], campaign, pictures),
-                                                reply_markup=keyboard)
-                else:
-                    await bot.send_photo(chat_id=user, photo=BufferedInputFile(pictures[0], filename="mint-edition.png"),
-                                         caption=campaign_posts.publication_caption(campaign), parse_mode="HTML",
-                                         reply_markup=keyboard)
-            except TelegramRetryAfter as exc:
-                await _complete(post["id"], user, retry=(previous, int(time.time()) + exc.retry_after + 2))
-                return
-            except TelegramForbiddenError:
-                await mark_blocked(user)
-                await _complete(post["id"], user)
-            except Exception:
-                await _complete(post["id"], user)
-                log.warning("Editorial DM fallback failed for post %s", post["id"])
-            else:
-                await _complete(post["id"], user, sent=True)
         except Exception:
-            # Telegram may already have accepted this copy. Keep the durable claim.
+            # Telegram may already have accepted the delivery. Keep the durable claim.
             await _complete(post["id"], user)
-            log.warning("Editorial DM copy not confirmed for post %s", post["id"])
+            log.warning("Editorial DM delivery not confirmed for post %s", post["id"])
         else:
             await _complete(post["id"], user, sent=True)
         previous = user
