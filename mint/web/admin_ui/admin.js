@@ -309,7 +309,8 @@ async function chan(v,active=()=>true){
  <p class="ch-console-description">${esc(description)}</p>
  <div class="ch-overview">
    <div class="ch-overview-tile"><span>Канал сегодня</span><strong>${posted}<small> / ${plan}</small></strong><progress value="${progress}" max="100" aria-label="Выполнено ${progress}% дневного плана"></progress></div>
-   <div class="ch-overview-tile"><span>Доставлено в личку</span><strong>${formatCount.format(d.today?.dm||0)}</strong><small>${d.today?.dm_failed?`${formatCount.format(d.today.dm_failed)} ошибок`:dmReady?"Рассылка включена":"Рассылка выключена"}</small></div>
+   <div class="ch-overview-tile"><span>Доставлено в личку</span><strong>${formatCount.format(d.today?.dm||0)}</strong><small>${d.today?.scheduled_bot?`Выпуски ${d.today.bot_editions||0} / ${d.today.scheduled_bot}`:
+    dmReady?"Рассылка включена":"Рассылка выключена"}${d.today?.dm_failed?` · ${formatCount.format(d.today.dm_failed)} ошибок`:""}</small></div>
  </div>
  <div class="ch-console-bottom"><span>Следующий выпуск <b>${esc(delivery.next||"—")}</b></span><span>${esc(d.timezone)}</span></div>
  </header>

@@ -6,7 +6,7 @@ import time
 from aiogram import F, Router
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
 from aiogram.filters import Command
-from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
 
 from bot.editor import channel_funnel, product_story, service, store
 from bot.services import runtime_flags
@@ -36,6 +36,25 @@ async def opt_out(event: CallbackQuery):
 async def opt_in(message: Message):
     await _mute(message.from_user.id, False)
     await message.answer("Ежедневные публикации MINT включены.")
+
+
+@router.message(F.chat.type == "private", Command("mute_mint_news"))
+async def mute_news(message: Message):
+    await _mute(message.from_user.id, True)
+    await message.answer("Ежедневные публикации отключены. Вернуть их можно командой /mint_news.")
+
+
+def _private_buttons(post_id, campaign):
+    if campaign.kind == "market_grid" and product_story.sections(campaign):
+        from bot.config import settings
+        from bot.registration import cabinet_url
+
+        if settings.webapp_base:
+            label = "Открыть торговлю" if campaign.language == "ru" else "Open trading"
+            return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+                text=label, style="success", web_app=WebAppInfo(url=f"{cabinet_url(campaign.language)}&tab=trade"),
+            )]])
+    return service.campaign_buttons(post_id, campaign)
 
 
 async def _edition(chat_id, now, started):
@@ -129,11 +148,7 @@ async def tick(bot):
     recipients = await _recipients(post, BATCH)
     previous = post["last_user"]
     is_story = bool(product_story.sections(campaign))
-    buttons = [] if is_story else service.campaign_buttons(post["id"], campaign).inline_keyboard
-    mute_label = "Отключить публикации" if campaign.language == "ru" else "Mute posts"
-    keyboard = InlineKeyboardMarkup(inline_keyboard=[
-        *buttons, [InlineKeyboardButton(text=mute_label, callback_data="editor_feed:mute")],
-    ])
+    keyboard = _private_buttons(post["id"], campaign)
     pictures = None
 
     async def send_direct(user):

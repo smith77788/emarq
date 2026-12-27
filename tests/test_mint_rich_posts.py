@@ -22,7 +22,9 @@ def test_every_topic_has_reference_form_and_section_button(request, monkeypatch)
                 title, lead, bullets = post.caption.split("\n\n")
                 assert rich_posts.is_post(post) and title.split(" ", 1)[0] in "📈📊⚡🌍💎🚀📱🤖💰💸🎁🔥"
                 assert "**" in lead and all(line.startswith("✅ ") for line in bullets.splitlines())
-                assert "MINT" not in post.caption and len(bullets.splitlines()) == 3
+                assert len(bullets.splitlines()) == (2 if topic == "deposit" else 3)
+                if topic != "deposit":
+                    assert "MINT" not in post.caption
                 button = service.campaign_buttons(7, post, premium=True).inline_keyboard[0][0]
                 assert button.style == "success" and button.icon_custom_emoji_id in premium_emoji.ALLOWED
                 mode = post.rich.get("mode")

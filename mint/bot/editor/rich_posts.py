@@ -16,7 +16,8 @@ from html import escape
 import re
 import zlib
 
-from bot.editor.campaign_posts import Campaign
+from bot.editor.campaign_posts import LABELS, Campaign
+from bot.services import reference_copy
 
 
 @dataclass(frozen=True)
@@ -62,6 +63,32 @@ _PREDICT = {
                   ("Markets on real events", "A clear choice of outcome", "All in the same account"),
                   ("Trade the", "outcome"), "⚡ Open Predictions", "predict"),
 }
+
+LEGACY_DEPOSIT_VARIANTS = {
+    "ru": (
+        Variant("💰", "Пополнение прямо в Telegram", "Пополните счёт BinoDex App **не выходя из чата**, форма открывается кнопкой ниже.",
+                ("Доступные способы оплаты в одной форме", "Сумму видно до подтверждения", "Статус платежа в кабинете"),
+                ("Top up", "in one tap"), "💰 Внести депозит"),
+        Variant("🚀", "Готовы к реальному счёту?", "Освоились на демо? Пополните счёт и торгуйте **на всех четырёх рынках**.",
+                ("Опционы, Forex, фьючерсы и Predictions", "Копитрейдинг и автотрейд", "Вывод средств там же, в Telegram"),
+                ("Ready to", "go live?"), "💰 Внести депозит"),
+        Variant("💎", "Подключайтесь к копитрейдингу", "Пополните счёт и выберите, **чьи сделки повторять**.",
+                ("Пополнение прямо в Telegram", "Трейдеры с открытой историей", "Размер копии задаёте вы"),
+                ("Fund it.", "Copy it."), "💰 Внести депозит"),
+    ),
+    "en": (
+        Variant("💰", "Deposits right in Telegram", "Top up your BinoDex App account **without leaving the chat**, the form opens below.",
+                ("Available payment methods in one form", "See the amount before you confirm", "Payment status in your account"),
+                ("Top up", "in one tap"), "💰 Make a deposit"),
+        Variant("🚀", "Ready for a real account?", "Done with the demo? Fund your account and trade **on all four markets**.",
+                ("Options, Forex, futures and Predictions", "Copy trading and autotrading", "Withdrawals right there in Telegram"),
+                ("Ready to", "go live?"), "💰 Make a deposit"),
+        Variant("💎", "Join copy trading", "Fund your account and choose **whose trades to follow**.",
+                ("Deposit right in Telegram", "Traders with an open history", "You set the copy size"),
+                ("Fund it.", "Copy it."), "💰 Make a deposit"),
+    ),
+}
+
 
 VARIANTS: dict[str, dict[str, tuple[Variant, ...]]] = {
     "copy": {
@@ -131,30 +158,6 @@ VARIANTS: dict[str, dict[str, tuple[Variant, ...]]] = {
                     ("Let the bot", "trade for you"), "🚀 Launch autotrade"),
         ),
     },
-    "deposit": {
-        "ru": (
-            Variant("💰", "Пополнение прямо в Telegram", "Пополните счёт BinoDex App **не выходя из чата**, форма открывается кнопкой ниже.",
-                    ("Доступные способы оплаты в одной форме", "Сумму видно до подтверждения", "Статус платежа в кабинете"),
-                    ("Top up", "in one tap"), "💰 Внести депозит"),
-            Variant("🚀", "Готовы к реальному счёту?", "Освоились на демо? Пополните счёт и торгуйте **на всех четырёх рынках**.",
-                    ("Опционы, Forex, фьючерсы и Predictions", "Копитрейдинг и автотрейд", "Вывод средств там же, в Telegram"),
-                    ("Ready to", "go live?"), "💰 Внести депозит"),
-            Variant("💎", "Подключайтесь к копитрейдингу", "Пополните счёт и выберите, **чьи сделки повторять**.",
-                    ("Пополнение прямо в Telegram", "Трейдеры с открытой историей", "Размер копии задаёте вы"),
-                    ("Fund it.", "Copy it."), "💰 Внести депозит"),
-        ),
-        "en": (
-            Variant("💰", "Deposits right in Telegram", "Top up your BinoDex App account **without leaving the chat**, the form opens below.",
-                    ("Available payment methods in one form", "See the amount before you confirm", "Payment status in your account"),
-                    ("Top up", "in one tap"), "💰 Make a deposit"),
-            Variant("🚀", "Ready for a real account?", "Done with the demo? Fund your account and trade **on all four markets**.",
-                    ("Options, Forex, futures and Predictions", "Copy trading and autotrading", "Withdrawals right there in Telegram"),
-                    ("Ready to", "go live?"), "💰 Make a deposit"),
-            Variant("💎", "Join copy trading", "Fund your account and choose **whose trades to follow**.",
-                    ("Deposit right in Telegram", "Traders with an open history", "You set the copy size"),
-                    ("Fund it.", "Copy it."), "💰 Make a deposit"),
-        ),
-    },
     "withdraw": {
         "ru": (
             Variant("💸", "Вывод средств в Telegram", "Оформите вывод **прямо в BinoDex App**: сумма и условия видны до подтверждения.",
@@ -192,7 +195,7 @@ VARIANTS: dict[str, dict[str, tuple[Variant, ...]]] = {
         ),
     },
 }
-TOPICS = frozenset(VARIANTS)
+TOPICS = frozenset({*VARIANTS, "deposit"})
 KINDS = {"copy": "copy_guide", "markets": "market_grid", "mini_app": "mini_app", "autotrade": "autotrade",
          "deposit": "deposit", "withdraw": "withdraw", "referral": "referral"}
 VISUALS = {"copy_guide": "traders", "market_grid": "chart", "mini_app": "phone", "autotrade": "bot",
@@ -210,10 +213,19 @@ def text_of(variant: Variant) -> str:
 
 def campaign(topic: str, language: str, edition: int) -> Campaign | None:
     """The post for ``topic``; ``edition`` picks the wording, and every edition gets its own banner."""
-    variants = VARIANTS.get(topic, {}).get(language)
-    if not variants:
-        return None
-    variant = variants[edition % len(variants)]
+    if topic == "deposit" and language in reference_copy.DEPOSIT_STORIES:
+        stories = reference_copy.DEPOSIT_STORIES[language]
+        next_step, story = divmod(edition, len(stories))
+        banner, title, lead = stories[story]
+        detail, action = reference_copy.edition_blocks(next_step, *reference_copy.DEPOSIT_NEXT[language])
+        main, _, accent = banner.rpartition(" ")
+        variant = Variant("💰", title, lead, (detail, f"{action} 👇"),
+                          (main, accent), LABELS["deposit"][language == "en"])
+    else:
+        variants = VARIANTS.get(topic, {}).get(language)
+        if not variants:
+            return None
+        variant = variants[edition % len(variants)]
     kind = KINDS[topic]
     main, accent = variant.banner
     rich = {"style": "post", "visual": VISUALS[kind], "seed": seed_for(topic, language, edition)}
