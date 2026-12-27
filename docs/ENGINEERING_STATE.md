@@ -64,6 +64,7 @@ replace stale lines instead of appending history).
 
 ## Decisions log (latest first)
 
+- 2026-12-27: «Канал» generator posts follow the owner's BinoDex reference: `editor/rich_posts.py` (emoji + bold title, `**bold**` value line, ✅ list, one button with a premium icon that deep-links to the section, e.g. `_forex`) and `editor/banner_art.py` (seeded procedural banner with the BinoDex logo; seed per slot/preview, so every post gets a new banner and preview == sent). Premium emoji first, ordinary emoji resend on Bad Request. Old story/market formats still decode for queued posts.
 - 2026-12-27: `/pushdiag` checks the same owner role and private chat after the awaited acknowledgement, before the report read, and before every report part; unexpected report/role-check exceptions use fixed text rather than raw details. Diagnostic data sources and delivery engines unchanged.
 
 - 2026-12-22: lead pushes went quiet because the dispatcher paused itself: the promo video note `note_1.mp4`

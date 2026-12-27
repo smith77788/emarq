@@ -65,6 +65,8 @@ def channel_action(campaign):
     language, kind = campaign.language, campaign.kind
     if kind in {"promo_bonus", "promo_reminder"}:
         return promo_button(language, campaign.badge, campaign.highlight)
+    if campaign.rich and campaign.rich.get("style") == "post":
+        return campaign.button
     if kind == "copy_guide" and campaign.button == COMMUNITY_CTA[language]["mirror"]:
         return campaign.button
     if kind in {"deposit", "mini_app", "feature", "copy_guide"}:
@@ -88,6 +90,8 @@ class Campaign:
     destination: str | None = None
     channel_only: bool = False
     audience: str | None = None
+    # Fresh-banner posts (editor/rich_posts.py): banner seed, art, the section the button opens.
+    rich: dict | None = None
 
 
 def field(body, key, limit, *, required=True):
@@ -216,7 +220,10 @@ def telegram_caption(text, *, code=""):
     return f"<b>{escape(headline, quote=False)}</b>{newline}{escaped}"
 
 
-def publication_caption(campaign):
+def publication_caption(campaign, *, premium=False):
+    if campaign.rich and campaign.rich.get("style") == "post":
+        from bot.editor.rich_posts import caption_html
+        return caption_html(campaign.caption, premium=premium)
     return telegram_caption(campaign.caption, code=campaign.badge if campaign.expires else "")
 
 

@@ -14,7 +14,7 @@ from aiogram.exceptions import TelegramAPIError
 from PIL import Image
 
 from bot import admin_access
-from bot.editor import campaign_posts, channel_funnel, product_story, store, service
+from bot.editor import campaign_posts, channel_funnel, product_story, rich_posts, store, service
 from bot.services import admin_ops, post_edit, runtime_flags
 
 
@@ -55,6 +55,8 @@ def _publication_preview(post):
     preview = {"images": pictures, "caption": campaign.caption, "format": campaign.kind,
                "buttons": [button.text for row in keyboard.inline_keyboard for button in row],
                "button_styles": [button.style for row in keyboard.inline_keyboard for button in row]}
+    if rich_posts.is_post(campaign):
+        preview["caption_html"] = rich_posts.caption_html(campaign.caption)
     if sections:
         preview.update(format=campaign.kind, title=campaign.headline, intro=product_story.introduction(campaign),
                        footer=product_story.footer(campaign), sections=sections)
@@ -114,6 +116,9 @@ def _edited_content(row, body):
         if campaign.expires:
             if campaign.badge and campaign.badge not in caption:
                 raise ValueError("Оставь действующий промокод в подписи.")
+            campaign = replace(campaign, caption=caption)
+        elif rich_posts.is_post(campaign):
+            # The banner keeps its own short headline; only the post text changes.
             campaign = replace(campaign, caption=caption)
         else:
             campaign = replace(campaign, headline=title, highlight=title, caption=caption)
@@ -206,6 +211,8 @@ async def _quick_publish(cfg, uid, body):
     else:
         campaign = channel_funnel.quick_campaign(kind, language, rotation)
     campaign = replace(campaign, channel_only=audience == "channel", audience=audience)
+    # «Другой вариант» changes the rotation, so it also brings a new banner.
+    campaign = rich_posts.fresh(campaign, "quick", rotation)
     text, media = campaign.caption, channel_funnel.packed(campaign, rotation)
     if "caption" in body:
         if product_story.sections(campaign):
