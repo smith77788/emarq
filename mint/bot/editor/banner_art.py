@@ -25,8 +25,8 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 from bot.editor.campaign_posts import _font
 
-S = 2                      # supersampling factor
-W, H = 1280 * S, 720 * S
+S = 2                      # cards are drawn at twice the size and scaled down onto the banner
+W, H = 1280, 720
 MINT = (128, 246, 188)
 WHITE = (244, 247, 250)
 MUTED = (158, 166, 182)
@@ -73,7 +73,7 @@ def _background(rng, lights):
     base = rng.choice(BASES)
     image = Image.new("RGB", (W, H), base)
     # Slightly lighter centre, darker corners.
-    vignette = _soft((W, H), lambda d, q: d.ellipse((W * .1 / q, -H * .3 / q, W * .9 / q, H * 1.1 / q), fill=255), s(260))
+    vignette = _soft((W, H), lambda d, q: d.ellipse((W * .1 / q, -H * .3 / q, W * .9 / q, H * 1.1 / q), fill=255), 260)
     image.paste(tuple(min(255, c + 9) for c in base), (0, 0, W, H), vignette.point(lambda v: int(v * .6)))
     # Diagonal light beams behind the cards, in the cards' colours.
     for color, cx in lights:
@@ -89,16 +89,16 @@ def _background(rng, lights):
                 d.polygon([((x - dx - px) / q, (y - dy - py) / q), ((x - dx + px) / q, (y - dy + py) / q),
                            ((x + dx + px) / q, (y + dy + py) / q), ((x + dx - px) / q, (y + dy - py) / q)], fill=255)
             strength = rng.uniform(.22, .38)
-            mask = _soft((W, H), beam, s(rng.uniform(70, 110))).point(lambda v, k=strength: int(v * k))
+            mask = _soft((W, H), beam, rng.uniform(70, 110)).point(lambda v, k=strength: int(v * k))
             image.paste(color, (0, 0, W, H), mask)
     # Fine grain keeps large dark areas from banding.
-    grain = Image.effect_noise((W // 2, H // 2), 22).resize((W, H)).point(lambda v: 128 + (v - 128) // 4)
+    grain = Image.effect_noise((W, H), 22).point(lambda v: 128 + (v - 128) // 4)
     return ImageChops.add(image, Image.merge("RGB", (grain,) * 3), 1, -128)
 
 
 def _logo(image, x, y, size=30):
     """BinoDex mark (two capsules, assets/binui/logo.svg) and the wordmark."""
-    unit = s(size) / 36
+    unit = size / 36
     mark = Image.new("RGBA", (int(unit * 60), int(unit * 60)), (0, 0, 0, 0))
     for dx, dy, length in ((0, 0, 27), (unit * 11, unit * 8, 20)):
         bar = Image.new("RGBA", (int(unit * 9), int(unit * length)), (0, 0, 0, 0))
@@ -110,9 +110,9 @@ def _logo(image, x, y, size=30):
         bar.putalpha(ImageChops.multiply(bar.getchannel("A"), clip))
         bar = bar.rotate(28, expand=True, resample=Image.Resampling.BICUBIC)
         mark.alpha_composite(bar, (int(unit * 8 + dx), int(unit * 6 + dy)))
-    _over(image, mark, (s(x) - int(unit * 10), s(y) - int(unit * 12)))
-    ImageDraw.Draw(image).text((s(x) + int(unit * 36), s(y) + int(unit * 18)), "BinoDex",
-                               font=_font_s(size * .78, "SemiBold"), fill=WHITE, anchor="lm")
+    _over(image, mark, (x - int(unit * 10), y - int(unit * 12)))
+    ImageDraw.Draw(image).text((x + int(unit * 36), y + int(unit * 18)), "BinoDex",
+                               font=_font(int(size * .78), "SemiBold"), fill=WHITE, anchor="lm")
 
 
 def _headline(image, campaign, box, align):
@@ -125,7 +125,7 @@ def _headline(image, campaign, box, align):
     width = x1 - x0
     size = 76
     while True:
-        regular, italic = _font_s(size, "Medium"), _font_s(size, "BoldItalic")
+        regular, italic = _font(size, "Medium"), _font(size, "BoldItalic")
         if accent and draw.textlength(main + " ", font=regular) + draw.textlength(accent, font=italic) <= width:
             lines = [[(main + " ", regular, WHITE), (accent, italic, MINT)]]
         else:
@@ -141,7 +141,7 @@ def _headline(image, campaign, box, align):
         for text, font, color in line:
             draw.text((x, y), text, font=font, fill=color, anchor="lt")
             x += draw.textlength(text, font=font)
-        y += s(size * 1.06)
+        y += int(size * 1.06)
     return y
 
 
@@ -211,7 +211,7 @@ def _glow(image, center, size, light, strength):
     cx, cy = center
     w, h = size
     mask = _soft((W, H), lambda d, q: d.rounded_rectangle(((cx - w * .55) / q, (cy - h * .5) / q, (cx + w * .55) / q,
-                                                           (cy + h * .62) / q), radius=s(40) / q, fill=255), s(70))
+                                                           (cy + h * .62) / q), radius=40 / q, fill=255), 70)
     image.paste(light, (0, 0, W, H), mask.point(lambda v: int(v * strength)))
 
 
@@ -430,21 +430,21 @@ def render(campaign, seed=None) -> bytes:
     colors = [LIGHTS[name] for name in rng.sample(sorted(LIGHTS), 3)]
     layout = rng.choices(("trio", "trio-low", "split"), weights=(6, 3, 1))[0]
     if layout == "split":
-        cards = [(s(rng.uniform(1080, 1130)), s(rng.uniform(450, 500)), False),
-                 (s(rng.uniform(830, 880)), s(rng.uniform(390, 420)), True)]
+        cards = [(rng.uniform(1080, 1130), rng.uniform(450, 500), False),
+                 (rng.uniform(830, 880), rng.uniform(390, 420), True)]
     else:
         spread = rng.uniform(370, 395)
         centre = 640 + rng.uniform(-20, 20)
         base_y = rng.uniform(480, 500) if layout == "trio" else rng.uniform(500, 520)
-        cards = [(s(centre - spread), s(base_y + rng.uniform(0, 18)), False),
-                 (s(centre + spread), s(base_y + rng.uniform(0, 18)), False),
-                 (s(centre), s(base_y - rng.uniform(16, 34)), True)]
+        cards = [(centre - spread, base_y + rng.uniform(0, 18), False),
+                 (centre + spread, base_y + rng.uniform(0, 18), False),
+                 (centre, base_y - rng.uniform(16, 34), True)]
     image = _background(rng, [(colors[i], cx) for i, (cx, _, _) in enumerate(cards)])
     _logo(image, 54, 40, size=36)
     if layout == "split":
-        _headline(image, campaign, (s(64), s(250), s(600)), "left")
+        _headline(image, campaign, (64, 250, 600), "left")
     else:
-        _headline(image, campaign, (s(70), s(96), s(1210)), rng.choice(("center", "center", "left")))
+        _headline(image, campaign, (70, 96, 1210), rng.choice(("center", "center", "left")))
     big = visual in {"bot", "wallet", "withdraw", "offer", "chart"}
     used: set[str] = set()
     for i, (cx, cy, hero) in enumerate(cards):  # the hero card is last, so it lies on top
@@ -455,7 +455,7 @@ def render(campaign, seed=None) -> bytes:
             if hero:
                 w, h = int(w * 1.05), int(h * 1.04)
         light = colors[i]
-        _glow(image, (cx, cy), (w, h), light, rng.uniform(.42, .58) if hero else rng.uniform(.3, .45))
+        _glow(image, (cx, cy), (w / S, h / S), light, rng.uniform(.42, .58) if hero else rng.uniform(.3, .45))
         layer, pad = _card(w, h, light)
         # Content goes on its own transparent layer: ImageDraw replaces RGBA pixels instead of blending,
         # so translucent pills drawn straight onto the card would punch holes in it.
@@ -468,8 +468,10 @@ def render(campaign, seed=None) -> bytes:
             yaw = rng.uniform(-2, 2)
         else:
             yaw = rng.uniform(9, 14) * (-1 if cx < W / 2 else 1)  # outer edges recede
+        # Scale down first, then turn: the warp at banner size costs a quarter of the 2x one.
+        layer = layer.resize((layer.width // S, layer.height // S), Image.Resampling.LANCZOS)
         layer = _perspective(layer, yaw).rotate(rng.uniform(-2.2, 2.2), resample=Image.Resampling.BICUBIC)
         _over(image, layer, (cx - layer.width / 2, cy - layer.height / 2))
     output = BytesIO()
-    image.resize((W // S, H // S), Image.Resampling.LANCZOS).save(output, "PNG", compress_level=6)
+    image.save(output, "PNG", compress_level=1)
     return output.getvalue()
