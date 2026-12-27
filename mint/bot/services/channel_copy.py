@@ -409,30 +409,65 @@ PREMIUM: dict[str, str] = {
     "📨": pe.INCOMING_ENVELOPE, "🌍": pe.GLOBE, "📊": pe.CHART_BARS, "📈": pe.CHART_UP,
     "⚡": pe.BOLT, "👋": pe.HAND_WAVE, "🟢": pe.GREEN, "💸": pe.MONEY_WINGS, "🧠": pe.BRAIN, "🎮": pe.GAME,
 }
-_GLYPH = re.compile("(" + "|".join(re.escape(g) for g in sorted(PREMIUM, key=len, reverse=True)) + ")\ufe0f?")
-_TAG = re.compile(r"(<[^>]+>)")
 
 
-def premium(text: str) -> str:
+def _glyph_pattern(*, brand_only=False):
+    glyphs = set(pe.brand_glyphs()) if brand_only else set(PREMIUM) | set(pe.brand_glyphs())
+    # Do not split a joined emoji, a regional indicator flag or a skin-tone sequence.
+    glyphs = {g for g in glyphs if not (len(g) == 1 and "\U0001f1e6" <= g <= "\U0001f1ff")}
+    if not glyphs:
+        return None
+    return re.compile(r"(?<!\u200d)(" + "|".join(re.escape(g) for g in sorted(glyphs, key=lambda g: (-len(g), g)))
+                      + r")(?:\ufe0f)?(?![\ufe0f\ufe0e\u200d\u20e3\U0001f3fb-\U0001f3ff])")
+
+
+def _wrap_glyph(match):
+    glyph = match.group(0)
+    legacy = PREMIUM.get(match.group(1))
+    if legacy:
+        icon = pe.brand_icon(legacy, glyph)
+        if icon != legacy:
+            return f'<tg-emoji emoji-id="{icon}">{glyph}</tg-emoji>'
+        return pe.emoji(legacy, glyph)
+    return pe.brand_emoji(glyph) or glyph
+
+
+_TAG = re.compile(r'''(<(?:[^<>"']|"[^"]*"|'[^']*')*>)''')
+
+
+def premium(text: str, *, brand_only: bool = False) -> str:
     """Telegram HTML with every known glyph wrapped in ``<tg-emoji>`` (fallback = the glyph itself).
 
     Only text between tags is touched: never a tag, an attribute or the inside of ``<code>`` / an
     existing ``<tg-emoji>``. Clients that can't show custom emoji show the glyph, so the post reads
     the same either way."""
+    pattern = _glyph_pattern(brand_only=brand_only)
+    if pattern is None:
+        return text
     out: list[str] = []
     skip = 0
-    for part in _TAG.split(text):
+    parts = _TAG.split(text)
+    for index, part in enumerate(parts):
         if part.startswith("<") and part.endswith(">"):
             name = part[1:].split(None, 1)[0].rstrip(">").lower() if len(part) > 2 else ""
-            if name in ("code", "tg-emoji", "pre"):
+            if name == "tg-emoji" and not skip and brand_only and index + 2 < len(parts):
+                # Existing trusted product emoji may switch to the matching logo
+                # set, but neither an unknown id nor a role-specific icon is altered.
+                tag = re.fullmatch(r'<tg-emoji emoji-id="([0-9]+)">', part)
+                if tag and parts[index + 2] == "</tg-emoji>":
+                    icon = pe.brand_icon(tag.group(1), parts[index + 1])
+                    if icon != tag.group(1):
+                        part = f'<tg-emoji emoji-id="{icon}">'
+            if name in ("code", "tg-emoji", "pre", "a"):
                 skip += 1
-            elif name in ("/code", "/tg-emoji", "/pre"):
+            elif name in ("/code", "/tg-emoji", "/pre", "/a"):
                 skip = max(0, skip - 1)
             out.append(part)
         elif skip or not part:
             out.append(part)
         else:
-            out.append(_GLYPH.sub(lambda m: pe.emoji(PREMIUM[m.group(1)], m.group(0)), part))
+            out.append(pattern.sub(lambda m: (pe.brand_emoji(m.group(0)) or m.group(0))
+                                   if brand_only else _wrap_glyph(m), part))
     return "".join(out)
 
 
@@ -440,7 +475,10 @@ def split_icon(label: str) -> tuple[str, str | None]:
     """Button label → (label, premium icon id). «🚀 START» → («START», ROCKET id); no twin → (label, None).
 
     Telegram draws ``icon_custom_emoji_id`` in front of the text, so the glyph leaves the label."""
-    m = _GLYPH.match(label)
+    pattern = _glyph_pattern()
+    m = pattern.match(label) if pattern else None
     if not m:
         return label, None
-    return label[m.end():].lstrip(), PREMIUM[m.group(1)]
+    legacy = PREMIUM.get(m.group(1))
+    icon = pe.brand_icon(legacy, m.group(0)) if legacy else pe.brand_id_for_glyph(m.group(0))
+    return (label[m.end():].lstrip(), icon) if icon else (label, None)

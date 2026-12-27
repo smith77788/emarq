@@ -243,6 +243,9 @@ async def send_campaign(bot, chat_id, post_id, campaign, pictures, *, reply_mark
     from bot.services.channel_posts import premium_on
 
     tries = (True, False) if rich_posts.is_post(campaign) and premium_on() else (False,)
+    if tries[0]:
+        from bot.premium_emoji import refresh_brand_pack
+        await refresh_brand_pack(bot)
     for premium in tries:
         try:
             return await bot.send_photo(
