@@ -101,3 +101,20 @@ def test_announcement_layout_and_copy_guide(campaign_oauth):
     assert "1. Открой" in guide.caption and "2. Проверь" in guide.caption
     assert guide.button == "💎 ПОВТОРИТЬ НАСТРОЙКИ"
     assert "До запуска проверь" in guide.caption
+
+
+def test_reminder_uses_configured_offer_in_reference_wording(campaign_oauth):
+    from bot.editor import campaign_posts
+
+    now = datetime.now(timezone.utc)
+    campaign = campaign_posts.build("promo_reminder", "ru", {
+        "code": "FIXTURE100", "percent": "100", "minimum": "200", "cap": "10000",
+        "terms": "Условия из подтверждённой акции.", "source": "https://example.org/terms",
+        "expires": (now + timedelta(hours=2)).isoformat(),
+    }, now=now)
+    caption = campaign_posts.telegram_caption(campaign.caption)
+    assert caption.startswith("<b>Последние часы: удвойте депозит с FIXTURE100</b>")
+    assert "Пополните счёт от $200 с промокодом <code>FIXTURE100</code> и получите +100% сверху" in caption
+    assert "$10 000 бонуса" in caption
+    assert "Нажмите на <code>FIXTURE100</code>, чтобы скопировать код" in caption
+    assert campaign.button == "Удвоить депозит"

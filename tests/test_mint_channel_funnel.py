@@ -135,6 +135,24 @@ async def test_deposit_posts_publish_without_an_offer_and_resume_after_sign_in(r
     assert await store.followup(123) == "deposit"
 
 
+def test_deposit_caption_speaks_like_a_post_and_preserves_owner_edits(request):
+    request.getfixturevalue("oauth")
+    from bot.editor import campaign_posts, channel_funnel
+
+    assert channel_funnel.quick_campaign("deposit", "en", 1).caption.startswith("want in on copy trading?\n\n")
+    for language in ("ru", "en"):
+        for index, old in enumerate(channel_funnel._LEGACY_DEPOSIT_ANGLES[language]):
+            current = channel_funnel.deposit_campaign(language, index)
+            assert current.caption != f"{old.title}\n\n{old.detail}"
+            assert "👇" in current.caption
+            original = campaign_posts.build("deposit", language, {"title": old.title, "terms": old.detail})
+            media = channel_funnel.packed(original, index)
+            upgraded, _ = channel_funnel.unpack({"body": original.caption, "media_id": media})
+            assert upgraded == current
+            edited, _ = channel_funnel.unpack({"body": original.caption + " My edit.", "media_id": media})
+            assert edited.caption.endswith(" My edit.")
+
+
 @pytest.mark.asyncio
 async def test_bonus_requires_live_terms_and_is_reserved_once(request, monkeypatch, tmp_path):
     request.getfixturevalue("oauth")
