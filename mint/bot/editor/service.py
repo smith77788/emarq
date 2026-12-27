@@ -36,11 +36,11 @@ def slots(zone, hours, now=None, days=14):
                 yield int(dt.timestamp()), 1 + (day.toordinal() * len(hours.split(',')) + i) % (len(ARTICLES) - 1)
 
 
-def validate_schedule(zone, clocks):
+def validate_schedule(zone, clocks, *, max_slots=3):
     ZoneInfo(zone)
     parts = sorted(set(clocks.split(',')))
-    if not 1 <= len(parts) <= 8:
-        raise ValueError('Укажи от одного до восьми времён через запятую')
+    if not 1 <= len(parts) <= max_slots:
+        raise ValueError(f'Укажи от 1 до {max_slots} времён через запятую')
     for clock in parts:
         if len(clock) != 5 or clock[2] != ':' or not (clock[:2]+clock[3:]).isdigit():
             raise ValueError('Формат времени: 10:00,18:00')

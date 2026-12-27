@@ -368,7 +368,7 @@ async def handle(action, uid, body):
             return {"items":rows}
         if action=="channel_schedule":
             zone=str(body.get("zone",""))
-            hours=service.validate_schedule(zone,str(body.get("hours","")))
+            hours=service.validate_schedule(zone, str(body.get("hours", "")), max_slots=8)
             policy = await store.funnel_policy(cfg)
             program = (policy or {}).get("program")
             if program and policy["enabled"] and not program["review"] and len(hours.split(",")) < 5:
