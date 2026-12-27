@@ -793,7 +793,7 @@ async def test_five_daily_slots_and_editorial_dms_send_once_to_reachable_clients
     assert [call["chat_id"] for call in calls] == [1, 6]
     assert all(call["from_chat_id"] == -10042 and call["message_id"] == 84 for call in calls)
     assert [row[0].text for row in calls[0]["reply_markup"].inline_keyboard] == [
-        "💰 Внести депозит", "Отключить публикации",
+        "💰 Внести депозит",
     ]
 
 
@@ -825,6 +825,24 @@ async def test_five_daily_slots_and_editorial_dms_send_once_to_reachable_clients
     sender.send_photo.assert_awaited_once()
     assert bot.copy_message.await_count == 2
     assert await store.visit(f"bbch_{saved['id']}", 1) == "deposit"
+
+    monkeypatch.setattr(mint.settings, "webapp_base", "https://mint.fixture.invalid")
+    markets = channel_funnel.quick_campaign("markets", "ru", 0)
+    market_time = int(due.timestamp()) + 2
+    market_id = await store.enqueue(-10042, markets.caption, "funnel_bot", market_time,
+                                   media_type="funnel", media_id=channel_funnel.packed(markets, 0))
+    bot.send_rich_message = AsyncMock()
+    monkeypatch.setattr(bot_feed, "time", SimpleNamespace(time=lambda: market_time))
+    await bot_feed.tick(bot)
+    rich = bot.send_rich_message.await_args_list[0].kwargs
+    assert rich["chat_id"] == 1
+    controls = [button for block in rich["rich_message"].blocks for button in getattr(block, "buttons", [])]
+    assert len(controls) == 4 and controls[0].url.endswith(f"?start=bbch_{market_id}_options")
+    direct_button = rich["reply_markup"].inline_keyboard[0][0]
+    assert direct_button.text == "Открыть торговлю"
+    assert direct_button.web_app.url == "https://mint.fixture.invalid/cabinet?lang=ru&tab=trade"
+    assert len(rich["reply_markup"].inline_keyboard) == 1
+
 
 
 def test_fixed_slot_preserves_topic_and_private_delivery_rule(request, monkeypatch):
