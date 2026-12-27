@@ -148,10 +148,6 @@ _DIRECT_DEPOSIT_ANGLES = {
     ),
 }
 
-# Use the prompt in the post and the action on the banner.
-_DEPOSIT_BANNER = {"ru": "Внести депозит", "en": "Make a deposit"}
-
-
 # Older queued editions may still carry these exact template paragraphs.
 _LEGACY_FOLLOW_UP = {
     "ru": (
@@ -262,9 +258,13 @@ def current_slot(cfg, now):
 
 
 def deposit_campaign(language, edition):
-    title, action, close = reference_copy.edition_blocks(edition, *reference_copy.DEPOSIT[language])
-    campaign = campaign_posts.build("deposit", language, {"title": title, "terms": f"{action} {close}"})
-    return replace(campaign, headline=_DEPOSIT_BANNER[language], highlight=_DEPOSIT_BANNER[language])
+    collection = reference_copy.DEPOSIT_STORIES[language]
+    variant, story = divmod(edition, len(collection))
+    banner, title, story_text = collection[story]
+    detail, action = reference_copy.edition_blocks(variant, *reference_copy.DEPOSIT_NEXT[language])
+    caption = f"{title}\n\n{story_text}\n\n{detail} {action} 👇"
+    return campaign_posts.Campaign("deposit", language, banner, banner, "", caption,
+                                   campaign_posts.LABELS["deposit"][language == "en"], None)
 
 
 def quick_campaign(kind, language, edition):
@@ -405,7 +405,13 @@ def unpack(post):
         for variants in (_LEGACY_DEPOSIT_ANGLES, _PREVIOUS_DEPOSIT_ANGLES, _DIRECT_DEPOSIT_ANGLES):
             for index, old in enumerate(variants[language]):
                 if caption == f"{old.title}\n\n{old.detail}":
-                    return deposit_campaign(language, index), rotation
+                    return replace(deposit_campaign(language, index), audience=payload.get("audience"),
+                                   channel_only=payload.get("channel_only", False)), rotation
+        title, _, detail = caption.partition("\n\n")
+        titles, actions, tails = reference_copy.LEGACY_DEPOSIT[language]
+        if title in titles and any(detail == f"{action} {tail}" for action in actions for tail in tails):
+            return replace(deposit_campaign(language, rotation), audience=payload.get("audience"),
+                           channel_only=payload.get("channel_only", False)), rotation
     return campaign_posts.Campaign(caption=caption, **payload), rotation
 
 

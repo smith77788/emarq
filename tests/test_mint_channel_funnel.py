@@ -139,7 +139,7 @@ def test_deposit_caption_speaks_like_a_post_and_preserves_owner_edits(request):
     request.getfixturevalue("oauth")
     from bot.editor import campaign_posts, channel_funnel
 
-    assert channel_funnel.quick_campaign("deposit", "en", 1).caption.startswith("want in on copy trading?\n\n")
+    assert channel_funnel.quick_campaign("deposit", "en", 1).caption.startswith("Whose trades would you follow?\n\n")
     for language in ("ru", "en"):
         for variants in (channel_funnel._LEGACY_DEPOSIT_ANGLES, channel_funnel._PREVIOUS_DEPOSIT_ANGLES,
                          channel_funnel._DIRECT_DEPOSIT_ANGLES):
@@ -160,9 +160,11 @@ def test_deposit_rotation_covers_nearly_five_years_without_repeating(request):
     from bot.editor import channel_funnel
 
     for language in ("ru", "en"):
-        captions = {channel_funnel.deposit_campaign(language, edition).caption for edition in range(512)}
+        editions = [channel_funnel.deposit_campaign(language, edition) for edition in range(512)]
+        captions = {campaign.caption for campaign in editions}
         assert len(captions) == 512
-        assert all(caption.count("👇") == 1 and len(caption) < 280 for caption in captions)
+        assert len({campaign.headline for campaign in editions}) == 8
+        assert all(caption.count("👇") == 1 and len(caption) < 480 for caption in captions)
 
 
 @pytest.mark.asyncio

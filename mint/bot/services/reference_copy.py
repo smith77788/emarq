@@ -11,7 +11,7 @@ def edition_blocks(edition: int, *pools: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(blocks)
 
 
-DEPOSIT = {
+LEGACY_DEPOSIT = {
     "ru": (
         ("Демо проверил? Пора переходить на реальный счёт.",
          "Хочешь в копитрейдинг?", "Готов торговать на реальном счёте?",
@@ -39,6 +39,69 @@ DEPOSIT = {
          "Tap when you’re ready 👇", "Start here 👇"),
     ),
 }
+
+# Each story gives the reader a reason to fund the account. The action belongs on
+# the button, while the banner describes the outcome of the next step.
+DEPOSIT_STORIES = {
+    "ru": (
+        ("От демо к реальному", "Сначала репетиция. Теперь — реальный счёт.",
+         "На демо ты нашёл знакомую пару, выбрал размер позиции и разобрал первое закрытие. Сохрани этот план и перенеси его на реальный счёт, когда будешь готов."),
+        ("Копируй по своему плану", "Чьи сделки ты бы повторил?",
+         "Открой историю трейдера и посмотри, как он ведёт позиции в разные дни. Если подход тебе понятен, выбери размер копии, который подходит твоему счёту."),
+        ("Запусти автотрейд", "Сценарий уже понятен. Пора настроить его под себя.",
+         "На демо ты видишь цикл целиком: выбор пары, вход и закрытие. Если хочешь запустить тот же процесс на реальном счёте, начни с суммы, которую заложил в план."),
+        ("Первая сделка по плану", "Что должно быть готово до первой сделки?",
+         "Выбранный инструмент, понятный размер позиции и правило выхода. Когда все три пункта на месте, осталось подготовить баланс для выбранного режима."),
+        ("Твой следующий рынок", "Сегодня можешь начать с рынка, который понимаешь.",
+         "Если уже знаешь, чем отличается Forex от цифровых опционов, выбери режим под свой сценарий. Найди его в MINT и заранее определи размер первой позиции."),
+        ("Реальный счёт в Telegram", "Готовишься к сессии? Открой счёт прямо из чата.",
+         "Выбери режим, проверь баланс и посмотри способы пополнения. Когда счёт будет готов, вернёшься в выбранный раздел из того же приложения."),
+        ("Контроль с первого шага", "Определи сумму ещё до пополнения.",
+         "Представь первую сессию: одна знакомая пара, заранее выбранный размер и история после закрытия. Такой план проще выполнить и разобрать."),
+        ("Готов к первой сессии", "Один понятный шаг перед запуском.",
+         "Ты знаешь, где посмотреть историю и как проверить параметры сделки. Теперь реши, каким будет баланс для первой сессии на реальном счёте."),
+    ),
+    "en": (
+        ("From demo to live", "You’ve rehearsed the setup. Ready to go live?",
+         "On demo you found a familiar pair, set the position size and reviewed the first close. Keep that plan when you choose to move to a live account."),
+        ("Copy on your terms", "Whose trades would you follow?",
+         "Open the trader’s record and see how they manage positions across different days. When you understand the approach, choose a copy size that suits your account."),
+        ("Set up autotrade", "You know the workflow. Make it your own.",
+         "Demo shows you the full cycle, from finding a pair to closing the position. If you want to run it live, start with the amount you set aside in your plan."),
+        ("Plan your first trade", "Three things to decide before your first trade.",
+         "Pick the instrument, define the position size and know your exit rule. With those three decided, you can prepare the balance for the trading mode you chose."),
+        ("Find your market", "Start with the market you understand.",
+         "Once you know how Forex differs from digital options, pick the mode that fits your plan. Find it in MINT and decide how you’ll size the first position."),
+        ("Go live inside Telegram", "Getting set for a session? Open your account from chat.",
+         "Pick your mode, check the balance and see which funding methods are available. When your account is ready, return to the same section from MINT."),
+        ("Start with control", "Choose an amount before opening the funding form.",
+         "Picture your first session: one familiar pair, a position size you decided upfront and a record you can review after closing. A simple plan is easier to follow."),
+        ("Ready for the first session", "Give your first live session a clear starting point.",
+         "You know where the activity history is and how to review a position. Now decide what balance you want to set aside for your first live session."),
+    ),
+}
+
+DEPOSIT_NEXT = {
+    "ru": (
+        ("Баланс можно подготовить заранее.", "Держи свою сумму под контролем.",
+         "Сумму для первой сессии выбираешь ты.", "Проверь условия у выбранного способа оплаты.",
+         "Детали пополнения доступны в MINT.", "Дальше всё решает твой план.",
+         "Выбери удобный способ в форме.", "Перед подтверждением проверь итоговую сумму."),
+        ("Открой пополнение в MINT", "Начни с формы пополнения", "Перейди к пополнению из Telegram",
+         "Подготовь баланс в MINT", "Посмотри способы пополнения", "Пополняй счёт, когда будешь готов",
+         "Перейди к форме депозита", "Открывай пополнение"),
+    ),
+    "en": (
+        ("You can prepare the balance in advance.", "Keep control of the amount you set aside.",
+         "You choose the amount for the first session.", "Review the terms for the payment method you pick.",
+         "Funding details are available in MINT.", "Let your plan set the pace.",
+         "Choose an available payment method in the form.", "Check the final amount before confirming."),
+        ("Open funding in MINT", "Start with the funding form", "Open funding from Telegram",
+         "Prepare your balance in MINT", "See the available funding methods", "Fund your account when you’re ready",
+         "Go to the deposit form", "Open deposits"),
+    ),
+}
+
 
 SERIES_HEADS = {
     "ru": ("{net} за серию. {asset} · {wins} из {total} в плюс.",
