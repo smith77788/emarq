@@ -45,7 +45,7 @@ async def mute_news(message: Message):
 
 
 def _private_buttons(post_id, campaign):
-    if campaign.kind == "market_grid":
+    if campaign.kind == "market_grid" and product_story.sections(campaign):
         from bot.config import settings
         from bot.registration import cabinet_url
 

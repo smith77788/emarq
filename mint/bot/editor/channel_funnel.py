@@ -7,7 +7,7 @@ import json
 import re
 from zoneinfo import ZoneInfo
 
-from bot.editor import campaign_posts, channel_examples, product_story, store
+from bot.editor import campaign_posts, channel_examples, rich_posts, store
 from bot.services import reference_copy
 
 
@@ -188,35 +188,8 @@ REPORTS = frozenset({"series", "daystats", "weekstats"})
 DEFAULT_TOPICS = tuple(topic for topic in TOPICS if topic not in {"bonus", "contest", "reminder"})
 
 
-PRODUCT_POSTS = {
-    "ru": {
-        "autotrade": ("Автотрейд на демо", "🚀 Запустить АВТОТРЕЙД ДЕМО", (
-            Angle("Хочешь посмотреть, как торгует бот?", "Запусти демо, выбери пару и посмотри, как сделки появляются в истории 👇"),
-            Angle("Проверь автотрейд на своей паре", "Открывай демо. Настрой сумму сделки и проверь результат в истории 👇"),
-            Angle("Автотрейд от входа до закрытия", "Хочешь увидеть весь процесс? Запускай демо в MINT 👇"),
-        )),
-        "withdraw": ("Вывод средств", "Открыть вывод", (
-            Angle("Вывод средств из Telegram", "Открой форму вывода в MINT. Сумма, доступный способ и условия отображаются перед подтверждением 👇"),
-            Angle("Где посмотреть статус вывода?", "Открой историю в кабинете MINT. Если хочешь оформить новый вывод, жми кнопку ниже 👇"),
-            Angle("Хочешь вывести средства?", "Переходи в форму вывода. Проверь реквизиты и итоговую сумму перед подтверждением 👇"),
-        )),
-    },
-    "en": {
-        "autotrade": ("Try autotrading", "🚀 LAUNCH AUTOTRADE DEMO", (
-            Angle("Want to see the bot trade?", "Run the demo, pick a pair and watch the trades appear in your history 👇"),
-            Angle("Try autotrading on a pair you know", "Open the demo, choose your trade size and check the result in your history 👇"),
-            Angle("Autotrading from entry to close", "Want to see the full workflow? Launch the demo in MINT 👇"),
-        )),
-        "withdraw": ("Withdraw funds", "OPEN WITHDRAWALS", (
-            Angle("Withdraw funds from Telegram", "Open withdrawals in MINT. Review the available method, amount and terms before confirming 👇"),
-            Angle("Where’s my withdrawal status?", "Check your history in MINT. To request a new withdrawal, tap below 👇"),
-            Angle("Ready to withdraw?", "Open withdrawals and check your details and the final amount before confirming 👇"),
-        )),
-    },
-}
-
-
 def program_campaign(topic, language, edition):
+    """A post in the owner's reference form: fresh banner, emoji title, ✅ list, one section button."""
     if topic == "contest":
         topic = "markets"
     if topic in {"bonus", "reminder"}:
@@ -224,26 +197,7 @@ def program_campaign(topic, language, edition):
     if topic in REPORTS:
         # The actual card is only available after the source trades close.
         topic = "autotrade" if topic == "series" else "copy"
-    if topic == "deposit":
-        return deposit_campaign(language, edition)
-    if topic == "markets":
-        return product_story.market_story(language, edition=edition)
-    if topic in PRODUCT_POSTS[language]:
-        banner, action, angles = PRODUCT_POSTS[language][topic]
-        angle = angles[edition % len(angles)]
-        return campaign_posts.Campaign(topic, language, banner, banner, "", f"{angle.title}\n\n{angle.detail}",
-                                       action, None)
-    kind = "copy_guide" if topic == "copy" else topic
-    angles = next(angles for name, angles in ANGLES[language] if name == kind)
-    angle = angles[edition % len(angles)]
-    campaign = campaign_posts.build(kind, language, {"title": angle.title, "terms": angle.detail})
-    if topic == "copy":
-        return product_story.copy_story(campaign, edition=edition // len(angles), mirror=edition % 2 == 1)
-    if topic == "referral":
-        detail = ("Пригласи друга по личной ссылке. После его первого подтверждённого пополнения тебе начислят Минты. Условия — в разделе приглашений 👇"
-                  if language == "ru" else "Share your invite. Your friend’s first confirmed deposit earns you Mints. Open referrals for the terms 👇")
-        return replace(campaign, caption=f"{campaign.headline}\n\n{detail}")
-    return campaign
+    return rich_posts.campaign(topic, language, edition)
 
 
 def current_slot(cfg, now):
@@ -258,13 +212,7 @@ def current_slot(cfg, now):
 
 
 def deposit_campaign(language, edition):
-    collection = reference_copy.DEPOSIT_STORIES[language]
-    variant, story = divmod(edition, len(collection))
-    banner, title, story_text = collection[story]
-    detail, action = reference_copy.edition_blocks(variant, *reference_copy.DEPOSIT_NEXT[language])
-    caption = f"{title}\n\n{story_text}\n\n{detail} {action} 👇"
-    return campaign_posts.Campaign("deposit", language, banner, banner, "", caption,
-                                   campaign_posts.LABELS["deposit"][language == "en"], None)
+    return rich_posts.campaign("deposit", language, edition)
 
 
 def quick_campaign(kind, language, edition):
@@ -284,6 +232,10 @@ async def report_campaign(kind, language, at, edition):
     return campaign_posts.Campaign(kind, language, headline, headline, "", caption, "", None, report_image=image)
 
 
+# Without a configured sequence the stages keep their old order: app, markets, copy, referral.
+EDITORIAL_STAGES = ("mini_app", "markets", "copy", "referral")
+
+
 def editorial(language, at, index, slot_count, topics=()):
     rotation = at.date().toordinal() * slot_count + index
     if topics:
@@ -292,21 +244,9 @@ def editorial(language, at, index, slot_count, topics=()):
     weekday = at.weekday()
     if weekday in DEPOSIT_DAYS and index == slot_count - 1:
         edition = at.date().toordinal() // 7 * len(DEPOSIT_DAYS) + DEPOSIT_DAYS.index(weekday)
-        return deposit_campaign(language, edition), edition
-    stages = ANGLES[language]
-    kind, angles = stages[rotation % len(stages)]
-    angle_index = (rotation // len(stages)) % len(angles)
-    angle = angles[angle_index]
-    campaign = campaign_posts.build(kind, language, {"title": angle.title, "terms": angle.detail})
-    if kind == "feature" and (rotation // len(stages)) % 2 == 0:
-        return product_story.market_story(language), rotation
-    if kind == "copy_guide":
-        return product_story.copy_story(campaign, mirror=angle_index >= 2, edition=rotation // (len(stages) * len(angles))), rotation
-    if kind == "referral":
-        terms = ("Если друг пришёл по твоей ссылке, награда в Минтах начисляется после его первого подтверждённого пополнения. Условия смотри в разделе приглашений."
-                 if language == "ru" else "If a friend joins with your link, the Mints reward follows their first confirmed deposit. See the referral section for terms.")
-        return replace(campaign, caption=f"{campaign.headline}\n\n{terms}"), rotation
-    return campaign, rotation
+        return rich_posts.campaign("deposit", language, edition), edition
+    stage = EDITORIAL_STAGES[rotation % len(EDITORIAL_STAGES)]
+    return rich_posts.campaign(stage, language, rotation // len(EDITORIAL_STAGES)), rotation
 
 
 def live_offer(at, language, *, reminder=False):
@@ -361,7 +301,8 @@ def packed(campaign, rotation):
                        **({"report_image": campaign.report_image} if campaign.report_image else {}),
                        **({"destination": campaign.destination} if campaign.destination else {}),
                        **({"channel_only": True} if campaign.channel_only else {}),
-                       **({"audience": campaign.audience} if campaign.audience else {})}, ensure_ascii=False)
+                       **({"audience": campaign.audience} if campaign.audience else {}),
+                       **({"rich": campaign.rich} if campaign.rich else {})}, ensure_ascii=False)
 
 
 def unpack(post):
@@ -407,6 +348,9 @@ def unpack(post):
                 if caption == f"{old.title}\n\n{old.detail}":
                     return replace(deposit_campaign(language, index), audience=payload.get("audience"),
                                    channel_only=payload.get("channel_only", False)), rotation
+        if any(caption == rich_posts.text_of(old) for old in rich_posts.LEGACY_DEPOSIT_VARIANTS[language]):
+            return replace(deposit_campaign(language, rotation), audience=payload.get("audience"),
+                           channel_only=payload.get("channel_only", False)), rotation
         title, _, detail = caption.partition("\n\n")
         titles, actions, tails = reference_copy.LEGACY_DEPOSIT[language]
         if title in titles and any(detail == f"{action} {tail}" for action in actions for tail in tails):
@@ -472,7 +416,9 @@ def plan_slot(cfg, language, now, slot, *, manual=False):
         campaign, rotation = editorial(language, at, index, len(cfg["hours"].split(",")), program.get("topics", ()))
     channel_only = bool(override.get("channel_only"))
     audience = override.get("audience")
-    campaign = replace(campaign, channel_only=channel_only, audience=audience)
+    # Every slot gets its own banner, even when the wording repeats.
+    stamp = int(at.timestamp())
+    campaign = rich_posts.fresh(replace(campaign, channel_only=channel_only, audience=audience), stamp, rotation)
     # An active offer can take one compatible rotating slot.
     if topic == "contest":
         offer = live_contest(program, language, max(at, now) if manual else at)
@@ -490,7 +436,8 @@ def plan_slot(cfg, language, now, slot, *, manual=False):
     alternative = None
     if offer:
         promo, key = offer
-        alternative = (key, promo.caption, packed(replace(promo, channel_only=channel_only, audience=audience), rotation))
+        promo = rich_posts.fresh(replace(promo, channel_only=channel_only, audience=audience), key, stamp)
+        alternative = (key, promo.caption, packed(promo, rotation))
     return {"body": campaign.caption, "media_id": packed(campaign, rotation)}, alternative
 
 

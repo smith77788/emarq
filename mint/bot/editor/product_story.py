@@ -111,6 +111,8 @@ def footer(campaign):
 
 
 def sections(campaign):
+    if campaign.rich and campaign.rich.get("style") == "post":
+        return ()  # reference-form post: one banner and one caption, not a story
     if campaign.kind == "market_grid":
         ru = campaign.language == "ru"
         entries = tuple((label, description_ru if ru else description_en)

@@ -128,7 +128,10 @@ async def test_deposit_posts_publish_without_an_offer_and_resume_after_sign_in(r
     message = bot.send_photo.await_args.kwargs
     assert "Торговля связана с риском" not in message["caption"]
     button = message["reply_markup"].inline_keyboard[0][0]
-    assert button.text == "💰 Внести депозит"
+    # Reference form: the glyph becomes the button's premium icon.
+    from bot import premium_emoji
+    assert (button.text, button.icon_custom_emoji_id) == ("Внести депозит", premium_emoji.MONEY)
+    assert "✅" in message["caption"] and "<b>" in message["caption"]
     payload = button.url.split("start=", 1)[1]
     assert payload.startswith("bbch_")
     assert await store.visit(payload, 123) == "deposit"
@@ -139,7 +142,7 @@ def test_deposit_caption_speaks_like_a_post_and_preserves_owner_edits(request):
     request.getfixturevalue("oauth")
     from bot.editor import campaign_posts, channel_funnel
 
-    assert channel_funnel.quick_campaign("deposit", "en", 1).caption.startswith("Whose trades would you follow?\n\n")
+    assert channel_funnel.quick_campaign("deposit", "en", 1).caption.startswith("💰 Whose trades would you follow?\n\n")
     for language in ("ru", "en"):
         for variants in (channel_funnel._LEGACY_DEPOSIT_ANGLES, channel_funnel._PREVIOUS_DEPOSIT_ANGLES,
                          channel_funnel._DIRECT_DEPOSIT_ANGLES):
@@ -163,7 +166,7 @@ def test_deposit_rotation_covers_nearly_five_years_without_repeating(request):
         editions = [channel_funnel.deposit_campaign(language, edition) for edition in range(512)]
         captions = {campaign.caption for campaign in editions}
         assert len(captions) == 512
-        assert len({campaign.headline for campaign in editions}) == 8
+        assert len({(campaign.headline, campaign.highlight) for campaign in editions}) == 8
         assert all(caption.count("👇") == 1 and len(caption) < 480 for caption in captions)
 
 
@@ -461,7 +464,8 @@ async def test_connected_channel_uses_verified_publishing_rights_and_full_previe
     assert all(text not in caption for text in (
         "Запись", "Сверь названия", "Кнопка ниже", "Торговля связана с риском убытков.",
     ))
-    assert preview["post"]["buttons"] == ["🟢 ПОЕХАЛИ"]
+    assert preview["post"]["buttons"] == ["⚡ Открыть демо"]
+    assert preview["post"]["caption_html"].startswith("🚀 <b>")
     with Image.open(BytesIO(b64decode(preview["post"]["images"][0]))) as image:
         assert image.size == (800, 450)
     bot.send_photo.assert_not_awaited()
@@ -480,7 +484,8 @@ async def test_connected_channel_uses_verified_publishing_rights_and_full_previe
     assert result["ok"]
     bot.send_photo.assert_awaited_once()
     assert bot.send_photo.await_args.kwargs["chat_id"] == chat_id
-    assert preview["post"]["caption"].splitlines()[-1] in bot.send_photo.await_args.kwargs["caption"]
+    last = preview["post"]["caption"].splitlines()[-1].removeprefix("✅ ")
+    assert last in bot.send_photo.await_args.kwargs["caption"]
     assert (await store.channel())["owner_id"] == saved_owner
     admin_access.audit.assert_any_await(publisher, "channel_funnel_send_now", result["id"])
     assert (await admin_data.channel())["delivery"] == {
@@ -755,7 +760,7 @@ async def test_five_daily_slots_and_editorial_dms_send_once_to_reachable_clients
     mint = request.getfixturevalue("oauth")
     from bot import admin_access
     from bot.db.database import SCHEMA as LEADS_SCHEMA
-    from bot.editor import bot_feed, channel_funnel, channel_web, service, store
+    from bot.editor import bot_feed, channel_funnel, channel_web, product_story, service, store
     from bot.services import runtime_flags
 
     monkeypatch.setattr(store, "_db_file", lambda: str(tmp_path / "dms.db"))
@@ -829,7 +834,10 @@ async def test_five_daily_slots_and_editorial_dms_send_once_to_reachable_clients
     assert await store.visit(f"bbch_{saved['id']}", 1) == "deposit"
 
     monkeypatch.setattr(mint.settings, "webapp_base", "https://mint.fixture.invalid")
-    markets = channel_funnel.quick_campaign("markets", "ru", 0)
+    forex = channel_funnel.quick_campaign("markets", "ru", 0)
+    forex_button = bot_feed._private_buttons(7, forex).inline_keyboard[0][0]
+    assert forex_button.text == "⚡ Открыть Forex" and forex_button.url.endswith("?start=bbch_7_forex")
+    markets = product_story.market_story("ru")
     market_time = int(due.timestamp()) + 2
     market_id = await store.enqueue(-10042, markets.caption, "funnel_bot", market_time,
                                    media_type="funnel", media_id=channel_funnel.packed(markets, 0))
@@ -863,7 +871,7 @@ def test_fixed_slot_preserves_topic_and_private_delivery_rule(request, monkeypat
     assert offer is None
     assert channel_funnel.slot_topic(cfg, (at, 2)) == "withdraw"
     assert campaign.kind == "withdraw" and campaign.channel_only
-    assert campaign.button == "Открыть вывод"
+    assert campaign.button == "💸 Открыть вывод"
     with pytest.raises(ValueError, match="Время слота"):
         channel_web._validated_slots(rule, "09:00")
 
