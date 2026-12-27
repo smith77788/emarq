@@ -360,7 +360,8 @@ def packed(campaign, rotation):
                        **({"story_text": campaign.story_text} if campaign.story_text else {}),
                        **({"report_image": campaign.report_image} if campaign.report_image else {}),
                        **({"destination": campaign.destination} if campaign.destination else {}),
-                       **({"channel_only": True} if campaign.channel_only else {})}, ensure_ascii=False)
+                       **({"channel_only": True} if campaign.channel_only else {}),
+                       **({"audience": campaign.audience} if campaign.audience else {})}, ensure_ascii=False)
 
 
 def unpack(post):
@@ -464,7 +465,8 @@ def plan_slot(cfg, language, now, slot, *, manual=False):
     else:
         campaign, rotation = editorial(language, at, index, len(cfg["hours"].split(",")), program.get("topics", ()))
     channel_only = bool(override.get("channel_only"))
-    campaign = replace(campaign, channel_only=channel_only)
+    audience = override.get("audience")
+    campaign = replace(campaign, channel_only=channel_only, audience=audience)
     # An active offer can take one compatible rotating slot.
     if topic == "contest":
         offer = live_contest(program, language, max(at, now) if manual else at)
@@ -482,7 +484,7 @@ def plan_slot(cfg, language, now, slot, *, manual=False):
     alternative = None
     if offer:
         promo, key = offer
-        alternative = (key, promo.caption, packed(replace(promo, channel_only=channel_only), rotation))
+        alternative = (key, promo.caption, packed(replace(promo, channel_only=channel_only, audience=audience), rotation))
     return {"body": campaign.caption, "media_id": packed(campaign, rotation)}, alternative
 
 
@@ -492,7 +494,8 @@ async def resolved_slot(cfg, language, now, slot, *, manual=False):
         at, index = slot
         rotation = at.date().toordinal() * len(cfg["hours"].split(",")) + index
         campaign = await report_campaign(topic, language, at, rotation)
-        campaign = replace(campaign, channel_only=bool(slot_override(cfg, slot).get("channel_only")))
+        override = slot_override(cfg, slot)
+        campaign = replace(campaign, channel_only=bool(override.get("channel_only")), audience=override.get("audience"))
         return {"body": campaign.caption, "media_id": packed(campaign, rotation)}, None
     return plan_slot(cfg, language, now, slot, manual=manual)
 

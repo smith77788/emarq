@@ -753,12 +753,13 @@ async def test_five_daily_slots_and_editorial_dms_send_once_to_reachable_clients
     mint = request.getfixturevalue("oauth")
     from bot import admin_access
     from bot.db.database import SCHEMA as LEADS_SCHEMA
-    from bot.editor import bot_feed, channel_funnel, service, store
+    from bot.editor import bot_feed, channel_funnel, channel_web, service, store
     from bot.services import runtime_flags
 
     monkeypatch.setattr(store, "_db_file", lambda: str(tmp_path / "dms.db"))
     monkeypatch.setattr(runtime_flags, "pushes_halted", lambda: False)
     monkeypatch.setattr(admin_access, "allowed", AsyncMock(return_value=True))
+    monkeypatch.setattr(admin_access, "audit", AsyncMock())
     monkeypatch.setattr(mint.settings, "bot_public_url", "https://t.me/FixtureMINTBot")
 
     await store.init()
@@ -794,6 +795,34 @@ async def test_five_daily_slots_and_editorial_dms_send_once_to_reachable_clients
     assert [row[0].text for row in calls[0]["reply_markup"].inline_keyboard] == [
         "💰 Внести депозит", "Отключить публикации",
     ]
+
+
+    # A bot-only draft can be scheduled with both automatic mirroring and the channel paused.
+    await store.configure_funnel(-10042, 42, False, "ru", {**program, "feed_since": 0})
+    await store.enable(False)
+    approved = await channel_web.handle("channel_quick", 42, {"op": "preview", "kind": "deposit", "audience": "bot"})
+    assert approved["audience"] == "bot"
+    saved = await channel_web.handle("channel_quick", 42, {
+        "op": "save", "kind": "deposit", "audience": "bot",
+        "request_id": approved["request_id"], "revision": approved["revision"],
+    })
+    due = datetime.fromtimestamp(now + 60, timezone.utc)
+    assert (await channel_web.handle("channel_queue_action", 42, {
+        "op": "schedule", "id": saved["id"], "when": due.isoformat(),
+    }))["ok"]
+    bot.send_photo = AsyncMock(return_value=SimpleNamespace(photo=[SimpleNamespace(file_id="photo-id")]))
+    await bot_feed.tick(bot)
+    bot.send_photo.assert_not_awaited()
+    monkeypatch.setattr(bot_feed, "time", SimpleNamespace(time=lambda: due.timestamp()))
+    assert not await service.deliver(sender, allow_legacy=True)
+    await bot_feed.tick(bot)
+    await bot_feed.tick(bot)
+    direct = [call.kwargs for call in bot.send_photo.await_args_list]
+    assert [call["chat_id"] for call in direct] == [1, 6]
+    assert direct[1]["photo"] == "photo-id"
+    sender.send_photo.assert_awaited_once()
+    assert bot.copy_message.await_count == 2
+    assert await store.visit(f"bbch_{saved['id']}", 1) == "deposit"
 
 
 def test_fixed_slot_preserves_topic_and_private_delivery_rule(request, monkeypatch):
