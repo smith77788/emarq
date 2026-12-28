@@ -18,6 +18,8 @@ import logging
 import time
 import unicodedata
 
+from aiogram.exceptions import TelegramNetworkError, TelegramRetryAfter
+
 logger = logging.getLogger(__name__)
 
 # ШЕФ 2026-09-20: ОДНА ракета на весь продукт. Batch 1 привёз свою ракету
@@ -218,6 +220,10 @@ async def refresh_brand_pack(bot) -> bool:
             pack = parse_brand_set(receipt)
             if not pack:
                 raise ValueError("no usable custom emoji in set")
+        except (TimeoutError, TelegramNetworkError, TelegramRetryAfter):
+            _refresh_after = time.monotonic() + _RETRY_TTL
+            logger.warning("Binodex emoji set refresh delayed (cached: %s)", bool(_pack))
+            return bool(_pack)
         except Exception:
             # Do not retain outdated pack ids, log Telegram tokens/URLs or fail a post.
             _pack = {}
@@ -226,7 +232,7 @@ async def refresh_brand_pack(bot) -> bool:
             return False
         _pack = pack
         _refresh_after = time.monotonic() + _PACK_TTL
-        logger.info("Binodex emoji set verified: %d glyphs", len(pack))
+        logger.info("Binodex emoji set verified: %d glyphs (%s)", len(pack), " ".join(pack))
         return True
 
 
@@ -249,6 +255,21 @@ def brand_icon(emoji_id: str, fallback: str | None = None) -> str:
 
 def brand_glyphs() -> tuple[str, ...]:
     return tuple(_pack)
+
+
+def brand_mark() -> tuple[str, str] | None:
+    """A decorative mark from the verified pack, even when a template uses different glyphs."""
+    if not _pack:
+        return None
+    for glyph in ("🟢", "💎", "⭐", "✨", "⚡", "🔥"):
+        if glyph in _pack:
+            return glyph, _pack[glyph][0]
+    glyph, ids = next(iter(_pack.items()))
+    return glyph, ids[0]
+
+
+def verified_brand_ids() -> frozenset[str]:
+    return frozenset(icon for ids in _pack.values() for icon in ids)
 
 
 def brand_id_for_glyph(glyph: str) -> str | None:

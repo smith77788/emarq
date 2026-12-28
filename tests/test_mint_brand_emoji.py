@@ -285,3 +285,72 @@ async def test_button_rejection_keeps_verified_caption_emoji(request, monkeypatc
     assert first["caption"] == second["caption"] and 'emoji-id="12345678901"' in second["caption"]
     assert first["reply_markup"].inline_keyboard[0][0].icon_custom_emoji_id == "12345678901"
     assert second["reply_markup"].inline_keyboard[0][0].icon_custom_emoji_id is None
+
+
+@pytest.mark.asyncio
+async def test_small_verified_pack_is_used_in_channel_and_bot_without_matching_glyphs(request, monkeypatch, caplog):
+    mint = request.getfixturevalue("oauth")
+    from datetime import datetime, timezone
+    import logging
+    from aiogram.types import Chat, Message, MessageEntity
+    from bot.editor import channel_funnel, service
+
+    monkeypatch.setattr(mint.settings, "bot_public_url", "https://t.me/FixtureMINTBot")
+    monkeypatch.setattr(mint.settings, "channel_premium_emoji", True)
+    caplog.set_level(logging.INFO)
+    mark = "🔷"
+    icon = "12345678944"
+    campaign = channel_funnel.quick_campaign("deposit", "ru", 0)
+    channel_receipt = Message(message_id=1, date=datetime.now(timezone.utc), chat=Chat(id=-100, type="channel"),
+                              caption="The API accepted the caption but omitted its entities.")
+    bot_receipt = Message(message_id=2, date=datetime.now(timezone.utc), chat=Chat(id=100, type="private"),
+                          caption="Caption with a native emoji.",
+                          caption_entities=[MessageEntity(type="custom_emoji", offset=0, length=2, custom_emoji_id=icon)])
+    bot = SimpleNamespace(get_sticker_set=AsyncMock(return_value=pack((mark, icon))),
+                          send_photo=AsyncMock(side_effect=[channel_receipt, bot_receipt]))
+    await service.send_campaign(bot, -100, 17, campaign, [b"test"])
+    await service.send_campaign(bot, 100, 17, campaign, [b"test"])
+    for call in bot.send_photo.await_args_list:
+        data = call.kwargs
+        assert data["caption"].count("<tg-emoji") == 1
+        assert data["caption"].startswith(f'<tg-emoji emoji-id="{icon}">{mark}</tg-emoji>')
+        assert data["reply_markup"].inline_keyboard[0][0].icon_custom_emoji_id == icon
+        assert data["reply_markup"].inline_keyboard[0][0].url.endswith("bbch_17")
+    assert "channel post 17 caption requested=1 retained=0" in caplog.text
+    assert "bot post 17 caption requested=1 retained=1" in caplog.text
+    assert bot.send_photo.await_count == 2  # accepted channel post is never duplicated
+
+
+@pytest.mark.asyncio
+async def test_rich_story_without_a_matching_glyph_gets_verified_heading_mark(request, monkeypatch):
+    mint = request.getfixturevalue("oauth")
+    from aiogram.types import RichTextCustomEmoji
+    from bot.editor import product_story, service
+
+    monkeypatch.setattr(mint.settings, "bot_public_url", "https://t.me/FixtureMINTBot")
+    monkeypatch.setattr(mint.settings, "webapp_base", "https://fixture.invalid")
+    monkeypatch.setattr(mint.settings, "channel_premium_emoji", True)
+    icon = "12345678945"
+    bot = SimpleNamespace(get_sticker_set=AsyncMock(return_value=pack(("🔷", icon))),
+                          send_rich_message=AsyncMock(return_value=SimpleNamespace(message_id=9)))
+    await service.send_campaign(bot, -100, 18, product_story.market_story("ru"), [b"cover"] * 5)
+    heading = bot.send_rich_message.await_args.kwargs["rich_message"].blocks[0].text
+    assert isinstance(heading[0], RichTextCustomEmoji)
+    assert heading[0].custom_emoji_id == icon and heading[0].alternative_text == "🔷"
+    assert heading[1] == " " + product_story.market_story("ru").headline
+
+
+@pytest.mark.asyncio
+async def test_transient_pack_refresh_failure_keeps_only_previously_verified_ids(request, monkeypatch):
+    request.getfixturevalue("oauth")
+    from aiogram.methods import GetStickerSet
+    from bot import premium_emoji as pe
+
+    bot = SimpleNamespace(get_sticker_set=AsyncMock(side_effect=[
+        pack(("🔷", "12345678946")),
+        TelegramNetworkError(method=GetStickerSet(name="binodex"), message="temporary network issue"),
+    ]))
+    assert await pe.refresh_brand_pack(bot)
+    monkeypatch.setattr(pe, "_refresh_after", 0)
+    assert await pe.refresh_brand_pack(bot)
+    assert pe.verified_brand_ids() == {"12345678946"}

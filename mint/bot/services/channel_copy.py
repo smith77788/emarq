@@ -482,14 +482,15 @@ def premium(text: str, *, brand_only: bool = False) -> str:
     return "".join(out)
 
 
-def split_icon(label: str) -> tuple[str, str | None]:
+def split_icon(label: str, *, brand_only: bool = False) -> tuple[str, str | None]:
     """Button label → (label, premium icon id). «🚀 START» → («START», ROCKET id); no twin → (label, None).
 
     Telegram draws ``icon_custom_emoji_id`` in front of the text, so the glyph leaves the label."""
-    pattern = _glyph_pattern()
+    pattern = _glyph_pattern(brand_only=brand_only)
     m = pattern.match(label) if pattern else None
     if not m:
         return label, None
     legacy = PREMIUM.get(m.group(1))
-    icon = pe.brand_icon(legacy, m.group(0)) if legacy else pe.brand_id_for_glyph(m.group(0))
+    icon = (pe.brand_icon(legacy, m.group(0)) if legacy and not brand_only
+            else pe.brand_id_for_glyph(m.group(0)))
     return (label[m.end():].lstrip(), icon) if icon else (label, None)
