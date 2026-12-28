@@ -1,5 +1,6 @@
 """Scheduled publishing and local campaign attribution for the BinoDex App community."""
 from base64 import b64decode
+from collections import Counter
 import asyncio
 import logging
 import re
@@ -232,7 +233,7 @@ def story_message(post_id, campaign, pictures):
 
 
 def _brand_keyboard(keyboard, *, verified=False):
-    """Convert only existing matching glyphs; preserve all button destinations and attributes."""
+    """Convert matching glyphs or add a decorative icon without discarding unmatched text."""
     from bot import premium_emoji
     from bot.services.channel_copy import split_icon
 
@@ -248,8 +249,9 @@ def _brand_keyboard(keyboard, *, verified=False):
             text, icon = split_icon(button.text, brand_only=verified)
             if verified and icon is None and row_index == button_index == 0:
                 # The primary action can use a pack mark when its glyph has no exact twin.
-                # Keep the plain glyph on emoji-only labels so we never make an empty control.
-                text, _ = split_icon(button.text)
+                # An unmatched leading glyph can carry meaning: a decorative
+                # mark must not replace it. Keep emoji-only labels unchanged.
+                text = button.text
                 if any(char.isalnum() for char in text) and (mark := premium_emoji.brand_mark()):
                     icon = mark[1]
             branded.append(button.model_copy(update={"text": text, "icon_custom_emoji_id": icon})
@@ -340,7 +342,7 @@ def _log_brand_receipt(scope, post_id, kind, requested, retained):
 
 
 def _note_brand_receipt(sent, scope, post_id, *, caption="", story=None, keyboard=None):
-    """Telegram may accept the message while removing custom emoji entities."""
+    """Count requested IDs retained in the API receipt, not client rendering or text positions."""
     from bot.premium_emoji import verified_brand_ids
 
     if not isinstance(sent, Message):
@@ -356,15 +358,24 @@ def _note_brand_receipt(sent, scope, post_id, *, caption="", story=None, keyboar
         accepted = [entity.custom_emoji_id for entity in sent.caption_entities or ()
                     if entity.type == "custom_emoji"]
         kind = "caption"
-    count = sum(icon in ids for icon in requested)
+    requested_ids = Counter(icon for icon in requested if icon in ids)
+    count = requested_ids.total()
     if count:
-        _log_brand_receipt(scope, post_id, kind, count, sum(icon in ids for icon in accepted))
+        # An accepted ID from the same pack is not evidence that the requested
+        # ID survived. Multiset intersection also caps duplicate receipt IDs.
+        retained = (requested_ids & Counter(accepted)).total()
+        _log_brand_receipt(scope, post_id, kind, count, retained)
     if isinstance(keyboard, InlineKeyboardMarkup):
         requested_buttons = sum(button.icon_custom_emoji_id in ids
                                 for row in keyboard.inline_keyboard for button in row)
         if requested_buttons:
             rows = sent.reply_markup.inline_keyboard if sent.reply_markup else ()
-            accepted_buttons = sum(button.icon_custom_emoji_id in ids for row in rows for button in row)
+            accepted_buttons = sum(
+                expected.icon_custom_emoji_id in ids
+                and expected.icon_custom_emoji_id == actual.icon_custom_emoji_id
+                for requested_row, accepted_row in zip(keyboard.inline_keyboard, rows, strict=False)
+                for expected, actual in zip(requested_row, accepted_row, strict=False)
+            )
             _log_brand_receipt(scope, post_id, "buttons", requested_buttons, accepted_buttons)
 
 
