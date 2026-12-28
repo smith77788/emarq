@@ -410,7 +410,7 @@ async def test_brand_receipt_counts_only_requested_ids_and_matching_button_slots
                                         MessageEntity(type="custom_emoji", offset=2, length=1, custom_emoji_id=b),
                                         MessageEntity(type="custom_emoji", offset=3, length=1, custom_emoji_id=b)],
                       reply_markup=accepted_keyboard)
-    service._note_brand_receipt(receipt, "bot", 17, caption=caption, keyboard=keyboard)
+    service._note_brand_receipt(receipt, "bot", 17, ids=pe.verified_brand_ids(), caption=caption, keyboard=keyboard)
     assert receipts == [("bot", 17, "caption", 2, 1), ("bot", 17, "buttons", 2, 0)]
     # A missing row or extra row cannot count as retained either. Existing exact
     # receipt and missing reply markup are also distinct, never a send retry.
@@ -418,7 +418,7 @@ async def test_brand_receipt_counts_only_requested_ids_and_matching_button_slots
                              (InlineKeyboardMarkup(inline_keyboard=[[button("First", a, "1")]]), 1)]:
         receipts.clear()
         service._note_brand_receipt(receipt.model_copy(update={"reply_markup": markup}),
-                                    "bot", 18, keyboard=keyboard)
+                                    "bot", 18, ids=pe.verified_brand_ids(), keyboard=keyboard)
         assert receipts == [("bot", 18, "buttons", 2, expected)]
 
 
@@ -442,7 +442,7 @@ async def test_brand_rich_receipt_excludes_unrequested_verified_ids(request, mon
                       chat=Chat(id=100, type="private"), rich_message=accepted)
     receipts = []
     monkeypatch.setattr(service, "_log_brand_receipt", lambda *args: receipts.append(args))
-    service._note_brand_receipt(receipt, "bot", 19, story=requested)
+    service._note_brand_receipt(receipt, "bot", 19, ids=pe.verified_brand_ids(), story=requested)
     assert receipts == [("bot", 19, "rich", 1, 0)]
 
 
@@ -522,3 +522,95 @@ async def test_editor_channel_fallback_receipt_keeps_original_requested_count(re
                                            [b"fixture"]) is receipt
     assert "channel post 99 caption requested=3 retained=0" in caplog.text
     assert bot.send_photo.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_channel_receipt_keeps_original_pack_during_fallback(request, monkeypatch, caplog):
+    request.getfixturevalue("oauth")
+    from aiogram.types import Message
+    from bot import premium_emoji as pe
+    from bot.services import channel_posts
+
+    a, b = "12345678961", "12345678962"
+    bot = SimpleNamespace(get_sticker_set=AsyncMock(return_value=pack(("🔥", a))))
+    receipt = Message.model_validate({"message_id": 61, "date": 1, "chat": {"id": -100, "type": "channel"},
+        "text": "🔥 Учебная проверка"})
+    calls = []
+
+    async def deliver(body, keyboard):
+        calls.append(body)
+        if len(calls) == 1:
+            # A concurrent send refreshes the cached pack during this await.
+            bot.get_sticker_set.return_value = pack(("🔥", b))
+            monkeypatch.setattr(pe, "_refresh_after", 0)
+            assert await pe.refresh_brand_pack(bot)
+            raise TelegramBadRequest(method=SendMessage(chat_id=-100, text=body), message="invalid custom emoji")
+        return receipt
+
+    post = channel_posts.Post("morning", "ru", "🔥 Учебная проверка")
+    with caplog.at_level("INFO"):
+        assert await channel_posts.send(post, AsyncMock(), deliver, premium=True, bot=bot) is receipt
+    assert calls == [f'<tg-emoji emoji-id="{a}">🔥</tg-emoji> Учебная проверка', post.text]
+    assert pe.verified_brand_ids() == {b}
+    assert "text requested=1 retained=0" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_editor_receipt_keeps_original_pack_across_send(request, monkeypatch, caplog):
+    mint = request.getfixturevalue("oauth")
+    from aiogram.types import Message
+    from bot import premium_emoji as pe
+    from bot.editor import channel_funnel, service
+
+    monkeypatch.setattr(mint.settings, "bot_public_url", "https://t.me/FixtureMINTBot")
+    monkeypatch.setattr(mint.settings, "channel_premium_emoji", True)
+    a, b = "12345678963", "12345678964"
+    receipt = Message.model_validate({"message_id": 63, "date": 1, "chat": {"id": -100, "type": "channel"},
+        "caption": "✅", "caption_entities": [{"type": "custom_emoji", "offset": 0, "length": 1, "custom_emoji_id": a}]})
+    bot = SimpleNamespace(get_sticker_set=AsyncMock(return_value=pack(("✅", a))))
+
+    async def deliver(**kwargs):
+        assert kwargs["caption"].count(f'emoji-id="{a}"') == 3
+        bot.get_sticker_set.return_value = pack(("✅", b))
+        monkeypatch.setattr(pe, "_refresh_after", 0)
+        assert await pe.refresh_brand_pack(bot)
+        return receipt
+
+    bot.send_photo = AsyncMock(side_effect=deliver)
+    with caplog.at_level("INFO"):
+        assert await service.send_campaign(bot, -100, 63, channel_funnel.quick_campaign("copy", "ru", 0),
+                                           [b"fixture"]) is receipt
+    bot.send_photo.assert_awaited_once()
+    assert pe.verified_brand_ids() == {b}
+    assert "channel post 63 caption requested=3 retained=1" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_editor_rich_receipt_keeps_original_pack_across_send(request, monkeypatch, caplog):
+    mint = request.getfixturevalue("oauth")
+    from aiogram.types import Message, RichBlockParagraph, RichMessage, RichTextCustomEmoji
+    from bot import premium_emoji as pe
+    from bot.editor import product_story, service
+
+    monkeypatch.setattr(mint.settings, "bot_public_url", "https://t.me/FixtureMINTBot")
+    monkeypatch.setattr(mint.settings, "webapp_base", "https://fixture.invalid")
+    monkeypatch.setattr(mint.settings, "channel_premium_emoji", True)
+    a, b = "12345678965", "12345678966"
+    receipt = Message.model_validate({"message_id": 65, "date": 1, "chat": {"id": -100, "type": "channel"}})
+    receipt = receipt.model_copy(update={"rich_message": RichMessage(blocks=[
+        RichBlockParagraph(text=[RichTextCustomEmoji(custom_emoji_id=a, alternative_text="🔷")])])})
+    bot = SimpleNamespace(get_sticker_set=AsyncMock(return_value=pack(("🔷", a))))
+
+    async def deliver(**kwargs):
+        assert kwargs["rich_message"].blocks[0].text[0].custom_emoji_id == a
+        bot.get_sticker_set.return_value = pack(("🔷", b))
+        monkeypatch.setattr(pe, "_refresh_after", 0)
+        assert await pe.refresh_brand_pack(bot)
+        return receipt
+
+    bot.send_rich_message = AsyncMock(side_effect=deliver)
+    with caplog.at_level("INFO"):
+        assert await service.send_campaign(bot, -100, 65, product_story.market_story("ru"), [b"cover"] * 5) is receipt
+    bot.send_rich_message.assert_awaited_once()
+    assert pe.verified_brand_ids() == {b}
+    assert "channel post 65 rich requested=1 retained=1" in caplog.text

@@ -30,10 +30,9 @@ def _verified_keyboard(markup):
     return markup.model_copy(update={"inline_keyboard": rows})
 
 
-def _receipt(sent, scope, caption, markup, photo):
+def _receipt(sent, scope, caption, markup, photo, ids):
     if not isinstance(sent, Message):
         return
-    ids = verified_brand_ids()
     requested = Counter(icon for icon in _EMOJI_TAG.findall(caption) if icon in ids)
     entities = sent.caption_entities if photo else sent.entities
     actual = Counter(entity.custom_emoji_id for entity in entities or () if entity.type == "custom_emoji")
@@ -66,6 +65,8 @@ async def deliver(send, *, bot, text, plain_keyboard, legacy_keyboard, enabled, 
     verified = await refresh_brand_pack(bot) if bot is not None else False
     styled = premium(text, brand_only=verified)
     markup = _verified_keyboard(plain_keyboard) if verified else legacy_keyboard
+    # Freeze the exact verified set before any send can yield to a refresh.
+    ids = verified_brand_ids()
     variants = [(styled, markup)]
     if (styled, markup) != (text, plain_keyboard):
         variants.append((text, plain_keyboard))
@@ -85,6 +86,6 @@ async def deliver(send, *, bot, text, plain_keyboard, legacy_keyboard, enabled, 
             log.info("Channel brand fallback: %s button_rejected=%s", scope, button_rejected)
             index += 1
             continue
-        _receipt(sent, scope, styled, markup, photo)
+        _receipt(sent, scope, styled, markup, photo, ids)
         return sent
     raise RuntimeError("unreachable")

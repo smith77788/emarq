@@ -19,6 +19,8 @@ from aiogram.types import (
     InputRichBlockSectionHeading, InputRichBlockSlideshow, InputRichMessage, Message, RichMessageButton, RichTextCustomEmoji,
 )
 
+from pydantic import BaseModel
+
 from bot.config import settings
 from bot.editor import banner_art, campaign_posts, channel_funnel, product_story, rich_posts, store, studio_art
 from bot.editor.content import ARTICLES, render
@@ -319,7 +321,19 @@ def _branded_story(story):
 
 
 _CAPTION_EMOJI = re.compile(r'<tg-emoji emoji-id="(\d+)">')
-_RICH_EMOJI = re.compile(r'"custom_emoji_id":"(\d+)"')
+
+
+def _rich_emoji_ids(node):
+    # Walk actual rich-text nodes without serializing uploaded files.
+    # A valid Telegram receipt must not fail because the request contains an InputFile.
+    if isinstance(node, RichTextCustomEmoji):
+        yield node.custom_emoji_id
+    elif isinstance(node, BaseModel):
+        for field in type(node).model_fields:
+            yield from _rich_emoji_ids(getattr(node, field, None))
+    elif isinstance(node, (tuple, list)):
+        for child in node:
+            yield from _rich_emoji_ids(child)
 
 
 def _verified_caption(plain):
@@ -341,17 +355,14 @@ def _log_brand_receipt(scope, post_id, kind, requested, retained):
              scope, post_id, kind, requested, retained)
 
 
-def _note_brand_receipt(sent, scope, post_id, *, caption="", story=None, keyboard=None):
+def _note_brand_receipt(sent, scope, post_id, *, ids, caption="", story=None, keyboard=None):
     """Count requested IDs retained in the API receipt, not client rendering or text positions."""
-    from bot.premium_emoji import verified_brand_ids
-
     if not isinstance(sent, Message):
         return
-    ids = verified_brand_ids()
     if story is not None:
-        requested = _RICH_EMOJI.findall(story.model_dump_json())
+        requested = _rich_emoji_ids(story)
         rendered = sent.rich_message
-        accepted = _RICH_EMOJI.findall(rendered.model_dump_json()) if rendered else []
+        accepted = _rich_emoji_ids(rendered) if rendered else []
         kind = "rich"
     else:
         requested = _CAPTION_EMOJI.findall(caption)
@@ -381,6 +392,7 @@ def _note_brand_receipt(sent, scope, post_id, *, caption="", story=None, keyboar
 
 async def send_campaign(bot, chat_id, post_id, campaign, pictures, *, reply_markup=None):
     """Use the same Telegram layout for production and owner previews."""
+    from bot.premium_emoji import verified_brand_ids
     from bot.services.channel_posts import premium_on
 
     branded = premium_on() and _brand_eligible(campaign)
@@ -395,10 +407,11 @@ async def send_campaign(bot, chat_id, post_id, campaign, pictures, *, reply_mark
         plain_story = story_message(post_id, campaign, pictures)
         premium_story = _branded_story(plain_story) if verified else plain_story
         stories = [premium_story, plain_story] if premium_story is not plain_story else [plain_story]
+        ids = verified_brand_ids()
         for story in stories:
             try:
                 sent = await bot.send_rich_message(chat_id=chat_id, rich_message=story, **kwargs)
-                _note_brand_receipt(sent, scope, post_id, story=premium_story)
+                _note_brand_receipt(sent, scope, post_id, ids=ids, story=premium_story)
                 return sent
             except TelegramNotFound:
                 break
@@ -423,13 +436,15 @@ async def send_campaign(bot, chat_id, post_id, campaign, pictures, *, reply_mark
             branded_keyboard = _brand_keyboard(plain_keyboard)
         if branded_caption != plain_caption or branded_keyboard != plain_keyboard:
             variants.insert(0, (branded_caption, branded_keyboard))
+    # The pack may refresh while a request is in flight or during fallback.
+    ids = verified_brand_ids()
     for index, (caption, markup) in enumerate(variants):
         try:
             sent = await bot.send_photo(
                 chat_id=chat_id, photo=photo, caption=caption, parse_mode="HTML", reply_markup=markup,
                 show_caption_above_media=campaign_posts.caption_above_media(campaign) or None,
             )
-            _note_brand_receipt(sent, scope, post_id, caption=variants[0][0], keyboard=variants[0][1])
+            _note_brand_receipt(sent, scope, post_id, ids=ids, caption=variants[0][0], keyboard=variants[0][1])
             return sent
         except TelegramBadRequest as exc:
             if index == len(variants) - 1:
