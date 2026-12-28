@@ -64,6 +64,10 @@ replace stale lines instead of appending history).
 
 ## Decisions log (latest first)
 
+- 2026-12-28: candidate protects unmatched semantic button glyphs and counts only requested emoji IDs in
+  Telegram API receipts (button slot identity; caption/rich ID multiplicities, not text offsets or rendering).
+  Synthetic regression verified against e64bf7e0; production delivery not tested.
+
 - 2026-12-27: unify optional Binodex emoji rendering across ordinary and rich editorial captions, inline button labels and broker-source channel previews/sends. Rich Telegram messages use verified native custom emoji nodes, with exact ordinary-layout fallback on explicit rejection. Preserve all visible content, artwork and routing; unlabelled synthetic report examples do not receive additional promotional styling.
 
 - 2026-12-27: owner approved `t.me/addemoji/binodex` for editorial captions and matching normal bot messages. Read-only `getStickerSet("binodex")` validates the exact custom emoji set/ids and caches it per process; legacy role-specific icons and unchanged plain-text fallback survive a refusal. Only suitable existing glyphs are decorated, not code, links, or unrelated content.

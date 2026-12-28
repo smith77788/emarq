@@ -354,3 +354,93 @@ async def test_transient_pack_refresh_failure_keeps_only_previously_verified_ids
     monkeypatch.setattr(pe, "_refresh_after", 0)
     assert await pe.refresh_brand_pack(bot)
     assert pe.verified_brand_ids() == {"12345678946"}
+
+
+@pytest.mark.asyncio
+async def test_verified_keyboard_preserves_unmatched_leading_glyph_and_exact_match(request):
+    request.getfixturevalue("oauth")
+    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+    from bot import premium_emoji as pe
+    from bot.editor import service
+
+    await pe.refresh_brand_pack(SimpleNamespace(get_sticker_set=AsyncMock(
+        return_value=pack(("🔷", "12345678947"), ("✅", "12345678948")))))
+    first = InlineKeyboardButton(text="🚀 Открыть", url="https://example.invalid/first")
+    second = InlineKeyboardButton(text="✅ Готово", callback_data="fixture")
+    only_glyph = InlineKeyboardButton(text="🔷", callback_data="glyph")
+    original = InlineKeyboardMarkup(inline_keyboard=[[first], [second], [only_glyph]])
+    branded = service._brand_keyboard(original, verified=True)
+    primary = branded.inline_keyboard[0][0]
+    matched = branded.inline_keyboard[1][0]
+    assert primary.text == first.text  # decorative mark must not replace an unmatched semantic glyph
+    assert primary.icon_custom_emoji_id == "12345678947"
+    assert primary.url == first.url
+    assert matched.text == "Готово" and matched.icon_custom_emoji_id == "12345678948"
+    assert matched.callback_data == second.callback_data
+    assert branded.inline_keyboard[2][0] == only_glyph
+    assert original.inline_keyboard[0][0] == first
+
+
+@pytest.mark.asyncio
+async def test_brand_receipt_counts_only_requested_ids_and_matching_button_slots(request, monkeypatch):
+    request.getfixturevalue("oauth")
+    from datetime import datetime, timezone
+    from aiogram.types import Chat, InlineKeyboardButton, InlineKeyboardMarkup, Message, MessageEntity
+    from bot import premium_emoji as pe
+    from bot.editor import service
+
+    a, b = "12345678949", "12345678950"
+    await pe.refresh_brand_pack(SimpleNamespace(get_sticker_set=AsyncMock(
+        return_value=pack(("🔷", a), ("✅", b)))))
+    receipts = []
+    monkeypatch.setattr(service, "_log_brand_receipt", lambda *args: receipts.append(args))
+    def button(label, icon, suffix):
+        return InlineKeyboardButton(text=label, icon_custom_emoji_id=icon,
+                                    url="https://example.invalid/" + suffix)
+
+    # Two A requested; the response has one A and two B. Counter membership in the
+    # pack cannot count the substitute or extra B as retained. Buttons A/B are
+    # swapped, so neither was retained at its requested location.
+    caption = f'<tg-emoji emoji-id="{a}">🔷</tg-emoji><tg-emoji emoji-id="{a}">🔷</tg-emoji>'
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[[button("First", a, "1"), button("Second", b, "2")]])
+    accepted_keyboard = InlineKeyboardMarkup(inline_keyboard=[[button("First", b, "1"), button("Second", a, "2")]])
+    receipt = Message(message_id=1, date=datetime.now(timezone.utc), chat=Chat(id=100, type="private"),
+                      caption="🔷✅✅",
+                      caption_entities=[MessageEntity(type="custom_emoji", offset=0, length=2, custom_emoji_id=a),
+                                        MessageEntity(type="custom_emoji", offset=2, length=1, custom_emoji_id=b),
+                                        MessageEntity(type="custom_emoji", offset=3, length=1, custom_emoji_id=b)],
+                      reply_markup=accepted_keyboard)
+    service._note_brand_receipt(receipt, "bot", 17, caption=caption, keyboard=keyboard)
+    assert receipts == [("bot", 17, "caption", 2, 1), ("bot", 17, "buttons", 2, 0)]
+    # A missing row or extra row cannot count as retained either. Existing exact
+    # receipt and missing reply markup are also distinct, never a send retry.
+    for markup, expected in [(keyboard, 2), (None, 0),
+                             (InlineKeyboardMarkup(inline_keyboard=[[button("First", a, "1")]]), 1)]:
+        receipts.clear()
+        service._note_brand_receipt(receipt.model_copy(update={"reply_markup": markup}),
+                                    "bot", 18, keyboard=keyboard)
+        assert receipts == [("bot", 18, "buttons", 2, expected)]
+
+
+@pytest.mark.asyncio
+async def test_brand_rich_receipt_excludes_unrequested_verified_ids(request, monkeypatch):
+    request.getfixturevalue("oauth")
+    from datetime import datetime, timezone
+    from aiogram.types import (Chat, InputRichBlockParagraph, InputRichMessage, Message,
+                               RichBlockParagraph, RichMessage, RichTextCustomEmoji)
+    from bot import premium_emoji as pe
+    from bot.editor import service
+
+    a, b = "12345678951", "12345678952"
+    await pe.refresh_brand_pack(SimpleNamespace(get_sticker_set=AsyncMock(
+        return_value=pack(("🔷", a), ("✅", b)))))
+    requested = InputRichMessage(blocks=[InputRichBlockParagraph(
+        text=[RichTextCustomEmoji(custom_emoji_id=a, alternative_text="🔷")])])
+    accepted = RichMessage(blocks=[RichBlockParagraph(
+        text=[RichTextCustomEmoji(custom_emoji_id=b, alternative_text="✅")])])
+    receipt = Message(message_id=1, date=datetime.now(timezone.utc),
+                      chat=Chat(id=100, type="private"), rich_message=accepted)
+    receipts = []
+    monkeypatch.setattr(service, "_log_brand_receipt", lambda *args: receipts.append(args))
+    service._note_brand_receipt(receipt, "bot", 19, story=requested)
+    assert receipts == [("bot", 19, "rich", 1, 0)]
