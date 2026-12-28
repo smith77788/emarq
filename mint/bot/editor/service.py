@@ -277,13 +277,34 @@ def _brand_rich(node):
 
 
 def _brand_eligible(campaign):
-    # Generated illustrative reports must not gain promotional styling unless
-    # explicitly identified as simulations in the visible text. Do not alter
-    # the author's body, artwork or destination to accommodate decoration.
-    if not campaign.report_image and not (campaign.rich or {}).get("training_example"):
+    if not campaign_posts.caption_above_media(campaign):
+        return True
+    if channel_funnel.is_scenario_caption(campaign.caption):
         return True
     first = campaign.caption.splitlines()[0].casefold() if campaign.caption else ""
     return first.startswith(("учебный пример · симуляция", "training example · simulation"))
+
+
+async def prefers_direct_brand_delivery(bot, campaign):
+    """Private messages can use a verified set even if the channel copy had to omit it."""
+    from bot.premium_emoji import refresh_brand_pack
+    from bot.services.channel_posts import premium_on
+
+    return premium_on() and _brand_eligible(campaign) and await refresh_brand_pack(bot)
+
+
+def _branded_story(story, campaign):
+    from bot.premium_emoji import brand_id_for_glyph
+
+    # Older market and copy guides have a plain title. Give the branded variant a
+    # verified section icon, with the original heading intact on API fallback.
+    heading = story.blocks[0]
+    text = heading.text
+    glyph = "💎" if campaign.kind == "copy_guide" else "📊"
+    if isinstance(text, str) and text and text[0].isalnum() and brand_id_for_glyph(glyph):
+        heading = heading.model_copy(update={"text": f"{glyph} {text}"})
+        story = story.model_copy(update={"blocks": [heading, *story.blocks[1:]]})
+    return _brand_rich(story)
 
 
 async def send_campaign(bot, chat_id, post_id, campaign, pictures, *, reply_markup=None):
@@ -298,7 +319,7 @@ async def send_campaign(bot, chat_id, post_id, campaign, pictures, *, reply_mark
     if len(pictures) > 1:
         kwargs = {"reply_markup": reply_markup} if reply_markup else {}
         plain_story = story_message(post_id, campaign, pictures)
-        premium_story = _brand_rich(plain_story) if branded else plain_story
+        premium_story = _branded_story(plain_story, campaign) if branded else plain_story
         stories = [premium_story, plain_story] if premium_story is not plain_story else [plain_story]
         for story in stories:
             try:
@@ -324,16 +345,23 @@ async def send_campaign(bot, chat_id, post_id, campaign, pictures, *, reply_mark
         )
         if branded_caption != plain_caption or branded_keyboard != plain_keyboard:
             variants.insert(0, (branded_caption, branded_keyboard))
+    scope = "private" if isinstance(chat_id, int) and chat_id > 0 else "channel"
     for index, (caption, markup) in enumerate(variants):
         try:
             return await bot.send_photo(
                 chat_id=chat_id, photo=photo, caption=caption, parse_mode="HTML", reply_markup=markup,
                 show_caption_above_media=campaign_posts.caption_above_media(campaign) or None,
             )
-        except TelegramBadRequest:
+        except TelegramBadRequest as exc:
             if index == len(variants) - 1:
                 raise
-            log.warning("Channel post: premium emoji refused, sending ordinary emoji")
+            # An explicit rejection of the keyboard does not require losing
+            # the verified emoji in the caption. Try the same text with plain buttons.
+            error = exc.message.lower()
+            button_rejected = any(word in error for word in ("button", "reply markup", "icon_custom_emoji_id"))
+            if markup != plain_keyboard and caption != plain_caption and button_rejected:
+                variants.insert(index + 1, (caption, plain_keyboard))
+            log.info("Editorial emoji fallback for %s post %s (button rejected: %s)", scope, post_id, button_rejected)
     raise RuntimeError("unreachable")
 
 

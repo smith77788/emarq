@@ -718,8 +718,10 @@ async def test_channel_program_keeps_report_snapshot_for_manual_review(request, 
     assert "симуляция" not in message["caption"].lower()
     assert "демо" not in message["caption"].lower()
     buttons = [row[0] for row in message["reply_markup"].inline_keyboard]
-    assert [(button.style, button.text) for button in buttons] == [
-        ("danger", "🚀 Запустить АВТОТРЕЙД ДЕМО"), ("primary", "💰 Внести депозит"),
+    from bot import premium_emoji
+    assert [(button.style, button.text, button.icon_custom_emoji_id) for button in buttons] == [
+        ("danger", "Запустить АВТОТРЕЙД ДЕМО", premium_emoji.ROCKET),
+        ("primary", "Внести депозит", premium_emoji.MONEY),
     ]
     for button, action in zip(buttons, ("autotrade", "deposit"), strict=True):
         assert await store.visit(button.url.rsplit("=", 1)[1], 141) == action

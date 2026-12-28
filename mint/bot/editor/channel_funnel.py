@@ -230,9 +230,13 @@ def quick_campaign(kind, language, edition):
 
 
 _SCENARIO_NOTE = {
-    "ru": "Разбор сценария\n\nСделки и суммы в этом примере сгенерированы для разбора.",
-    "en": "Scenario walkthrough\n\nThe trades and amounts in this example are generated for illustration.",
+    "ru": "Разбор сценария\n\n📊 Сделки и суммы в этом примере сгенерированы для разбора.",
+    "en": "Scenario walkthrough\n\n📊 The trades and amounts in this example are generated for illustration.",
 }
+
+
+def is_scenario_caption(caption):
+    return any(caption.startswith(note + "\n\n") for note in _SCENARIO_NOTE.values())
 
 
 def _scenario_caption(caption, language):

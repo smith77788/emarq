@@ -229,3 +229,59 @@ async def test_nonrich_network_unknown_is_not_replayed_and_optout_preserved(requ
     bot.send_photo.return_value = SimpleNamespace(message_id=9)
     await service.send_campaign(bot, 100, 9, campaign, [b"test"], reply_markup=keyboard)
     assert bot.send_photo.await_args.kwargs["caption"] == campaign_posts.telegram_caption(campaign.caption)
+
+
+@pytest.mark.asyncio
+async def test_private_edition_sends_brand_directly_even_with_existing_channel_photo(request, monkeypatch):
+    mint = request.getfixturevalue("oauth")
+    from bot import admin_access
+    from bot.editor import bot_feed, channel_funnel, service, store
+    from bot.services import runtime_flags
+
+    monkeypatch.setattr(mint.settings, "bot_public_url", "https://t.me/FixtureMINTBot")
+    monkeypatch.setattr(mint.settings, "channel_premium_emoji", True)
+    monkeypatch.setattr(runtime_flags, "pushes_halted", lambda: False)
+    monkeypatch.setattr(store, "channel", AsyncMock(return_value={"enabled": True, "owner_id": 1, "chat_id": -100}))
+    monkeypatch.setattr(store, "funnel_policy", AsyncMock(return_value={}))
+    monkeypatch.setattr(admin_access, "allowed", AsyncMock(return_value=True))
+    campaign = channel_funnel.quick_campaign("deposit", "ru", 0)
+    monkeypatch.setattr(bot_feed, "_edition", AsyncMock(return_value={
+        "id": 17, "chat_id": -100, "message_id": 27, "last_user": 0,
+        "body": campaign.caption, "media_id": channel_funnel.packed(campaign, 0),
+    }))
+    recipients = [{"tg_id": uid, "lang": "ru", "country": "RU", "lang_locked": True} for uid in (200, 201)]
+    monkeypatch.setattr(bot_feed, "_recipients", AsyncMock(return_value=recipients))
+    monkeypatch.setattr(bot_feed, "_reserve", AsyncMock(return_value=True))
+    monkeypatch.setattr(bot_feed, "_complete", AsyncMock())
+    monkeypatch.setattr(bot_feed, "_finished", AsyncMock())
+    monkeypatch.setattr(service, "campaign_images", lambda *_: [b"fixture"])
+    bot = SimpleNamespace(get_sticker_set=AsyncMock(return_value=pack(("💰", "12345678901"), ("✅", "12345678902"))),
+                          copy_message=AsyncMock(),
+                          send_photo=AsyncMock(return_value=SimpleNamespace(photo=[SimpleNamespace(file_id="cached")])))
+    await bot_feed.tick(bot)
+    bot.copy_message.assert_not_called()
+    bot.get_sticker_set.assert_awaited_once_with("binodex")
+    first, second = [call.kwargs for call in bot.send_photo.await_args_list]
+    assert [first["chat_id"], second["chat_id"]] == [200, 201]
+    for delivery in (first, second):
+        assert '<tg-emoji emoji-id="12345678901">💰</tg-emoji>' in delivery["caption"]
+        assert delivery["reply_markup"].inline_keyboard[0][0].url.endswith("bbch_17")
+    assert second["photo"] == "cached"
+
+
+@pytest.mark.asyncio
+async def test_button_rejection_keeps_verified_caption_emoji(request, monkeypatch):
+    mint = request.getfixturevalue("oauth")
+    from bot.editor import channel_funnel, service
+
+    monkeypatch.setattr(mint.settings, "bot_public_url", "https://t.me/FixtureMINTBot")
+    monkeypatch.setattr(mint.settings, "channel_premium_emoji", True)
+    rejected = TelegramBadRequest(method=SendPhoto(chat_id=100, photo="x"), message="BUTTON_CUSTOM_EMOJI_INVALID")
+    bot = SimpleNamespace(get_sticker_set=AsyncMock(return_value=pack(("💰", "12345678901"), ("✅", "12345678902"))),
+                          send_photo=AsyncMock(side_effect=[rejected, SimpleNamespace(message_id=5)]))
+    campaign = channel_funnel.quick_campaign("deposit", "ru", 0)
+    await service.send_campaign(bot, 100, 9, campaign, [b"test"])
+    first, second = [call.kwargs for call in bot.send_photo.await_args_list]
+    assert first["caption"] == second["caption"] and 'emoji-id="12345678901"' in second["caption"]
+    assert first["reply_markup"].inline_keyboard[0][0].icon_custom_emoji_id == "12345678901"
+    assert second["reply_markup"].inline_keyboard[0][0].icon_custom_emoji_id is None
