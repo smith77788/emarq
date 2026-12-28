@@ -55,8 +55,9 @@ def _publication_preview(post):
     preview = {"images": pictures, "caption": campaign.caption, "format": campaign.kind,
                "buttons": [button.text for row in keyboard.inline_keyboard for button in row],
                "button_styles": [button.style for row in keyboard.inline_keyboard for button in row]}
-    if rich_posts.is_post(campaign):
+    if not sections:
         preview["caption_html"] = campaign_posts.publication_caption(campaign)
+        preview["caption_above_media"] = campaign_posts.caption_above_media(campaign)
     if sections:
         preview.update(format=campaign.kind, title=campaign.headline, intro=product_story.introduction(campaign),
                        footer=product_story.footer(campaign), sections=sections)

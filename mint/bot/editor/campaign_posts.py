@@ -246,6 +246,10 @@ def telegram_caption(text, *, code=""):
     return f"<b>{escape(headline, quote=False)}</b>{newline}{escaped}"
 
 
+def caption_above_media(campaign):
+    return bool(campaign.report_image or (campaign.rich or {}).get("training_example"))
+
+
 def publication_caption(campaign, *, premium=False):
     if campaign.rich and campaign.rich.get("style") == "post":
         from bot.editor.rich_posts import caption_html
@@ -295,6 +299,12 @@ def _fit(draw, text, width, size, weight="Bold", language="en"):
     return font
 
 
+def studio_scene(campaign):
+    rich = campaign.rich or {}
+    scenes = STUDIO_SCENES.get(campaign.kind, STUDIO_SCENES["mini_app"])
+    return "studio-" + (rich.get("studio_scene") or scenes[rich.get("art_variant", 0) % len(scenes)])
+
+
 def artwork(campaign, theme, *, creative=None, subtitle="", scene=None):
     """Overlay exact campaign text on an original 16:9 MINT scene."""
     rng = Random(creative) if creative is not None else None
@@ -309,8 +319,7 @@ def artwork(campaign, theme, *, creative=None, subtitle="", scene=None):
             "market_grid": ("market-cover", "feature"),
         }.get(campaign.kind, (SCENES[campaign.kind],))
         if studio:
-            scenes = STUDIO_SCENES.get(campaign.kind, STUDIO_SCENES["mini_app"])
-            scene = f"studio-{rich.get('studio_scene') or scenes[art_variant % len(scenes)]}"
+            scene = studio_scene(campaign)
         else:
             scene = scenes[art_variant % len(scenes)]
     with Image.open(ART_DIR / f"{scene}.jpg") as source:

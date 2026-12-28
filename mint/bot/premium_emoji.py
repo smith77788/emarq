@@ -226,6 +226,7 @@ async def refresh_brand_pack(bot) -> bool:
             return False
         _pack = pack
         _refresh_after = time.monotonic() + _PACK_TTL
+        logger.info("Binodex emoji set verified: %d glyphs", len(pack))
         return True
 
 
