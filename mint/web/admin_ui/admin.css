@@ -68,7 +68,8 @@ svg text{fill:var(--mut);font-size:9px}
 .ps-entry{display:grid;grid-template-columns:1fr 1fr 42px;gap:6px;margin-bottom:8px}
 .ps-entry input{min-width:0}
 .ps-preview img{display:block;width:100%;max-height:680px;object-fit:contain;border-radius:8px}
-.ps-body{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--tx);font-size:15px;line-height:1.5}
+.ps-body{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--tx);font-size:14px;line-height:1.5}
+.ch-post-caption{font-size:15px}
 .ps-body blockquote{margin:0;padding:8px 12px;border-left:3px solid #68dbaf;background:rgba(104,219,175,.09);border-radius:0 6px 6px 0}
 .ps-button{background:var(--card2);color:#9dc6ff;border:1px solid var(--line);border-radius:9px;text-align:center;padding:12px;overflow-wrap:anywhere}
 @media(min-width:760px){.ps-workspace{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}.ps-preview{position:sticky;top:76px}}
