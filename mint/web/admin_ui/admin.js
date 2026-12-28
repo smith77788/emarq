@@ -546,7 +546,8 @@ async function chan(v,active=()=>true){
   }else{
    const [headline,...body]=post.caption.split("\n");
    // caption_html is built on the server from escaped text and Telegram formatting tags.
-   out.innerHTML=`${cover}<div class="ps-body">${post.caption_html||`<strong>${esc(headline)}</strong>${esc("\n"+body.join("\n"))}`}</div>${actions(post.buttons)}`;
+   const copy=`<div class="ps-body">${post.caption_html||`<strong>${esc(headline)}</strong>${esc("\n"+body.join("\n"))}`}</div>`;
+   out.innerHTML=`${post.caption_above_media?copy+cover:cover+copy}${actions(post.buttons)}`;
   }
   if(post.note)out.insertAdjacentHTML("afterbegin",`<p class="mut">${esc(post.note)}</p>`);
   out.hidden=false;

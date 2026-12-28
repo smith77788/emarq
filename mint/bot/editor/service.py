@@ -17,7 +17,7 @@ from aiogram.types import (
 )
 
 from bot.config import settings
-from bot.editor import banner_art, campaign_posts, channel_funnel, product_story, rich_posts, store
+from bot.editor import banner_art, campaign_posts, channel_funnel, product_story, rich_posts, store, studio_art
 from bot.editor.content import ARTICLES, render
 from bot.premium_emoji import ROCKET
 
@@ -112,7 +112,9 @@ def campaign_images(campaign, rotation):
     if campaign.report_image:
         return [b64decode(campaign.report_image)]
     if campaign.rich:
-        if campaign.rich.get("artwork") in {"classic", "studio"} and not campaign.expires:
+        if campaign.rich.get("artwork") == "studio" and not campaign.expires:
+            return [studio_art.render(campaign)]
+        if campaign.rich.get("artwork") == "classic" and not campaign.expires:
             seed = campaign.rich["seed"]
             themes = ("premium", "neon", "terminal", "gold", "minimal")
             title = campaign.headline
@@ -326,6 +328,7 @@ async def send_campaign(bot, chat_id, post_id, campaign, pictures, *, reply_mark
         try:
             return await bot.send_photo(
                 chat_id=chat_id, photo=photo, caption=caption, parse_mode="HTML", reply_markup=markup,
+                show_caption_above_media=campaign_posts.caption_above_media(campaign) or None,
             )
         except TelegramBadRequest:
             if index == len(variants) - 1:

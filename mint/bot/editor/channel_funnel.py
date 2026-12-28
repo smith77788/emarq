@@ -229,12 +229,26 @@ def quick_campaign(kind, language, edition):
 
 
 
+_SCENARIO_NOTE = {
+    "ru": "Разбор сценария\n\nСделки и суммы в этом примере сгенерированы для разбора.",
+    "en": "Scenario walkthrough\n\nThe trades and amounts in this example are generated for illustration.",
+}
+
+
+def _scenario_caption(caption, language):
+    note = _SCENARIO_NOTE.get(language, _SCENARIO_NOTE["en"])
+    if caption.startswith(note + "\n\n"):
+        return caption
+    return f"{note}\n\n{caption}"
+
+
 async def report_campaign(kind, language, at, edition):
     from bot.services import post_edit
 
     picture, text = await asyncio.to_thread(channel_examples.make, kind, at, edition, language)
-    caption = post_edit.plain(text)
-    headline = caption.splitlines()[0]
+    body = post_edit.plain(text)
+    headline = body.splitlines()[0]
+    caption = _scenario_caption(body, language)
     image = b64encode(picture).decode("ascii")
     return campaign_posts.Campaign(kind, language, headline, headline, "", caption, "", None, report_image=image)
 
@@ -321,6 +335,8 @@ def unpack(post):
         caption = caption.removeprefix("Учебный пример · симуляция\n\n").removeprefix(
             "Training example · simulation\n\n",
         )
+        if payload["kind"] in REPORTS:
+            caption = _scenario_caption(caption, payload["language"])
     if date:
         language = payload["language"]
         label = "Запись" if language == "ru" else "Edition"

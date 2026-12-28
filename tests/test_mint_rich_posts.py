@@ -224,3 +224,32 @@ def test_banner_typography_prefers_supplied_gilroy_when_glyphs_exist(request):
             assert font.path == str(campaign_posts.BANNER_FONTS / f"Gilroy-{face}.ttf")
     # The fallback is only tried for missing glyphs, irrespective of the publication language.
     assert all(ord(char) not in campaign_posts._GILROY_GLYPHS for char in "入金")
+
+
+def test_russian_cover_titles_are_localized_in_all_product_pools(request):
+    request.getfixturevalue("oauth")
+    import re
+
+    from bot.editor import rich_posts
+
+    for topic in rich_posts.KINDS:
+        for edition in range(40):
+            post = rich_posts.campaign(topic, "ru", edition)
+            assert re.search(r"[а-яё]", post.headline + post.highlight, re.IGNORECASE), (topic, edition)
+
+
+def test_studio_has_readable_titles_inside_each_mobile_safe_area(request):
+    request.getfixturevalue("oauth")
+    from PIL import Image, ImageDraw
+    from bot.editor import rich_posts, studio_art
+
+    draw = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+    for topic in rich_posts.KINDS:
+        for lang in ("ru", "en"):
+            for edition in range(12):
+                campaign = rich_posts.campaign(topic, lang, edition)
+                for (x0, y0, x1, y1), _, _ in studio_art.LAYOUTS:
+                    lines, spacing = studio_art.headline_lines(draw, campaign, x1 - x0, y1 - y0)
+                    assert lines and len(lines) <= 3 and spacing * len(lines) <= y1 - y0
+                    assert min(face.size for _, face, _ in lines) >= 48
+                    assert all(width <= x1 - x0 for _, _, width in lines)
