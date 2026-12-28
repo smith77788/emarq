@@ -2,9 +2,11 @@
 from base64 import b64decode
 import asyncio
 import logging
+import re
 import time
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
@@ -13,7 +15,7 @@ from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, Teleg
 from aiogram.types import (
     BufferedInputFile, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto,
     InputRichBlockBlockQuotation, InputRichBlockButtons, InputRichBlockParagraph, InputRichBlockPhoto,
-    InputRichBlockSectionHeading, InputRichBlockSlideshow, InputRichMessage, RichMessageButton, RichTextCustomEmoji,
+    InputRichBlockSectionHeading, InputRichBlockSlideshow, InputRichMessage, Message, RichMessageButton, RichTextCustomEmoji,
 )
 
 from bot.config import settings
@@ -229,20 +231,27 @@ def story_message(post_id, campaign, pictures):
 
 
 
-def _brand_keyboard(keyboard):
+def _brand_keyboard(keyboard, *, verified=False):
     """Convert only existing matching glyphs; preserve all button destinations and attributes."""
+    from bot import premium_emoji
     from bot.services.channel_copy import split_icon
 
     if not isinstance(keyboard, InlineKeyboardMarkup):
         return keyboard
     rows = []
-    for row in keyboard.inline_keyboard:
+    for row_index, row in enumerate(keyboard.inline_keyboard):
         branded = []
-        for button in row:
+        for button_index, button in enumerate(row):
             if button.icon_custom_emoji_id:
                 branded.append(button)
                 continue
-            text, icon = split_icon(button.text)
+            text, icon = split_icon(button.text, brand_only=verified)
+            if verified and icon is None and row_index == button_index == 0:
+                # The primary action can use a pack mark when its glyph has no exact twin.
+                # Keep the plain glyph on emoji-only labels so we never make an empty control.
+                text, _ = split_icon(button.text)
+                if any(char.isalnum() for char in text) and (mark := premium_emoji.brand_mark()):
+                    icon = mark[1]
             branded.append(button.model_copy(update={"text": text, "icon_custom_emoji_id": icon})
                            if icon and text else button)
         rows.append(branded)
@@ -293,18 +302,70 @@ async def prefers_direct_brand_delivery(bot, campaign):
     return premium_on() and _brand_eligible(campaign) and await refresh_brand_pack(bot)
 
 
-def _branded_story(story, campaign):
-    from bot.premium_emoji import brand_id_for_glyph
+def _branded_story(story):
+    from bot.premium_emoji import brand_mark
 
-    # Older market and copy guides have a plain title. Give the branded variant a
-    # verified section icon, with the original heading intact on API fallback.
+    decorated = _brand_rich(story)
+    if decorated is not story or (mark := brand_mark()) is None:
+        return decorated
+    glyph, icon = mark
     heading = story.blocks[0]
-    text = heading.text
-    glyph = "💎" if campaign.kind == "copy_guide" else "📊"
-    if isinstance(text, str) and text and text[0].isalnum() and brand_id_for_glyph(glyph):
-        heading = heading.model_copy(update={"text": f"{glyph} {text}"})
-        story = story.model_copy(update={"blocks": [heading, *story.blocks[1:]]})
-    return _brand_rich(story)
+    if not isinstance(heading.text, str) or not heading.text:
+        return story
+    label = [RichTextCustomEmoji(custom_emoji_id=icon, alternative_text=glyph), " " + heading.text]
+    return story.model_copy(update={"blocks": [heading.model_copy(update={"text": label}), *story.blocks[1:]]})
+
+
+_CAPTION_EMOJI = re.compile(r'<tg-emoji emoji-id="(\d+)">')
+_RICH_EMOJI = re.compile(r'"custom_emoji_id":"(\d+)"')
+
+
+def _verified_caption(plain):
+    from bot.premium_emoji import brand_mark
+    from bot.services.channel_copy import premium
+
+    # One inaccessible legacy id can cause Telegram to reject the whole HTML payload.
+    # Once Telegram has verified the pack, use only its ids for this edition.
+    caption = premium(plain, brand_only=True)
+    if caption == plain and (mark := brand_mark()):
+        glyph, icon = mark
+        return f'<tg-emoji emoji-id="{icon}">{glyph}</tg-emoji> {plain}'
+    return caption
+
+
+@lru_cache(maxsize=512)
+def _log_brand_receipt(scope, post_id, kind, requested, retained):
+    log.info("Editorial brand receipt: %s post %s %s requested=%d retained=%d",
+             scope, post_id, kind, requested, retained)
+
+
+def _note_brand_receipt(sent, scope, post_id, *, caption="", story=None, keyboard=None):
+    """Telegram may accept the message while removing custom emoji entities."""
+    from bot.premium_emoji import verified_brand_ids
+
+    if not isinstance(sent, Message):
+        return
+    ids = verified_brand_ids()
+    if story is not None:
+        requested = _RICH_EMOJI.findall(story.model_dump_json())
+        rendered = sent.rich_message
+        accepted = _RICH_EMOJI.findall(rendered.model_dump_json()) if rendered else []
+        kind = "rich"
+    else:
+        requested = _CAPTION_EMOJI.findall(caption)
+        accepted = [entity.custom_emoji_id for entity in sent.caption_entities or ()
+                    if entity.type == "custom_emoji"]
+        kind = "caption"
+    count = sum(icon in ids for icon in requested)
+    if count:
+        _log_brand_receipt(scope, post_id, kind, count, sum(icon in ids for icon in accepted))
+    if isinstance(keyboard, InlineKeyboardMarkup):
+        requested_buttons = sum(button.icon_custom_emoji_id in ids
+                                for row in keyboard.inline_keyboard for button in row)
+        if requested_buttons:
+            rows = sent.reply_markup.inline_keyboard if sent.reply_markup else ()
+            accepted_buttons = sum(button.icon_custom_emoji_id in ids for row in rows for button in row)
+            _log_brand_receipt(scope, post_id, "buttons", requested_buttons, accepted_buttons)
 
 
 async def send_campaign(bot, chat_id, post_id, campaign, pictures, *, reply_markup=None):
@@ -312,18 +373,22 @@ async def send_campaign(bot, chat_id, post_id, campaign, pictures, *, reply_mark
     from bot.services.channel_posts import premium_on
 
     branded = premium_on() and _brand_eligible(campaign)
+    verified = False
+    scope = "bot" if isinstance(chat_id, int) and chat_id > 0 else "channel"
     if branded:
         from bot.premium_emoji import refresh_brand_pack
 
-        await refresh_brand_pack(bot)
+        verified = await refresh_brand_pack(bot)
     if len(pictures) > 1:
         kwargs = {"reply_markup": reply_markup} if reply_markup else {}
         plain_story = story_message(post_id, campaign, pictures)
-        premium_story = _branded_story(plain_story, campaign) if branded else plain_story
+        premium_story = _branded_story(plain_story) if verified else plain_story
         stories = [premium_story, plain_story] if premium_story is not plain_story else [plain_story]
         for story in stories:
             try:
-                return await bot.send_rich_message(chat_id=chat_id, rich_message=story, **kwargs)
+                sent = await bot.send_rich_message(chat_id=chat_id, rich_message=story, **kwargs)
+                _note_brand_receipt(sent, scope, post_id, story=story)
+                return sent
             except TelegramNotFound:
                 break
             except TelegramBadRequest:
@@ -339,19 +404,22 @@ async def send_campaign(bot, chat_id, post_id, campaign, pictures, *, reply_mark
     plain_keyboard = reply_markup if reply_markup is not None else campaign_buttons(post_id, campaign)
     variants = [(plain_caption, plain_keyboard)]
     if branded:
-        branded_caption = campaign_posts.publication_caption(campaign, premium=True)
-        branded_keyboard = _brand_keyboard(
-            reply_markup if reply_markup is not None else campaign_buttons(post_id, campaign, premium=True)
-        )
+        if verified:
+            branded_caption = _verified_caption(plain_caption)
+            branded_keyboard = _brand_keyboard(plain_keyboard, verified=True)
+        else:
+            branded_caption = campaign_posts.publication_caption(campaign, premium=True)
+            branded_keyboard = _brand_keyboard(plain_keyboard)
         if branded_caption != plain_caption or branded_keyboard != plain_keyboard:
             variants.insert(0, (branded_caption, branded_keyboard))
-    scope = "private" if isinstance(chat_id, int) and chat_id > 0 else "channel"
     for index, (caption, markup) in enumerate(variants):
         try:
-            return await bot.send_photo(
+            sent = await bot.send_photo(
                 chat_id=chat_id, photo=photo, caption=caption, parse_mode="HTML", reply_markup=markup,
                 show_caption_above_media=campaign_posts.caption_above_media(campaign) or None,
             )
+            _note_brand_receipt(sent, scope, post_id, caption=caption, keyboard=markup)
+            return sent
         except TelegramBadRequest as exc:
             if index == len(variants) - 1:
                 raise

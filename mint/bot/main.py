@@ -304,6 +304,7 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     await bot_links.init()  # ссылки из «Администрирование → Ссылки» перекрывают .env
     from bot.services import runtime_flags
     await runtime_flags.init()  # тумблеры рассылок и стоп-кран из админки
+    logger.info("Editorial custom emoji enabled: %s", settings.channel_premium_emoji)
     from bot.services import admin_ops
     await admin_ops.init()  # журнал Минтов, заметки, история рассылок из панели
     from bot.admin_console import commands as admin_commands
