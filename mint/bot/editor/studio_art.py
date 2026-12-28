@@ -77,6 +77,16 @@ def render(campaign):
     index = (variant + rich["seed"] // len(LAYOUTS)) % len(LAYOUTS)
     (x0, y0, x1, y1), picture_box, alignment = LAYOUTS[index]
     image = Image.new("RGB", (WIDTH, HEIGHT), rng.choice(BACKGROUNDS))
+    fx0, fy0, fx1, fy1 = picture_box
+    light_x = rng.uniform(fx0, fx1)
+    light_y = rng.uniform(fy0 + 80, fy1 - 60)
+    light = banner_art._soft(
+        image.size,
+        lambda draw, scale: draw.ellipse(((light_x - 420) / scale, (light_y - 340) / scale,
+                                          (light_x + 420) / scale, (light_y + 340) / scale), fill=255),
+        rng.uniform(104, 168),
+    ).point(lambda tone: tone // 7)
+    image.paste((10, rng.randrange(83, 126), rng.randrange(64, 110)), (0, 0, WIDTH, HEIGHT), light)
     name = campaign_posts.studio_scene(campaign)
     with Image.open(campaign_posts.ART_DIR / f"{name}.jpg") as source:
         picture = _subject(source)
