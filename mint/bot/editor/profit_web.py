@@ -96,23 +96,21 @@ async def target_for(bot, uid, value):
 
 
 async def _send_binodex(bot, target, row, parsed, kb):
-    """Binodex card: caption with Binodex premium emoji and the channel post's buttons (unless the
-    owner set their own button); if Telegram refuses custom emoji here, the same post with plain emoji."""
-    from bot.services.channel_copy import premium as with_premium
+    """Use the same emoji delivery and receipt handling as channel autoposts."""
+    from bot.services.brand_delivery import deliver
     from bot.services.channel_posts import premium_on
-    kind,lang=parsed[0],parsed[1]
-    variants=[]
-    if premium_on():
-        variants.append((with_premium(row["text"]),kb or binodex_studio.keyboard(kind,lang,True)))
-    variants.append((row["text"],kb or binodex_studio.keyboard(kind,lang,False)))
-    for i,(text,markup) in enumerate(variants):
-        try:
-            return await bot.send_photo(target,BufferedInputFile(row["image"],filename="binodex.png"),caption=text,
-                                        parse_mode="HTML",reply_markup=markup)
-        except TelegramBadRequest:
-            if i==len(variants)-1:
-                raise
-    raise RuntimeError("unreachable")
+
+    kind, lang = parsed[0], parsed[1]
+    enabled = premium_on()
+    plain = kb or binodex_studio.keyboard(kind, lang, False)
+
+    async def attempt(text, markup):
+        return await bot.send_photo(target, BufferedInputFile(row["image"], filename="binodex.png"),
+                                    caption=text, parse_mode="HTML", reply_markup=markup)
+
+    return await deliver(attempt, bot=bot, text=row["text"], plain_keyboard=plain,
+                         legacy_keyboard=(kb or binodex_studio.keyboard(kind, lang, True)) if enabled else plain,
+                         enabled=enabled, photo=True, scope="studio")
 
 
 async def handle(action, uid, body):

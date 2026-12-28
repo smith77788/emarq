@@ -398,7 +398,7 @@ async def send_campaign(bot, chat_id, post_id, campaign, pictures, *, reply_mark
         for story in stories:
             try:
                 sent = await bot.send_rich_message(chat_id=chat_id, rich_message=story, **kwargs)
-                _note_brand_receipt(sent, scope, post_id, story=story)
+                _note_brand_receipt(sent, scope, post_id, story=premium_story)
                 return sent
             except TelegramNotFound:
                 break
@@ -429,7 +429,7 @@ async def send_campaign(bot, chat_id, post_id, campaign, pictures, *, reply_mark
                 chat_id=chat_id, photo=photo, caption=caption, parse_mode="HTML", reply_markup=markup,
                 show_caption_above_media=campaign_posts.caption_above_media(campaign) or None,
             )
-            _note_brand_receipt(sent, scope, post_id, caption=caption, keyboard=markup)
+            _note_brand_receipt(sent, scope, post_id, caption=variants[0][0], keyboard=variants[0][1])
             return sent
         except TelegramBadRequest as exc:
             if index == len(variants) - 1:

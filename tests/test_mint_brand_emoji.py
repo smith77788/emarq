@@ -444,3 +444,81 @@ async def test_brand_rich_receipt_excludes_unrequested_verified_ids(request, mon
     monkeypatch.setattr(service, "_log_brand_receipt", lambda *args: receipts.append(args))
     service._note_brand_receipt(receipt, "bot", 19, story=requested)
     assert receipts == [("bot", 19, "rich", 1, 0)]
+
+
+@pytest.mark.asyncio
+async def test_channel_button_rejection_does_not_discard_caption(request, monkeypatch, caplog):
+    mint = request.getfixturevalue("oauth")
+    from aiogram.types import Message
+    from bot.services import channel_posts
+    monkeypatch.setattr(mint.settings, "bot_public_url", "https://t.me/FixtureMINTBot")
+    bot = SimpleNamespace(get_sticker_set=AsyncMock(return_value=pack(("🔥", "12345678901"), ("🚀", "12345678902"))))
+    receipt = Message.model_validate({"message_id": 4, "date": 1, "chat": {"id": -100, "type": "channel"},
+        "caption": "🔥 Учебная проверка", "caption_entities": [
+            {"type": "custom_emoji", "offset": 0, "length": 2, "custom_emoji_id": "12345678901"}]})
+    photo = AsyncMock(side_effect=[TelegramBadRequest(method=SendPhoto(chat_id=-100, photo="x"),
+                                                      message="BUTTON_ICON_INVALID"), receipt])
+    post = channel_posts.Post("series", "ru", "🔥 Учебная проверка", b"test")
+    with caplog.at_level("INFO"):
+        assert await channel_posts.send(post, photo, AsyncMock(), premium=True, bot=bot) is receipt
+    first, second = [c.args for c in photo.await_args_list]
+    assert first[1] == second[1]
+    assert "12345678901" in second[1]
+    assert first[2].inline_keyboard[0][0].icon_custom_emoji_id == "12345678902"
+    assert second[2].inline_keyboard[0][0].icon_custom_emoji_id is None
+    assert first[2].inline_keyboard[0][0].url == second[2].inline_keyboard[0][0].url
+    assert "caption requested=1 retained=1" in caplog.text
+    assert "buttons requested=1 retained=0" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_channel_missing_emoji_receipt_is_logged_without_reposting(request, monkeypatch, caplog):
+    request.getfixturevalue("oauth")
+    from aiogram.types import Message
+    from bot.services import channel_posts
+    bot = SimpleNamespace(get_sticker_set=AsyncMock(return_value=pack(("🔥", "12345678901"))))
+    receipt = Message.model_validate({"message_id": 4, "date": 1, "chat": {"id": -100, "type": "channel"},
+                                    "text": "🔥 Учебная проверка"})
+    send_text = AsyncMock(return_value=receipt)
+    post = channel_posts.Post("morning", "ru", "🔥 Учебная проверка")
+    with caplog.at_level("INFO"):
+        assert await channel_posts.send(post, AsyncMock(), send_text, premium=True, bot=bot) is receipt
+    send_text.assert_awaited_once()
+    assert "text requested=1 retained=0" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_studio_channel_uses_verified_pack_and_does_not_replay_network_error(request, monkeypatch):
+    mint = request.getfixturevalue("oauth")
+    from bot.editor import profit_web
+    monkeypatch.setattr(mint.settings, "channel_premium_emoji", True)
+    monkeypatch.setattr(mint.settings, "bot_public_url", "https://t.me/FixtureMINTBot")
+    bot = SimpleNamespace(get_sticker_set=AsyncMock(return_value=pack(("🔥", "12345678901"), ("🚀", "12345678902"))),
+                          send_photo=AsyncMock(side_effect=TelegramNetworkError(
+                              method=SendPhoto(chat_id=-100, photo="x"), message="synthetic timeout")))
+    with pytest.raises(TelegramNetworkError):
+        await profit_web._send_binodex(bot, -100, {"text": "🔥 Учебная проверка", "image": b"test"},
+                                      ("series", "ru"), None)
+    bot.get_sticker_set.assert_awaited_once_with("binodex")
+    bot.send_photo.assert_awaited_once()
+    assert 'emoji-id="12345678901"' in bot.send_photo.await_args.kwargs["caption"]
+
+
+@pytest.mark.asyncio
+async def test_editor_channel_fallback_receipt_keeps_original_requested_count(request, monkeypatch, caplog):
+    mint = request.getfixturevalue("oauth")
+    from aiogram.types import Message
+    from bot.editor import channel_funnel, service
+    monkeypatch.setattr(mint.settings, "bot_public_url", "https://t.me/FixtureMINTBot")
+    monkeypatch.setattr(mint.settings, "channel_premium_emoji", True)
+    receipt = Message.model_validate({"message_id": 12, "date": 1, "chat": {"id": -100, "type": "channel"},
+                                    "caption": "Synthetic example"})
+    bot = SimpleNamespace(get_sticker_set=AsyncMock(return_value=pack(("✅", "12345678901"))),
+                          send_photo=AsyncMock(side_effect=[
+                              TelegramBadRequest(method=SendPhoto(chat_id=-100, photo="x"),
+                                                 message="invalid custom emoji"), receipt]))
+    with caplog.at_level("INFO"):
+        assert await service.send_campaign(bot, -100, 99, channel_funnel.quick_campaign("copy", "ru", 0),
+                                           [b"fixture"]) is receipt
+    assert "channel post 99 caption requested=3 retained=0" in caplog.text
+    assert bot.send_photo.await_count == 2
