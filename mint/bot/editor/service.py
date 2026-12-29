@@ -164,13 +164,13 @@ def campaign_buttons(post_id, campaign, *, premium=False):
             text=campaign.button, url=campaign.destination, style="success",
         )]])
     if campaign.report_image:
-        from bot.services import bot_links, channel_copy
+        from bot.services import channel_copy, track_url
 
+        if campaign.kind != "series" and (platform := track_url.target("plat")):
+            return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+                text="JOIN US", url=platform, style="success",
+            )]])
         base = keyboard(post_id, "MINT").inline_keyboard[0][0].url
-        manager = bot_links.manager_url()
-        if manager and campaign.kind != "series":
-            label = "JOIN US" if campaign.language == "ru" else "MESSAGE US"
-            return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=label, url=manager, style="success")]])
         destinations = product_story.allowed_destinations(campaign.kind)
         return InlineKeyboardMarkup(inline_keyboard=[[
             InlineKeyboardButton(text=channel_copy.button(label, campaign.language),

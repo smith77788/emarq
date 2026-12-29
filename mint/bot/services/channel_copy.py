@@ -385,14 +385,17 @@ LAYOUT = {
 
 def buttons_for(kind: str, lang: str, available: set[str]) -> list[tuple[str, str, str | None]]:
     """[(key, label, style)] for ``kind``, keeping only buttons whose target link exists."""
+    lang = _lang(lang)
     rows = []
     for key, style in LAYOUT.get(kind, ()):
+        if key == "help" and kind == "weekstats" and lang == "ru":
+            if "platform" in available:
+                rows.append(("platform", "JOIN US", "success"))
+            continue
         if key in available:
-            if key == "demo" and _lang(lang) == "en":
+            if key == "demo" and lang == "en":
                 style = "success"
                 label = "🟢 I'M IN" if kind == "weekstats" else button(key, lang)
-            elif key == "help" and kind == "weekstats" and _lang(lang) == "ru":
-                label, style = "JOIN US", None
             else:
                 label = button(key, lang)
             rows.append((key, label, style))

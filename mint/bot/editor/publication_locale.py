@@ -141,9 +141,10 @@ def private_buttons(post_id, campaign, source):
         keyboard = service.campaign_buttons(post_id, source)
         for row in keyboard.inline_keyboard:
             for button in row:
-                key = "btn_launch_demo" if button.url.endswith("_autotrade") else (
-                    "btn_topup" if button.url.endswith("_deposit") else "btn_write_manager")
-                button.text = t(key, lang=campaign.language)
+                if button.url.endswith("_autotrade"):
+                    button.text = t("btn_launch_demo", lang=campaign.language)
+                elif button.url.endswith("_deposit"):
+                    button.text = t("btn_topup", lang=campaign.language)
         return keyboard
     if source.kind == "market_grid" and product_story.sections(source):
         from bot.config import settings
