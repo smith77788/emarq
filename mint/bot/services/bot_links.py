@@ -165,6 +165,12 @@ def is_telegram_link(url: str) -> bool:
     return bool(_TME_ANY.match(url or ""))
 
 
+def main_mini_app_url() -> str:
+    """Open the configured bot's Main Mini App from a channel URL button."""
+    bot = _TME.fullmatch((settings.bot_public_url or "").strip())
+    return f"https://t.me/{bot.group(1)}?startapp" if bot else ""
+
+
 def manager_label() -> str:
     """Как назвать менеджера в тексте («напиши {manager}»)."""
     url = manager_url()
