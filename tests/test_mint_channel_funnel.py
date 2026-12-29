@@ -955,3 +955,39 @@ async def test_upgrade_automatic_two_slot_schedule_delivers_five_editions_to_eac
     times = service.fill_daily_slots("09:00,12:00,15:00,18:00,21:00", custom)
     assert service.daily_destination_counts(times, custom) == (5, 5)
     assert len(times.split(",")) == 6
+
+
+@pytest.mark.asyncio
+async def test_pending_bot_delivery_uses_current_report_caption(request, monkeypatch):
+    request.getfixturevalue("oauth")
+    from bot import admin_access
+    from bot.editor import bot_feed, campaign_posts, channel_funnel, service, store
+    from bot.services import runtime_flags
+
+    caption = "CHF/JPY OTC · +$222\n4 сделки"
+    campaign = campaign_posts.Campaign("series", "ru", "CHF/JPY OTC", "", "", caption, "", None,
+                                       report_image="snapshot")
+    monkeypatch.setattr(runtime_flags, "pushes_halted", lambda: False)
+    monkeypatch.setattr(store, "channel", AsyncMock(return_value={"enabled": True, "owner_id": 1, "chat_id": -100}))
+    monkeypatch.setattr(store, "funnel_policy", AsyncMock(return_value={}))
+    monkeypatch.setattr(admin_access, "allowed", AsyncMock(return_value=True))
+    monkeypatch.setattr(bot_feed, "_edition", AsyncMock(return_value={
+        "id": 17, "chat_id": -100, "message_id": 27, "last_user": 0,
+        "body": channel_funnel._SCENARIO_NOTE["ru"] + "\n\n" + caption,
+        "media_id": channel_funnel.packed(campaign, 0),
+    }))
+    monkeypatch.setattr(bot_feed, "_recipients", AsyncMock(return_value=[
+        {"tg_id": 501, "lang": "ru", "country": "RU", "lang_locked": True},
+    ]))
+    for step in ("_reserve", "_complete", "_finished"):
+        monkeypatch.setattr(bot_feed, step, AsyncMock(return_value=True))
+    monkeypatch.setattr(service, "campaign_images", lambda *_: [b"snapshot"])
+    monkeypatch.setattr(service, "prefers_direct_brand_delivery", AsyncMock(return_value=False))
+    monkeypatch.setattr(service, "send_campaign", AsyncMock())
+    monkeypatch.setattr(bot_feed.publication_locale, "private_buttons", lambda *_: None)
+    bot = SimpleNamespace(copy_message=AsyncMock())
+
+    await bot_feed.tick(bot)
+    bot.copy_message.assert_not_called()
+    assert service.send_campaign.await_args.args[1] == 501
+    assert service.send_campaign.await_args.args[3].caption == caption
