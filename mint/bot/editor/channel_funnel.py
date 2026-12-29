@@ -235,24 +235,23 @@ _SCENARIO_NOTE = {
 }
 
 
+
 def is_scenario_caption(caption):
     return any(caption.startswith(note + "\n\n") for note in _SCENARIO_NOTE.values())
 
 
-def _scenario_caption(caption, language):
-    note = _SCENARIO_NOTE.get(language, _SCENARIO_NOTE["en"])
-    if caption.startswith(note + "\n\n"):
-        return caption
-    return f"{note}\n\n{caption}"
+def _without_old_scenario_note(caption):
+    for note in _SCENARIO_NOTE.values():
+        caption = caption.removeprefix(note + "\n\n").removeprefix(note.replace("📊 ", "", 1) + "\n\n")
+    return caption
 
 
 async def report_campaign(kind, language, at, edition):
     from bot.services import post_edit
 
     picture, text = await asyncio.to_thread(channel_examples.make, kind, at, edition, language)
-    body = post_edit.plain(text)
-    headline = body.splitlines()[0]
-    caption = _scenario_caption(body, language)
+    caption = post_edit.plain(text)
+    headline = caption.splitlines()[0]
     image = b64encode(picture).decode("ascii")
     return campaign_posts.Campaign(kind, language, headline, headline, "", caption, "", None, report_image=image)
 
@@ -340,7 +339,7 @@ def unpack(post):
             "Training example · simulation\n\n",
         )
         if payload["kind"] in REPORTS:
-            caption = _scenario_caption(caption, payload["language"])
+            caption = _without_old_scenario_note(caption)
     if date:
         language = payload["language"]
         label = "Запись" if language == "ru" else "Edition"

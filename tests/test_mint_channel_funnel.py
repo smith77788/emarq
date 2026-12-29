@@ -706,22 +706,25 @@ async def test_channel_program_keeps_report_snapshot_for_manual_review(request, 
     async with store.connection() as db:
         draft = await (await db.execute("SELECT body,media_id FROM editor_post")).fetchone()
     preview, rotation = channel_funnel.unpack(draft)
-    old_caption = preview.caption.split("\n\n", 2)[-1]
-    restored, _ = channel_funnel.unpack({"body": old_caption, "media_id": draft["media_id"]})
-    assert restored.caption == preview.caption
+    for note in channel_funnel._SCENARIO_NOTE.values():
+        for legacy_note in (note, note.replace("📊 ", "", 1)):
+            restored, _ = channel_funnel.unpack({
+                "body": f"{legacy_note}\n\n{preview.caption}", "media_id": draft["media_id"],
+            })
+            assert restored.caption == preview.caption
     assert await service.deliver(bot, rows[0]["id"], allow_queued_funnel=True)
     message = bot.send_photo.await_args.kwargs
     assert message["photo"].data == service.campaign_images(preview, rotation)[0]
     assert message["show_caption_above_media"] is True
-    assert message["caption"].startswith("<b>Разбор сценария</b>")
-    assert message["caption"].count("Сделки и суммы в этом примере сгенерированы для разбора.") == 1
+    from bot.services import post_edit
+    assert post_edit.plain(message["caption"]) == preview.caption
+    assert "Разбор сценария" not in message["caption"]
+    assert "Сделки и суммы в этом примере сгенерированы для разбора." not in message["caption"]
     assert "симуляция" not in message["caption"].lower()
     assert "демо" not in message["caption"].lower()
     buttons = [row[0] for row in message["reply_markup"].inline_keyboard]
-    from bot import premium_emoji
-    assert [(button.style, button.text, button.icon_custom_emoji_id) for button in buttons] == [
-        ("danger", "Запустить АВТОТРЕЙД ДЕМО", premium_emoji.ROCKET),
-        ("primary", "Внести депозит", premium_emoji.MONEY),
+    assert [(button.style, button.text) for button in buttons] == [
+        ("danger", "🚀 Запустить АВТОТРЕЙД ДЕМО"), ("primary", "💰 Внести депозит"),
     ]
     for button, action in zip(buttons, ("autotrade", "deposit"), strict=True):
         assert await store.visit(button.url.rsplit("=", 1)[1], 141) == action
