@@ -142,6 +142,7 @@ async def tick(bot, cache=None):
     editions, pictures = cache["editions"], cache["pictures"]
     brand_direct = (post["message_id"] is not None
                     and await service.prefers_direct_brand_delivery(bot, campaign))
+    caption_changed = bool(campaign.report_image and campaign.caption != post["body"])
 
     async def send_direct(user, edition, keyboard):
         language = edition.language
@@ -171,7 +172,7 @@ async def tick(bot, cache=None):
             continue
         edition, keyboard = selection
         try:
-            if brand_direct or post["message_id"] is None or edition.language != campaign.language:
+            if brand_direct or caption_changed or post["message_id"] is None or edition.language != campaign.language:
                 await send_direct(user, edition, keyboard)
             else:
                 try:
