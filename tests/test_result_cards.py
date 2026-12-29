@@ -159,7 +159,10 @@ class Copy(unittest.TestCase):
         self.assertEqual(copy.buttons_for("weekstats", "en", {"demo", "help"}), [
             ("demo", "🟢 I'M IN", "success"), ("help", "MESSAGE ME", "primary"),
         ])
-        self.assertEqual(copy.buttons_for("weekstats", "ru", {"help"}), [("help", "JOIN US", None)])
+        self.assertEqual(copy.buttons_for("weekstats", "ru", {"help"}), [])
+        self.assertEqual(copy.buttons_for("weekstats", "ru", {"help", "platform"}), [
+            ("platform", "JOIN US", "success"),
+        ])
         self.assertEqual(copy.split_icon("🟢 LET'S GO"), ("LET'S GO", pe.GREEN))
         self.assertEqual(copy.buttons_for("promo", "ru", {"bonus", "demo"}), [
             ("bonus", "🎁 Активировать бонус", "success"),
