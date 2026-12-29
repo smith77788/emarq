@@ -235,11 +235,6 @@ _SCENARIO_NOTE = {
 }
 
 
-
-def is_scenario_caption(caption):
-    return any(caption.startswith(note + "\n\n") for note in _SCENARIO_NOTE.values())
-
-
 def _without_old_scenario_note(caption):
     for note in _SCENARIO_NOTE.values():
         caption = caption.removeprefix(note + "\n\n").removeprefix(note.replace("📊 ", "", 1) + "\n\n")

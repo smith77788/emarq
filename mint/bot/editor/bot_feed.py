@@ -141,7 +141,7 @@ async def tick(bot, cache=None):
         cache.update(post_id=post["id"], editions={}, pictures={})
     editions, pictures = cache["editions"], cache["pictures"]
     brand_direct = (post["message_id"] is not None
-                    and await service.prefers_direct_brand_delivery(bot, campaign))
+                    and await service.prefers_direct_brand_delivery(bot))
     caption_changed = bool(campaign.report_image and campaign.caption != post["body"])
 
     async def send_direct(user, edition, keyboard):
