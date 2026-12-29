@@ -190,16 +190,15 @@ async def test_verified_channel_sender_refreshes_pack_and_uses_icons(request, mo
     bot.get_sticker_set.assert_awaited_once_with("binodex")
 
 
-def test_join_us_opens_platform_in_channel_and_localized_bot_report(request, monkeypatch):
+def test_join_us_opens_telegram_app_in_channel_and_localized_bot_report(request, monkeypatch):
     from dataclasses import replace
 
     mint = request.getfixturevalue("oauth")
     from bot.editor import campaign_posts, publication_locale, service
     from bot.services import channel_posts
 
-    monkeypatch.setattr(mint.settings, "broker_platform_url", "https://binodex.app")
-    monkeypatch.setattr(mint.settings, "platform_app_url", "")
-    monkeypatch.setattr(mint.settings, "partner_code", "fixture")
+    monkeypatch.setattr(mint.settings, "bot_public_url", "https://t.me/FixtureMINTBot/")
+    monkeypatch.setattr(mint.settings, "platform_app_url", "https://binodex.app/trade")
     monkeypatch.setattr(mint.settings, "manager_username", "@our_manager")
     report = campaign_posts.Campaign("weekstats", "ru", "Итоги недели", "", "", "Итоги недели", "", None,
                                      report_image="synthetic-image")
@@ -208,7 +207,7 @@ def test_join_us_opens_platform_in_channel_and_localized_bot_report(request, mon
                  channel_posts.keyboard("weekstats", "ru"))
     for keyboard in keyboards:
         joins = [button for row in keyboard.inline_keyboard for button in row if button.text == "JOIN US"]
-        assert len(joins) == 1 and joins[0].url == "https://binodex.app/trade?r=fixture"
+        assert len(joins) == 1 and joins[0].url == "https://t.me/FixtureMINTBot?startapp"
 
 
 @pytest.mark.asyncio

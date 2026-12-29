@@ -198,10 +198,11 @@ def _button(label: str, url: str, style: str | None, premium: bool) -> InlineKey
 
 def keyboard(kind: str = "morning", lg: str | None = None, premium: bool = False) -> InlineKeyboardMarkup:
     """Кнопки под постом, как в референсах: результаты → «Запустить автотрейд демо» + «Внести депозит»;
-    статистика → «Написать нам» или «JOIN US» на платформу; промо → «Активировать бонус».
+    статистика → «Написать нам» или «JOIN US» в Mini App; промо → «Активировать бонус».
     premium → эмодзи кнопки уходит в ``icon_custom_emoji_id`` (премиум-эмодзи Binodex)."""
     from bot.services.channel_copy import COMMUNITY_CTA, button, buttons_for
-    from bot.services.track_url import target, with_ref
+    from bot.services.bot_links import main_mini_app_url
+    from bot.services.track_url import with_ref
     lg = _lang(lg) if lg else lang()
     bot_url = _bot_url()
     if kind == "morning":
@@ -214,7 +215,7 @@ def keyboard(kind: str = "morning", lg: str | None = None, premium: bool = False
             rows.append([_button(join, with_ref(settings.partner_ref_url), None, premium)])
         return InlineKeyboardMarkup(inline_keyboard=rows)
     urls = {"demo": f"{bot_url}?start=channel" if bot_url else "", "deposit": _deposit_url(),
-            "bonus": _deposit_url(), "help": _help_url(), "platform": target("plat")}
+            "bonus": _deposit_url(), "help": _help_url(), "platform": main_mini_app_url()}
     rows = []
     for key, label, style in buttons_for(kind, lg, {k for k, v in urls.items() if v}):
         rows.append([_button(label, urls[key], style, premium)])
