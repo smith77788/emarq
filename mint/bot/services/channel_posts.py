@@ -355,29 +355,19 @@ async def build(kind: str, now: float, lg: str | None = None, tag: str = "", dem
 
 
 async def send(post: Post, send_photo, send_text, premium: bool | None = None, *, bot=None):
-    """Deliver ``post`` with Binodex premium emoji (caption ``<tg-emoji>`` + button icons).
+    """Deliver a post and retain verified brand emoji whenever Telegram accepts them."""
+    from bot.services.brand_delivery import deliver
 
-    If Telegram refuses that version (a bot without the right to custom emoji in this chat gets
-    a Bad Request), the same post goes again with ordinary emoji — the post itself is never lost.
-    ``send_photo(photo, caption, kb)`` / ``send_text(text, kb)`` do the actual call."""
-    from bot.services.channel_copy import premium as with_premium
-    premium = premium_on() if premium is None else premium
-    if premium and bot is not None:
-        from bot.premium_emoji import refresh_brand_pack
+    async def attempt(text, kb):
+        if post.photo:
+            return await send_photo(BufferedInputFile(post.photo, filename=f"{post.kind}.png"), text, kb)
+        return await send_text(text, kb)
 
-        await refresh_brand_pack(bot)
-    variants = [(with_premium(post.text), keyboard(post.kind, post.lang, True))] if premium else []
-    variants.append((post.text, keyboard(post.kind, post.lang, False)))
-    for i, (text, kb) in enumerate(variants):
-        try:
-            if post.photo:
-                return await send_photo(BufferedInputFile(post.photo, filename=f"{post.kind}.png"), text, kb)
-            return await send_text(text, kb)
-        except TelegramBadRequest as exc:
-            if i == len(variants) - 1:
-                raise
-            logger.warning("channel post %s: premium emoji refused (%s) — sending ordinary emoji", post.kind, exc)
-    raise RuntimeError("unreachable")
+    enabled = premium_on() if premium is None else premium
+    plain = keyboard(post.kind, post.lang, False)
+    return await deliver(attempt, bot=bot, text=post.text, plain_keyboard=plain,
+                         legacy_keyboard=keyboard(post.kind, post.lang, True) if enabled else plain,
+                         enabled=enabled, photo=bool(post.photo), scope="autopost")
 
 
 def _to_chat(bot, chat):
