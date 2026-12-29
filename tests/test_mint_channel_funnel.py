@@ -689,6 +689,7 @@ async def test_channel_program_keeps_report_snapshot_for_manual_review(request, 
     monkeypatch.setattr(runtime_flags, "pushes_halted", lambda: False)
     monkeypatch.setattr(admin_access, "allowed", AsyncMock(return_value=True))
     monkeypatch.setattr(mint.settings, "bot_public_url", "https://t.me/FixtureMINTBot")
+    monkeypatch.setattr(mint.settings, "channel_premium_emoji", False)
     await store.init()
     await store.attach(-10042, 42, "Fixture")
     await store.schedule("UTC", "10:00")

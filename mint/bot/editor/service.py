@@ -289,21 +289,12 @@ def _brand_rich(node):
     return node.model_copy(update=changes) if changes else node
 
 
-def _brand_eligible(campaign):
-    if not campaign_posts.caption_above_media(campaign):
-        return True
-    if channel_funnel.is_scenario_caption(campaign.caption):
-        return True
-    first = campaign.caption.splitlines()[0].casefold() if campaign.caption else ""
-    return first.startswith(("учебный пример · симуляция", "training example · simulation"))
-
-
-async def prefers_direct_brand_delivery(bot, campaign):
+async def prefers_direct_brand_delivery(bot):
     """Private messages can use a verified set even if the channel copy had to omit it."""
     from bot.premium_emoji import refresh_brand_pack
     from bot.services.channel_posts import premium_on
 
-    return premium_on() and _brand_eligible(campaign) and await refresh_brand_pack(bot)
+    return premium_on() and await refresh_brand_pack(bot)
 
 
 def _branded_story(story):
@@ -395,7 +386,7 @@ async def send_campaign(bot, chat_id, post_id, campaign, pictures, *, reply_mark
     from bot.premium_emoji import verified_brand_ids
     from bot.services.channel_posts import premium_on
 
-    branded = premium_on() and _brand_eligible(campaign)
+    branded = premium_on()
     verified = False
     scope = "bot" if isinstance(chat_id, int) and chat_id > 0 else "channel"
     if branded:

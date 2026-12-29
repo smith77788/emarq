@@ -154,19 +154,25 @@ async def test_plain_editorial_caption_and_explicit_keyboard_are_branded(request
 
 
 @pytest.mark.asyncio
-async def test_unlabelled_generated_results_keep_original_payload(request, monkeypatch):
+@pytest.mark.parametrize("chat_id", [-100, 100])
+async def test_short_report_caption_and_actions_use_verified_brand(request, monkeypatch, chat_id):
     mint = request.getfixturevalue("oauth")
     from bot.editor import campaign_posts, service
     monkeypatch.setattr(mint.settings, "bot_public_url", "https://t.me/FixtureMINTBot")
     monkeypatch.setattr(mint.settings, "channel_premium_emoji", True)
     campaign = campaign_posts.Campaign("series", "ru", "Пример", "", "",
                                        "🔥🔥🔥 Результат", "", None, report_image="synthetic-image")
-    bot = SimpleNamespace(get_sticker_set=AsyncMock(), send_photo=AsyncMock(return_value=SimpleNamespace(message_id=5)))
-    await service.send_campaign(bot, -100, 9, campaign, [b"test"])
+    bot = SimpleNamespace(get_sticker_set=AsyncMock(return_value=pack(("🔥", "12345678901"), ("🚀", "12345678902"))),
+                          send_photo=AsyncMock(return_value=SimpleNamespace(message_id=5)))
+    await service.send_campaign(bot, chat_id, 9, campaign, [b"test"])
     call = bot.send_photo.await_args.kwargs
-    assert call["caption"] == campaign_posts.telegram_caption(campaign.caption)
-    assert all(button.icon_custom_emoji_id is None for row in call["reply_markup"].inline_keyboard for button in row)
-    bot.get_sticker_set.assert_not_awaited()
+    fire = '<tg-emoji emoji-id="12345678901">🔥</tg-emoji>'
+    assert call["caption"] == f"<b>{fire * 3} Результат</b>"
+    assert call["show_caption_above_media"] is True
+    demo, deposit = [row[0] for row in call["reply_markup"].inline_keyboard]
+    assert demo.icon_custom_emoji_id == "12345678902" and demo.url.endswith("_autotrade")
+    assert deposit.url.endswith("_deposit")
+    bot.get_sticker_set.assert_awaited_once_with("binodex")
 
 
 @pytest.mark.asyncio
@@ -232,10 +238,11 @@ async def test_nonrich_network_unknown_is_not_replayed_and_optout_preserved(requ
 
 
 @pytest.mark.asyncio
-async def test_private_edition_sends_brand_directly_even_with_existing_channel_photo(request, monkeypatch):
+@pytest.mark.parametrize("report", [False, True])
+async def test_private_edition_sends_brand_directly_even_with_existing_channel_photo(request, monkeypatch, report):
     mint = request.getfixturevalue("oauth")
     from bot import admin_access
-    from bot.editor import bot_feed, channel_funnel, service, store
+    from bot.editor import bot_feed, campaign_posts, channel_funnel, service, store
     from bot.services import runtime_flags
 
     monkeypatch.setattr(mint.settings, "bot_public_url", "https://t.me/FixtureMINTBot")
@@ -244,7 +251,9 @@ async def test_private_edition_sends_brand_directly_even_with_existing_channel_p
     monkeypatch.setattr(store, "channel", AsyncMock(return_value={"enabled": True, "owner_id": 1, "chat_id": -100}))
     monkeypatch.setattr(store, "funnel_policy", AsyncMock(return_value={}))
     monkeypatch.setattr(admin_access, "allowed", AsyncMock(return_value=True))
-    campaign = channel_funnel.quick_campaign("deposit", "ru", 0)
+    campaign = (campaign_posts.Campaign("series", "ru", "Результат", "", "", "💰 Результат", "", None,
+                                        report_image="synthetic-image") if report else
+                channel_funnel.quick_campaign("deposit", "ru", 0))
     monkeypatch.setattr(bot_feed, "_edition", AsyncMock(return_value={
         "id": 17, "chat_id": -100, "message_id": 27, "last_user": 0,
         "body": campaign.caption, "media_id": channel_funnel.packed(campaign, 0),
@@ -265,7 +274,7 @@ async def test_private_edition_sends_brand_directly_even_with_existing_channel_p
     assert [first["chat_id"], second["chat_id"]] == [200, 201]
     for delivery in (first, second):
         assert '<tg-emoji emoji-id="12345678901">💰</tg-emoji>' in delivery["caption"]
-        assert delivery["reply_markup"].inline_keyboard[0][0].url.endswith("bbch_17")
+        assert delivery["reply_markup"].inline_keyboard[0][0].url.endswith("bbch_17_autotrade" if report else "bbch_17")
     assert second["photo"] == "cached"
 
 
