@@ -64,6 +64,10 @@ replace stale lines instead of appending history).
 
 ## Decisions log (latest first)
 
+- 2026-12-30 (4): channel autoposts (`channel_posts.scheduler_loop`) and Content Studio (`content_automation.scheduler`)
+  retry their one-time setup inside the loop; a startup SQLite error used to end them until the next deploy.
+  Content Studio still never ticks before `recover()` succeeded.
+
 - 2026-12-30 (3): every MINT background task (schedulers, pushes, warm-ups, geo capture) starts through
   `bot.services.background.spawn`, which keeps a strong reference and logs an unawaited failure. A bare
   `asyncio.create_task` is only weakly held by the loop and could stop silently; ruff RUF006 now blocks it

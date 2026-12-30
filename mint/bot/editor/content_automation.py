@@ -315,11 +315,23 @@ async def tick():
     await deliver_due(int(time.time()))
 
 
+SCHEDULER_TICK_S = 20
+
+
 async def scheduler():
-    await recover()
+    # recover() must succeed before the first tick (it marks interrupted deliveries 'uncertain', so they are
+    # not sent twice). A failure at startup, such as a locked SQLite file, used to end the scheduler for good.
+    recovered = False
     while True:
-        try:
-            await tick()
-        except Exception:
-            log.exception("Content Studio scheduler tick failed")
-        await asyncio.sleep(20)
+        if not recovered:
+            try:
+                await recover()
+                recovered = True
+            except Exception:
+                log.exception("Content Studio recovery failed, retry in %ss", SCHEDULER_TICK_S)
+        if recovered:
+            try:
+                await tick()
+            except Exception:
+                log.exception("Content Studio scheduler tick failed")
+        await asyncio.sleep(SCHEDULER_TICK_S)
