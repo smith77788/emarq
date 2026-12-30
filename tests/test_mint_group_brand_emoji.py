@@ -8,7 +8,9 @@ from aiogram.exceptions import TelegramBadRequest, TelegramNetworkError
 from aiogram.methods import CopyMessage, ForwardMessage, SendMessage, SendPhoto
 from aiogram.types import ChatFullInfo, Message
 from test_mint_brand_emoji import pack
-from test_mint_oauth_admit import oauth  # noqa: F401
+from test_mint_oauth_admit import oauth as oauth
+
+pytestmark = pytest.mark.usefixtures("oauth")
 
 
 ICON = "12345678901"
@@ -44,7 +46,7 @@ class MockBot:
     (100, "private", True), (-31, "group", True),
     (-1000000000032, "supergroup", True), (-1000000000033, "channel", False),
 ])
-async def test_signed_chat_type_controls_ordinary_decoration(oauth, chat_id, kind, decorated):
+async def test_signed_chat_type_controls_ordinary_decoration(chat_id, kind, decorated):
     from bot.middleware.brand_emoji import BrandEmojiMiddleware
 
     bot = MockBot(chat_info(chat_id, kind))
@@ -66,7 +68,7 @@ async def test_signed_chat_type_controls_ordinary_decoration(oauth, chat_id, kin
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failure", ["network", "bad", "mismatch", "private", "direct_messages", "malformed"])
-async def test_unknown_group_lookup_sends_original_once(oauth, failure):
+async def test_unknown_group_lookup_sends_original_once(failure):
     from bot.middleware.brand_emoji import BrandEmojiMiddleware
 
     original = SendMessage(chat_id=-35, text=PLAIN)
@@ -91,7 +93,7 @@ async def test_unknown_group_lookup_sends_original_once(oauth, failure):
 
 
 @pytest.mark.asyncio
-async def test_non_direct_or_unchanged_payload_never_queries_chat(oauth):
+async def test_non_direct_or_unchanged_payload_never_queries_chat():
     from bot.middleware.brand_emoji import BrandEmojiMiddleware
 
     bot = MockBot(chat_info(-35, "group"))
@@ -119,7 +121,7 @@ async def test_non_direct_or_unchanged_payload_never_queries_chat(oauth):
 
 
 @pytest.mark.asyncio
-async def test_group_rejected_decoration_falls_back_but_unknown_delivery_never_replays(oauth):
+async def test_group_rejected_decoration_falls_back_but_unknown_delivery_never_replays():
     from bot.middleware.brand_emoji import BrandEmojiMiddleware
 
     original = SendMessage(chat_id=-35, text=PLAIN)
@@ -142,7 +144,7 @@ async def test_group_rejected_decoration_falls_back_but_unknown_delivery_never_r
 
 
 @pytest.mark.asyncio
-async def test_cancelled_chat_lookup_does_not_send(oauth):
+async def test_cancelled_chat_lookup_does_not_send():
     from bot.middleware.brand_emoji import BrandEmojiMiddleware
 
     bot = MockBot(chat_info(-35, "group"))
@@ -154,7 +156,7 @@ async def test_cancelled_chat_lookup_does_not_send(oauth):
 
 
 @pytest.mark.asyncio
-async def test_chat_receipt_is_bounded_expiring_and_per_instance(oauth, monkeypatch):
+async def test_chat_receipt_is_bounded_expiring_and_per_instance(monkeypatch):
     from bot.middleware import brand_emoji as module
 
     now = 100.0
@@ -188,7 +190,7 @@ async def test_chat_receipt_is_bounded_expiring_and_per_instance(oauth, monkeypa
 
 
 @pytest.mark.asyncio
-async def test_held_type_read_cannot_seed_another_bot_instance(oauth):
+async def test_held_type_read_cannot_seed_another_bot_instance():
     from bot.middleware.brand_emoji import BrandEmojiMiddleware
 
     started, release = asyncio.Event(), asyncio.Event()
@@ -221,7 +223,7 @@ async def test_held_type_read_cannot_seed_another_bot_instance(oauth):
 
 
 @pytest.mark.asyncio
-async def test_real_aiogram_group_transport_is_direct_and_exact(oauth, caplog):
+async def test_real_aiogram_group_transport_is_direct_and_exact(caplog):
     """Wire format against local fake Telegram only, including actual Message.chat.type."""
     from aiohttp import web
     from aiohttp.test_utils import TestServer
@@ -280,7 +282,7 @@ async def test_real_aiogram_group_transport_is_direct_and_exact(oauth, caplog):
 
 
 @pytest.mark.asyncio
-async def test_receipt_counts_exact_requested_ids_only_after_typed_matching_message(oauth, caplog):
+async def test_receipt_counts_exact_requested_ids_only_after_typed_matching_message(caplog):
     from bot.middleware.brand_emoji import BrandEmojiMiddleware
 
     caplog.set_level("INFO", logger="bot.middleware.brand_emoji")
@@ -312,7 +314,7 @@ async def test_receipt_counts_exact_requested_ids_only_after_typed_matching_mess
 
 
 @pytest.mark.asyncio
-async def test_group_receipt_diagnostic_cannot_invalidate_accepted_send(oauth, monkeypatch):
+async def test_group_receipt_diagnostic_cannot_invalidate_accepted_send(monkeypatch):
     from bot.middleware import brand_emoji as module
 
     def fail(*_args):
