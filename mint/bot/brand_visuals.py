@@ -1,8 +1,8 @@
 """Conservative visual confirmation of the owner's BinoDex emoji artwork.
 
-The reference silhouettes are derived only from the individual green pack
-icons in the owner's 30 Dec 2026 screenshot, not the conversation or other
-pixels. They are shape signatures, not image assets or Telegram ids.
+Reference silhouettes are derived from individual green pack icons in the
+owner's screenshot or from the corresponding verified Telegram thumbnail.
+They are shape signatures, not image assets or Telegram ids.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ _MAX_BYTES = 256 * 1024
 # Aspect ratio × 100; each hex row is one 24-pixel binary silhouette.
 REFERENCE = {
     "check": (128, "1800003c00003e0000670000c38000c1c000e0c00070600838301c1c383c0c1c66060cc607078303838301c30600e00c006018003038003870001c60000cc00007c0000380000300"),
-    "chart": (140, "700000f8e000fdf000ffb800ff1800ff9c007f8c007fc6003fe7003fe3001f33800e39c00018c0001ce0000c6400067f00073f0003130003830001c30000c70000ee00007c000038"),
+    "chart": (114, "f00000f80000d80000dc0000ec00006600003600003300001b00001d81000dc7c006cfc0067c600379600327b0018f9801dcd800f0ec00606e00003700003300001b00000f00000f"),
     "speaker": (117, "0000e00000f0000198000798000e8c0018ac0070bc00e0f40180d60700d60e005a38005af0007b80006b80002f80002fc00031c00011c000197ffffb39ffff00d306007e00003c00"),
     "star": (104, "003c00003c00006c0000660000660000c30000c3003f83fcff81ffc00003c0000360380e383ffc1c3ff80e1f000607c00600e00400600c00300c3c300c7e300de7b00f81f00e00f0"),
     "dollar": (72, "007e00006e0007c7c03f83f070003c60000e30000630fc031ffc031ffc031f0007780006e0001cc001f8c03ff8c07ffcc03f06e000067000033c00070fc3fe03c7f0006e00007e00"),
