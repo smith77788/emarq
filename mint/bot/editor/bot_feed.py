@@ -105,9 +105,15 @@ async def _complete(post_id, user, *, sent=False, retry=None):
 async def _finished(post_id, last_user):
     async with store.connection() as db:
         await db.execute("INSERT OR IGNORE INTO editor_bot_delivery(post_id) VALUES(?)", (post_id,))
-        await db.execute("UPDATE editor_bot_delivery SET finished=1 WHERE post_id=? AND last_user=?",
-                         (post_id, last_user))
+        async with db.execute(
+            "UPDATE editor_bot_delivery SET finished=1 WHERE post_id=? AND last_user=? AND finished=0 "
+            "RETURNING delivered,failed", (post_id, last_user),
+        ) as cursor:
+            counts = await cursor.fetchone()
         await db.commit()
+    if counts is not None:
+        log.info("Editorial bot edition finished: post=%d accepted=%d failed=%d",
+                 post_id, counts["delivered"], counts["failed"])
 
 
 async def tick(bot, cache=None):
