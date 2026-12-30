@@ -64,6 +64,11 @@ replace stale lines instead of appending history).
 
 ## Decisions log (latest first)
 
+- 2026-12-30 (3): every MINT background task (schedulers, pushes, warm-ups, geo capture) starts through
+  `bot.services.background.spawn`, which keeps a strong reference and logs an unawaited failure. A bare
+  `asyncio.create_task` is only weakly held by the loop and could stop silently; ruff RUF006 now blocks it
+  (run.py exempt as legacy).
+
 - 2026-12-30 (3): read-only production logs showed the public Binodex pack has only four exact emoji
   association labels (⚡, 🔥, ❤️, 💎), despite the owner showing many different artworks. Standard check
   bullets therefore remained unmatched. Candidate checks the public thumbnails of the pictured icons

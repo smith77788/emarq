@@ -43,6 +43,7 @@ from bot.services.levels import (
     FTD_GIFT_MINTS, LIVE_UNLOCK_DETECT_USD, MINTS_PER_USD, REFERRAL_DEPOSIT_RATE,
     REFERRAL_FLAT_MINTS,
 )
+from bot.services.background import spawn
 
 logger = logging.getLogger("binodex.oauth")
 
@@ -550,7 +551,7 @@ async def oauth_start(request: web.Request) -> web.Response:
         return web.json_response({"error": "not_configured", "msg": t("oauth_unavailable_x", lang=lang)},
                                   status=503)
     state = await create_oauth_state(tg_id, "oauth")
-    asyncio.create_task(_capture_geo(tg_id, _client_ip(request)))
+    spawn(_capture_geo(tg_id, _client_ip(request)))
     logger.info("oauth start tg=%s", tg_id)
     return web.json_response({"url": build_authorize_url(state)})
 
@@ -696,7 +697,7 @@ async def oauth_callback(request: web.Request) -> web.Response:
     # The callback is hit by the LEAD's browser → capture their real geo now, so a
     # lead who registers via OAuth (not the webapp form) still gets a true country
     # instead of the server-side PL. Mirrors reg_login / pay_page.
-    asyncio.create_task(_capture_geo(tg_id, _client_ip(request)))
+    spawn(_capture_geo(tg_id, _client_ip(request)))
     logger.info("lead tg=%s connected binodex_user=%s", tg_id, binodex_user_id)
     return _page("✅", "oauth_ok_t", "oauth_ok_x", lang)
 
@@ -851,7 +852,7 @@ async def pay_page(request: web.Request) -> web.Response:
                 lang = await _lead_lang(old)
                 raise web.HTTPFound(f"/pay-app?mode={mode}&lang={quote(lang)}")
         return _page("⚠️", "pay_expired_t", "pay_expired_x", _lang_from_request(request))
-    asyncio.create_task(_capture_geo(tg_id, _client_ip(request)))
+    spawn(_capture_geo(tg_id, _client_ip(request)))
     # ШЕФ 23.11: в трекере должно быть видно «Пополнить здесь» (мини-апка) vs «на платформе»
     await log_action(tg_id, "app", "pay:wd_open" if mode == "withdraw" else "pay:open")
     lang = await _lead_lang(tg_id)
@@ -943,7 +944,7 @@ async def widget_session_api(request: web.Request) -> web.Response:
         tg_id = await peek_oauth_state(request.query.get("state", ""), "deposit")
     if tg_id is None:
         return web.json_response({"error": {"message": "link expired"}}, status=403)
-    asyncio.create_task(_capture_geo(tg_id, _client_ip(request)))
+    spawn(_capture_geo(tg_id, _client_ip(request)))
 
     token = await ensure_fresh_token(tg_id)
     if not token:
@@ -2253,11 +2254,11 @@ async def reg_open(request: web.Request) -> web.Response:
         plat = tracked("plat", tg_id)
         if plat:
             await _track(tg_id, "reg:to_plat")
-            asyncio.create_task(_fix_platform_menu(tg_id))
+            spawn(_fix_platform_menu(tg_id))
             return web.json_response({"ok": True, "plat": plat})
     if tg_id and await _reg_gated(tg_id):
         await _track(tg_id, "reg:gated")
-        asyncio.create_task(_send_warmup(tg_id))
+        spawn(_send_warmup(tg_id))
         return web.json_response({"ok": True, "gate": True})
     await _track(tg_id, "reg:open")
     if tg_id:   # открыл форму реги → прогрев «введи почту» (A2), монотонно
@@ -2312,7 +2313,7 @@ async def reg_send_code(request: web.Request) -> web.Response:
         return web.json_response({"ok": False, "error": "email"}, status=400)
     if await _reg_gated(tg_id):   # страховка, если маяк открытия не дошёл
         await _track(tg_id, "reg:gated")
-        asyncio.create_task(_send_warmup(tg_id))
+        spawn(_send_warmup(tg_id))
         return web.json_response({"ok": False, "error": "warmup"}, status=409)
     wait = _code_rate_wait(tg_id, email)
     if wait:
@@ -2398,7 +2399,7 @@ async def reg_login(request: web.Request) -> web.Response:
         **fresh_lead,
     )
     # Real-IP geo captured at the source → overrides the server-side PL in events.
-    asyncio.create_task(_capture_geo(tg_id, pub_ip))
+    spawn(_capture_geo(tg_id, pub_ip))
     logger.info("reg(web) tg=%s uid=%s ip=%s", tg_id, uid, ip)
     lang = await _lead_lang(tg_id)
     # Push the success card into the chat with the SAME «Start trading» button as

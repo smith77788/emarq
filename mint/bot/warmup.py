@@ -42,6 +42,7 @@ from bot.premium_emoji import (
 )
 from bot.services import levels, rich, session_card, session_chart, strategies
 from bot.services.levels import FTD_GIFT_MINTS, WELCOME_MINTS
+from bot.services.background import spawn
 
 logger = logging.getLogger("binodex.warmup")
 router = Router()
@@ -642,7 +643,7 @@ async def cb_go(cb: CallbackQuery) -> None:
         finally:
             _running.discard(tg_id)
 
-    asyncio.create_task(_go())
+    spawn(_go())
 
 
 @router.callback_query(F.data.in_({"wu:unlock", "wu:skip"}))
