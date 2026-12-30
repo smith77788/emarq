@@ -346,7 +346,7 @@ async def test_small_verified_pack_is_used_in_channel_and_bot_without_matching_g
         assert data["reply_markup"].inline_keyboard[0][0].icon_custom_emoji_id == icon
         assert data["reply_markup"].inline_keyboard[0][0].url.endswith("bbch_17")
     assert "channel post 17 caption requested=1 retained=0" in caplog.text
-    assert "bot post 17 caption requested=1 retained=1" in caplog.text
+    assert "private post 17 caption requested=1 retained=1" in caplog.text
     assert bot.send_photo.await_count == 2  # accepted channel post is never duplicated
 
 
@@ -439,16 +439,16 @@ async def test_brand_receipt_counts_only_requested_ids_and_matching_button_slots
                                         MessageEntity(type="custom_emoji", offset=2, length=1, custom_emoji_id=b),
                                         MessageEntity(type="custom_emoji", offset=3, length=1, custom_emoji_id=b)],
                       reply_markup=accepted_keyboard)
-    service._note_brand_receipt(receipt, "bot", 17, ids=pe.verified_brand_ids(), caption=caption, keyboard=keyboard)
-    assert receipts == [("bot", 17, "caption", 2, 1), ("bot", 17, "buttons", 2, 0)]
+    service._note_brand_receipt(receipt, 17, ids=pe.verified_brand_ids(), caption=caption, keyboard=keyboard)
+    assert receipts == [("private", 17, "caption", 2, 1), ("private", 17, "buttons", 2, 0)]
     # A missing row or extra row cannot count as retained either. Existing exact
     # receipt and missing reply markup are also distinct, never a send retry.
     for markup, expected in [(keyboard, 2), (None, 0),
                              (InlineKeyboardMarkup(inline_keyboard=[[button("First", a, "1")]]), 1)]:
         receipts.clear()
         service._note_brand_receipt(receipt.model_copy(update={"reply_markup": markup}),
-                                    "bot", 18, ids=pe.verified_brand_ids(), keyboard=keyboard)
-        assert receipts == [("bot", 18, "buttons", 2, expected)]
+                                    18, ids=pe.verified_brand_ids(), keyboard=keyboard)
+        assert receipts == [("private", 18, "buttons", 2, expected)]
 
 
 @pytest.mark.asyncio
@@ -471,8 +471,8 @@ async def test_brand_rich_receipt_excludes_unrequested_verified_ids(request, mon
                       chat=Chat(id=100, type="private"), rich_message=accepted)
     receipts = []
     monkeypatch.setattr(service, "_log_brand_receipt", lambda *args: receipts.append(args))
-    service._note_brand_receipt(receipt, "bot", 19, ids=pe.verified_brand_ids(), story=requested)
-    assert receipts == [("bot", 19, "rich", 1, 0)]
+    service._note_brand_receipt(receipt, 19, ids=pe.verified_brand_ids(), story=requested)
+    assert receipts == [("private", 19, "rich", 1, 0)]
 
 
 @pytest.mark.asyncio
