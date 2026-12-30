@@ -526,6 +526,9 @@ async def deliver(bot, post_id=None, *, profit_revision=None, profit_owner=None,
             await notify_owner(bot, 'Редактор канала на паузе: доставка поста не подтверждена. Проверь сам канал и отметь проверку в очереди. Автоматического повтора нет.')
             return False
         await store.finish(post['id'], 'sent', message_id=sent.message_id)
+        if funnel:
+            log.info("Editorial channel accepted: post=%d due_at=%d message_id=%d",
+                     post["id"], post["due_at"], sent.message_id)
         if post['category'] == 'welcome':
             try:
                 await bot.pin_chat_message(post['chat_id'], sent.message_id, disable_notification=True)

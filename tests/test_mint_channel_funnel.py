@@ -899,7 +899,9 @@ def test_fixed_slot_preserves_topic_and_private_delivery_rule(request, monkeypat
 
 
 @pytest.mark.asyncio
-async def test_upgrade_automatic_two_slot_schedule_delivers_five_editions_to_each_destination(request, monkeypatch, tmp_path):
+async def test_upgrade_automatic_two_slot_schedule_delivers_five_editions_to_each_destination(
+    request, monkeypatch, tmp_path, caplog,
+):
     mint = request.getfixturevalue("oauth")
     from bot import admin_access
     from bot.db.database import SCHEMA as LEADS_SCHEMA
@@ -939,6 +941,7 @@ async def test_upgrade_automatic_two_slot_schedule_delivers_five_editions_to_eac
 
     publish = AsyncMock(side_effect=[SimpleNamespace(message_id=i) for i in range(1, 6)])
     bot = SimpleNamespace(send_photo=publish, send_rich_message=publish, copy_message=AsyncMock())
+    caplog.set_level("INFO", logger="bot.editor")
     for hour in cfg["hours"].split(","):
         h, m = map(int, hour.split(":"))
         slot = day.replace(hour=h, minute=m)
@@ -949,6 +952,10 @@ async def test_upgrade_automatic_two_slot_schedule_delivers_five_editions_to_eac
 
     assert [call.kwargs["chat_id"] for call in publish.await_args_list] == [-10042] * 5
     assert [call.kwargs["chat_id"] for call in bot.copy_message.await_args_list] == [11] * 5
+    for message_id in range(1, 6):
+        assert caplog.text.count(f"Editorial slot generated: post={message_id} due_at=") == 1
+        assert caplog.text.count(f"Editorial channel accepted: post={message_id} due_at=") == 1
+        assert caplog.text.count(f"Editorial bot edition finished: post={message_id} accepted=1 failed=0") == 1
 
     custom = {"feed_since": policy["program"]["feed_since"], "slots": {
         "09:00": {"channel_only": True}, "12:00": {"audience": "bot"},

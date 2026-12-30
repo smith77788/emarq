@@ -4,11 +4,14 @@ from base64 import b64encode
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 import json
+import logging
 import re
 from zoneinfo import ZoneInfo
 
 from bot.editor import campaign_posts, channel_examples, product_story, rich_posts, store
 from bot.services import reference_copy
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -403,9 +406,15 @@ async def next_manual_slot(cfg, now):
 
 async def enqueue_due(cfg, language, now):
     due = current_slot(cfg, now)
-    if due and await store.slot_needs_generation(cfg["chat_id"], int(due[0].timestamp())):
-        return await enqueue_slot(cfg, language, now, due)
-    return None
+    if due is None:
+        return None
+    due_at = int(due[0].timestamp())
+    if not await store.slot_needs_generation(cfg["chat_id"], due_at):
+        return None
+    post_id = await enqueue_slot(cfg, language, now, due)
+    if post_id is not None:
+        log.info("Editorial slot generated: post=%d due_at=%d", post_id, due_at)
+    return post_id
 
 
 def slot_override(cfg, slot):
