@@ -437,12 +437,21 @@ async def tick(bot, now: float | None = None) -> list[tuple[str, str]]:
 
 async def scheduler_loop(bot) -> None:
     from bot.services import runtime_flags
-    await init()
+    ready = False
     while True:
-        try:
-            await runtime_flags.guarded(tick, bot)   # стоп-кран из админки
-        except Exception as exc:  # noqa: BLE001 — тик не роняет цикл
-            logger.error("channel autopost tick failed: %s", exc)
+        if not ready:
+            # таблица создаётся внутри цикла: сбой SQLite на старте (например, «database is locked»,
+            # когда разом стартуют все планировщики) раньше убивал автопостинг до следующего деплоя
+            try:
+                await init()
+                ready = True
+            except Exception as exc:  # noqa: BLE001
+                logger.error("channel autopost init failed, retry in %ss: %s", TICK_S, exc)
+        if ready:
+            try:
+                await runtime_flags.guarded(tick, bot)   # стоп-кран из админки
+            except Exception as exc:  # noqa: BLE001 — тик не роняет цикл
+                logger.error("channel autopost tick failed: %s", exc)
         try:
             from bot.services import channel_alerts
             await channel_alerts.check(bot)          # счёт-источник вышел из бота / сутки без сделок → владельцам
