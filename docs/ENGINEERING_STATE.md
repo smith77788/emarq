@@ -64,6 +64,18 @@ replace stale lines instead of appending history).
 
 ## Decisions log (latest first)
 
+- 2026-12-30 (3): read-only production logs showed the public Binodex pack has only four exact emoji
+  association labels (⚡, 🔥, ❤️, 💎), despite the owner showing many different artworks. Standard check
+  bullets therefore remained unmatched. Candidate checks the public thumbnails of the pictured icons
+  against compact, shape-only reference silhouettes before adding semantic aliases. Position alone
+  is not trusted, a changed/missing/ambiguous thumbnail is left plain, verified matches survive only
+  the normal pack cache TTL. No real publication or client rendering is asserted; local tests use
+  synthetic thumbnails and fake Telegram. The 12 provided icon silhouettes were also distinguished in all 36
+  local resized/WebP screenshot crops; actual Telegram thumbnail availability still needs a natural receipt.
+  During optional thumbnail checks concurrent requests can use the verified direct associations.
+  Captions, destinations, trades and publication schedule
+  are unchanged. Existing channel-custom-emoji eligibility remains a separate issue.
+
 - 2026-12-30 (2): when the result card stops rendering, push_dispatch tells the owners once through the autopilot
   alert (reason + /pushdiag) and once more when it renders again; before, the breakage was visible only in /pushdiag.
 
