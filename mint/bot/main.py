@@ -29,6 +29,7 @@ from bot.services import (calibration_push, dep_push, relaunch, result_push, stu
                           wheel_push, silent_push)
 from bot.db.database import funnel_counts, funnel_macro
 from bot.services.lead_tracker import drops_card, journey_card
+from bot.services.background import spawn
 
 logging.basicConfig(
     level=logging.INFO,
@@ -281,7 +282,7 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     from bot.editor.profit_web import recover as recover_profit_web
     await recover_profit_web()
     from bot.editor.content_automation import scheduler as content_scheduler
-    asyncio.create_task(content_scheduler(), name='content_studio')
+    spawn(content_scheduler(), name='content_studio')
     from bot.league import store as league_store
     await league_store.init()
     from bot.floor import store as hall_store
@@ -327,10 +328,10 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
         logger.warning("default menu button set failed: %s", exc)
     background_before = set(asyncio.all_tasks())
     from bot.command_menu import ensure_public_commands
-    asyncio.create_task(ensure_public_commands(bot), name="public-slash-commands")
+    spawn(ensure_public_commands(bot), name="public-slash-commands")
     from bot.editor.service import scheduler as editor_scheduler
-    asyncio.create_task(editor_scheduler(bot, legacy_enabled=extras), name="channel_editor")
-    asyncio.create_task(bot_feed.scheduler(bot), name="editorial_bot_feed")
+    spawn(editor_scheduler(bot, legacy_enabled=extras), name="channel_editor")
+    spawn(bot_feed.scheduler(bot), name="editorial_bot_feed")
     if extras:
         # Автопилот держит вирусный слой сам: сторожевой таймер перезапускает упавшие/зависшие сервисы.
         from bot.league.service import scheduler as league_scheduler
@@ -343,30 +344,30 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
         autopilot.register("channel", lambda: autopilot_channel.loop(bot), period=60)       # канал: дайджест/вечер/итоги
         autopilot.register("challenge", lambda: autopilot_challenge.loop(bot), period=300)  # личные цели недели + награды
         autopilot.register("chats", lambda: autopilot_chats.loop(bot), period=120)          # итоги недели в чат-лигах
-        asyncio.create_task(autopilot.run(bot), name="autopilot")
+        spawn(autopilot.run(bot), name="autopilot")
     from bot.services import channel_posts
-    asyncio.create_task(channel_posts.scheduler_loop(bot))  # автопосты в наш канал (тумблер, выкл. по умолчанию)
+    spawn(channel_posts.scheduler_loop(bot))  # автопосты в наш канал (тумблер, выкл. по умолчанию)
     from bot.services import channel_watch
-    asyncio.create_task(channel_watch.scheduler_loop(bot))  # посты публичного канала-референса (t.me/s) → наш канал
-    asyncio.create_task(_daily_stats_loop(bot))  # daily summary, no startup spam
-    asyncio.create_task(result_push.scheduler_loop(bot))  # сквозной result-пуш 2×/день
-    asyncio.create_task(warm_push.scheduler_loop(bot))    # прогрев по подучасткам воронки
-    asyncio.create_task(calibration_push.scheduler_loop(bot))  # калибровка: 7 мин тишины после демо
-    asyncio.create_task(stuck_push.scheduler_loop(bot))  # зависание (сумма/мало/голый): 10 мин тишины
-    asyncio.create_task(dep_push.scheduler_loop(bot))    # задепавшие: 3 дня тишины → 1 пуш/день ×3
-    asyncio.create_task(wheel_push.scheduler_loop(bot))   # «Фортуна снова открыта» на каждый заряд
-    asyncio.create_task(wheel_announce.scheduler_loop(bot))  # разовый анонс колеса всем (флаг)
-    asyncio.create_task(relaunch.scheduler_loop(bot))  # перезапуск на новую версию (флаг var/relaunch.on)
-    asyncio.create_task(silent_push.scheduler_loop(bot))  # «Лео-фидбек»: 24ч тишины + не писал (флаг var/silent_push.on)
+    spawn(channel_watch.scheduler_loop(bot))  # посты публичного канала-референса (t.me/s) → наш канал
+    spawn(_daily_stats_loop(bot))  # daily summary, no startup spam
+    spawn(result_push.scheduler_loop(bot))  # сквозной result-пуш 2×/день
+    spawn(warm_push.scheduler_loop(bot))    # прогрев по подучасткам воронки
+    spawn(calibration_push.scheduler_loop(bot))  # калибровка: 7 мин тишины после демо
+    spawn(stuck_push.scheduler_loop(bot))  # зависание (сумма/мало/голый): 10 мин тишины
+    spawn(dep_push.scheduler_loop(bot))    # задепавшие: 3 дня тишины → 1 пуш/день ×3
+    spawn(wheel_push.scheduler_loop(bot))   # «Фортуна снова открыта» на каждый заряд
+    spawn(wheel_announce.scheduler_loop(bot))  # разовый анонс колеса всем (флаг)
+    spawn(relaunch.scheduler_loop(bot))  # перезапуск на новую версию (флаг var/relaunch.on)
+    spawn(silent_push.scheduler_loop(bot))  # «Лео-фидбек»: 24ч тишины + не писал (флаг var/silent_push.on)
     from bot.services import push_dispatch
-    asyncio.create_task(push_dispatch.scheduler_loop(bot))  # ДИСПЕТЧЕР основы (флаг var/push_dispatch.on, ШЕФ 26.11)
+    spawn(push_dispatch.scheduler_loop(bot))  # ДИСПЕТЧЕР основы (флаг var/push_dispatch.on, ШЕФ 26.11)
     from bot.services.inbox import backfill_controls
     from bot.services import trade_sync
     await trade_sync.ensure_table()  # фиксирует mark_from (с этого момента: бот / руками)
-    asyncio.create_task(trade_sync.scheduler_loop(bot))  # сделки лидов демо/реал → trades (dash + инбокс)
-    asyncio.create_task(backfill_controls(bot))
+    spawn(trade_sync.scheduler_loop(bot))  # сделки лидов демо/реал → trades (dash + инбокс)
+    spawn(backfill_controls(bot))
     from bot.services.inbox import upgrade_control_kb
-    asyncio.create_task(upgrade_control_kb(bot))  # старым закрепам — кнопка «Торговля сейчас»  # инбокс: закреплённая «Закрыть тему» в старых темах
+    spawn(upgrade_control_kb(bot))  # старым закрепам — кнопка «Торговля сейчас»  # инбокс: закреплённая «Закрыть тему» в старых темах
     logger.info("starting polling as admin_ids=%s", settings.admin_ids)
     async def mark_ready(**_kwargs) -> None:
         if ready is not None:

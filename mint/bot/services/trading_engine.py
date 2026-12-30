@@ -49,6 +49,7 @@ from bot.services import calibration_texts as calib
 from bot.services.warm_push import _kb as _warm_kb
 from bot.services.levels import STREAK_BONUS_MINTS, STREAK_LEN
 from bot.services.broker_api import BrokerApi, BrokerError
+from bot.services.background import spawn
 
 logger = logging.getLogger("binodex.engine")
 
@@ -1211,7 +1212,7 @@ async def start_demo(bot: Bot, chat_id: int, tg_id: int, *, setup: dict[str, Any
         )
         engine.active = True           # занять слот синхронно, до create_task
         _engines[tg_id] = engine
-        asyncio.create_task(engine.run())
+        spawn(engine.run())
         try:  # лид снова торгует → калибровка-пуш не нужен (новый результат перепланирует)
             await cancel_calibration(tg_id)
         except Exception as exc:  # noqa: BLE001 — не мешаем старту сессии

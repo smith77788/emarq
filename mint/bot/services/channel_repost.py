@@ -35,6 +35,7 @@ from aiogram.types import (InlineKeyboardButton, InlineKeyboardMarkup, InputMedi
 
 from bot.config import settings
 from bot.services.track_url import with_ref
+from bot.services.background import spawn
 
 logger = logging.getLogger(__name__)
 router = Router(name="channel_repost")
@@ -278,7 +279,7 @@ async def handle(msg: Message, bot: Bot) -> str:
         first = key not in _albums
         _albums.setdefault(key, []).append(msg)
         if first:
-            asyncio.create_task(_flush_album(bot, chat, key))
+            spawn(_flush_album(bot, chat, key))
         return "album"
     try:
         await _send_one(bot, chat, msg)

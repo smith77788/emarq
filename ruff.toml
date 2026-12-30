@@ -11,4 +11,8 @@ select = [
   "B006", "B012", "B015", "B018", "B023",  # mutable defaults, return in finally, useless exprs, loop closures
   "S307", "S602",                     # eval(), shell=True
   "E711", "E712", "E722",             # == None, == True, bare except
+  "RUF006",                           # bare asyncio.create_task: the loop keeps only a weak reference
 ]
+
+[lint.per-file-ignores]
+"run.py" = ["RUF006"]                # legacy runtime kept for rollback only (docs/MINT_CUTOVER.md)
