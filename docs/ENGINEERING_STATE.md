@@ -64,6 +64,13 @@ replace stale lines instead of appending history).
 
 ## Decisions log (latest first)
 
+- 2026-12-30: Railway build installs Playwright's headless Chromium (`nixpacks.toml` build phase,
+  `--with-deps --only-shell`); before this the image had the playwright package but no browser, so result cards
+  could not render on Railway (see 2026-12-22). Contract test `tests/test_deploy_chromium.py`. The Nixpacks build
+  itself is UNVERIFIED until Railway builds it; `/pushdiag` shows whether Chromium launches. CI on `railway` was
+  starved on 29.12 (runs queued behind the shared account runner pool), so #219 and #220 deployed before CI ran;
+  the full release gate passed locally on 32b1535.
+
 - 2026-12-28: candidate protects unmatched semantic button glyphs and counts only requested emoji IDs in
   Telegram API receipts (button slot identity; caption/rich ID multiplicities, not text offsets or rendering).
   Synthetic regression verified against e64bf7e0; production delivery not tested.
