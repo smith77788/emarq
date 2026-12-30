@@ -1,7 +1,9 @@
 """Recipient-specific copies of editorial publications."""
 from collections import Counter
 from dataclasses import replace
+from datetime import datetime
 import json
+import logging
 from pathlib import Path
 import re
 
@@ -21,6 +23,7 @@ PRODUCTS = {
 }
 _TOPICS = {kind: topic for topic, kind in rich_posts.KINDS.items()}
 _FACTS = re.compile(r"https?://[^\s]+|@[\w]+|[0-9]+(?:[.,][0-9]+)*%?")
+log = logging.getLogger(__name__)
 
 
 def recipient_language(saved, country=None, *, locked=False):
@@ -91,6 +94,17 @@ def _stock_product(campaign):
 async def localize(campaign, language, rotation):
     if language == campaign.language:
         return campaign
+    if campaign.report_image and campaign.report_source and language in {"ru", "en"}:
+        from bot.editor import channel_funnel
+
+        at, edition = campaign.report_source
+        try:
+            report = await channel_funnel.report_campaign(campaign.kind, language, datetime.fromisoformat(at), edition)
+        except (OSError, ValueError):
+            log.warning("Could not render editorial report in %s; trying caption translation", language, exc_info=True)
+        else:
+            return replace(campaign, language=language, headline=report.headline, highlight=report.highlight,
+                           caption=report.caption, report_image=report.report_image)
     if _stock_product(campaign):
         stock = _translated_product(campaign, language, rotation)
         if stock:

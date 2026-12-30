@@ -248,7 +248,8 @@ async def report_campaign(kind, language, at, edition):
     caption = post_edit.plain(text)
     headline = caption.splitlines()[0]
     image = b64encode(picture).decode("ascii")
-    return campaign_posts.Campaign(kind, language, headline, headline, "", caption, "", None, report_image=image)
+    return campaign_posts.Campaign(kind, language, headline, headline, "", caption, "", None,
+                                   report_image=image, report_source=(at.isoformat(), edition))
 
 
 # Without a configured sequence the stages keep their old order: app, markets, copy, referral.
@@ -318,6 +319,7 @@ def packed(campaign, rotation):
                        "expires": campaign.expires, "rotation": rotation,
                        **({"story_text": campaign.story_text} if campaign.story_text else {}),
                        **({"report_image": campaign.report_image} if campaign.report_image else {}),
+                       **({"report_source": campaign.report_source} if campaign.report_source else {}),
                        **({"destination": campaign.destination} if campaign.destination else {}),
                        **({"channel_only": True} if campaign.channel_only else {}),
                        **({"audience": campaign.audience} if campaign.audience else {}),
@@ -329,6 +331,8 @@ def unpack(post):
     date = payload.pop("date", None)
     rotation = payload.pop("rotation")
     caption = post["body"]
+    if payload.get("report_source"):
+        payload["report_source"] = tuple(payload["report_source"])
     if payload.get("report_image"):
         caption = caption.removeprefix("Учебный пример · симуляция\n\n").removeprefix(
             "Training example · simulation\n\n",
