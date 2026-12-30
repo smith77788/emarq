@@ -677,6 +677,40 @@ def test_queued_edition_uses_clean_public_copy(request):
 
 
 @pytest.mark.asyncio
+async def test_queued_weekly_report_can_render_in_english_without_translation_provider(request, monkeypatch):
+    request.getfixturevalue("oauth")
+    from bot.editor import channel_examples, channel_funnel, publication_locale, service
+    from bot.services import translate
+
+    rendered = {}
+
+    def render(summary, path, language, **_):
+        rendered[language] = summary
+        path.write_bytes(language.encode())
+
+    unavailable = AsyncMock(return_value=None)
+    monkeypatch.setattr(translate, "editorial", unavailable)
+    monkeypatch.setattr(channel_examples.channel_cards, "render_day", render)
+    at = datetime(2026, 12, 29, 18, 30, tzinfo=timezone.utc)
+    report = await channel_funnel.report_campaign("weekstats", "ru", at, 17)
+    post = {"body": report.caption, "media_id": channel_funnel.packed(report, 99)}
+    queued, rotation = channel_funnel.unpack(post)
+    english = await publication_locale.localize(queued, "en", rotation)
+
+    assert english is not None and english.language == "en"
+    assert english.caption != queued.caption
+    assert rendered["ru"] == rendered["en"]
+    assert service.campaign_images(english, rotation) == [b"en"]
+    unavailable.assert_not_awaited()
+
+    # Older rows with only an image still use the existing translation pathway.
+    from dataclasses import replace
+
+    assert await publication_locale.localize(replace(queued, report_source=None), "en", rotation) is None
+    unavailable.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_channel_program_keeps_report_snapshot_for_manual_review(request, monkeypatch, tmp_path):
     mint = request.getfixturevalue("oauth")
     from bot import admin_access

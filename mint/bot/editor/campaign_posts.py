@@ -118,6 +118,7 @@ class Campaign:
     audience: str | None = None
     # Fresh-banner posts (editor/rich_posts.py): banner seed, art, the section the button opens.
     rich: dict | None = None
+    report_source: tuple[str, int] | None = None
 
 
 def field(body, key, limit, *, required=True):
