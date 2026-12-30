@@ -40,6 +40,7 @@ class Resilience(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         pd._pause_until = 0
         pd._render_broken_until = 0
+        pd._render_alerted = False
         push_health.reset()
         await db.init_db()
 
@@ -126,6 +127,44 @@ class Resilience(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(kinds, [(1, "result"), (1, "promo"), (2, "promo")])
         self.assertGreater(pd.render_paused_until(), time.time())
         self.assertEqual(pd._pause_until, 0)
+
+    async def test_render_failure_alerts_owner_once_and_recovery_once(self):
+        from bot.autopilot import core
+        bot = fake_bot()
+        alert = AsyncMock(return_value=True)
+        real = pd._deliver
+
+        async def deliver(b, c, kind, *a):
+            if kind == "promo":
+                return True
+            return await real(b, c, kind, *a)
+
+        def boom(*_a, **_k):
+            raise RuntimeError("Executable doesn't exist at <path>")
+
+        try:
+            with patch.object(core, "alert", alert), patch("bot.services.result_shot_mobile.render", boom):
+                await self.run_tick(bot, [lead(1, base_last="channel")], [patch.object(pd, "_deliver", deliver)])
+                pd._render_broken_until = 0        # пауза прошла, а Chromium так и нет
+                await self.run_tick(bot, [lead(2, base_last="channel")], [patch.object(pd, "_deliver", deliver)])
+            self.assertEqual(alert.await_count, 1)          # одно оповещение на поломку, а не на каждую паузу
+            key, text = alert.await_args.args
+            self.assertEqual(key, "render-broken")
+            self.assertIn("&lt;path&gt;", text)              # текст исключения экранирован для HTML
+            self.assertIn("/pushdiag", text)
+
+            pd._render_broken_until = 0
+            pd._result_cache.clear()
+            ok = lambda img, **_k: (img, "EUR/USD", 3, 12)   # noqa: E731
+            with patch.object(core, "alert", alert), patch("bot.services.result_shot_mobile.render", ok), \
+                    patch("bot.services.result_push_texts.caption", return_value="cap"):
+                sent = await self.run_tick(bot, [lead(3, base_last="channel")], [patch.object(pd, "_deliver", deliver)])
+            self.assertEqual(sent, 1)
+            self.assertEqual(alert.await_count, 2)
+            self.assertEqual(alert.await_args.args[0], "render-ok")
+            self.assertFalse(pd._render_alerted)
+        finally:
+            pd._result_cache.clear()           # удачный кадр не должен перейти в другие тесты
 
     def test_pick_without_results(self):
         c = lead(1, base_last="channel")

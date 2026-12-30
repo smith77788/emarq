@@ -24,6 +24,7 @@
 from __future__ import annotations
 
 import asyncio
+import html
 import logging
 import time
 from datetime import datetime, timedelta, timezone
@@ -57,6 +58,7 @@ BREAKER_PAUSE_S = 10 * 60
 _pause_until = 0
 RENDER_RETRY_S = 30 * 60    # картинка «итоги дня» не собралась (нет Chromium и т.п.) → резы молчат столько
 _render_broken_until = 0
+_render_alerted = False   # владелец уже знает, что картинка «итоги дня» не собирается; сброс — после удачной сборки
 _UTC = timezone.utc
 # Предохранитель считает только сбои связи с Telegram. Ошибка у нас (нет файла, не собралась
 # картинка) — не «Telegram лёг»: раньше 5 таких подряд ставили на паузу ВЕСЬ диспетчер.
@@ -156,6 +158,28 @@ def pick(c: dict, local_day: str, now: int, cooldown_s: int, low_max: int,
     return onetime[0] if onetime else None
 
 
+async def _alert_render(broken: bool, detail: str = "") -> None:
+    """Сказать владельцу один раз, что картинка «итоги дня» перестала собираться, и один раз, что снова собирается.
+
+    Раньше поломка была видна только в /pushdiag: пуши с итогами молча вставали на паузу снова и снова.
+    """
+    global _render_alerted
+    if broken == _render_alerted:
+        return
+    _render_alerted = broken
+    try:
+        from bot.autopilot import core
+        if broken:
+            text = (f"Картинка «итоги дня» не собирается, пуши с итогами встают на паузу по {RENDER_RETRY_S // 60} мин, "
+                    f"лиды пока получают другие пуши.\nПричина: <code>{html.escape(detail[:300])}</code>\n"
+                    "Подробности: /pushdiag")
+            await core.alert("render-broken", text)
+        else:
+            await core.alert("render-ok", "Картинка «итоги дня» снова собирается, пуши с итогами идут.")
+    except Exception as exc:  # noqa: BLE001 — оповещение не должно ронять рассылку
+        logger.warning("push dispatch: render alert failed: %s", exc)
+
+
 # ── отправители ────────────────────────────────────────────────────────────────
 _result_cache: dict[tuple[str, str, int], dict] = {}
 _channel_fid: dict[int, str] = {}
@@ -181,6 +205,8 @@ async def _send_result(bot: Bot, c: dict, tz_name: str, local_now: datetime) -> 
             raise RenderUnavailable(f"{type(exc).__name__}: {exc}") from exc
         ent = {"path": path, "pair": pair, "cyc": cyc, "total": total, "fid": None}
         _result_cache[key] = ent
+        if _render_alerted:
+            await _alert_render(False)
     # кнопки и хвост — по стадии лида (ШЕФ 26.11): не прошёл прогон → на прогон, не на регу;
     # зарег без депа → демо-автотрейд + депозит; задепал → вернуться в автотрейд
     from bot.services import base_push_texts as bp
@@ -303,6 +329,7 @@ async def _tick(bot: Bot) -> int:
                          RENDER_RETRY_S // 60, exc)
             push_health.note_error("push_dispatch", f"result: картинка не собралась: {exc}")
             push_health.note("push_dispatch", "render", f"резы на паузе до {_hhmm(_render_broken_until)}")
+            await _alert_render(True, str(exc))
             kind = pick(c, day, now, wheel.COOLDOWN_SEC, db.MINTS_LOW_MAX, allow_result=False)
             if kind is None:
                 continue

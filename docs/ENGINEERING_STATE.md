@@ -64,6 +64,9 @@ replace stale lines instead of appending history).
 
 ## Decisions log (latest first)
 
+- 2026-12-30 (2): when the result card stops rendering, push_dispatch tells the owners once through the autopilot
+  alert (reason + /pushdiag) and once more when it renders again; before, the breakage was visible only in /pushdiag.
+
 - 2026-12-30: Railway build installs Playwright's headless Chromium (`nixpacks.toml` build phase,
   `--with-deps --only-shell`); before this the image had the playwright package but no browser, so result cards
   could not render on Railway (see 2026-12-22). Contract test `tests/test_deploy_chromium.py`. The Nixpacks build
