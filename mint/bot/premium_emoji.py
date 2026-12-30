@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from io import BytesIO
 import time
 import unicodedata
 
@@ -164,6 +165,26 @@ _pack: dict[str, tuple[str, ...]] = {}
 _refresh_after = 0.0
 _refresh_lock = asyncio.Lock()
 
+# The owner's 30 Dec screenshot shows the Binodex set in eight columns.
+# The set actually associates only four generic fallback glyphs with its
+# artwork. These are zero-based positions of clearly identifiable symbols
+# in that pictured layout, NOT invented Telegram ids.
+# Keep direct matches first; do not use arbitrary brand marks as semantics.
+_VISUAL_READ_TIMEOUT = 6.0
+_VISUAL_LAYOUT_GLYPHS = frozenset({"⚡", "🔥", "❤", "💎"})
+_VISUAL_SLOTS = {
+    32: ("check", ("✅", "✔", "☑")),             # row 5, user's reported case first
+    6: ("chart", ("📈",)),                      # row 1
+    24: ("speaker", ("📣", "📢")),              # row 4
+    26: ("star", ("⭐",)),
+    27: ("dollar", ("💲",)),
+    29: ("link", ("🔗",)),
+    30: ("bell", ("🔔",)),
+    31: ("exclamation", ("❗",)),
+    33: ("question", ("❓",)),
+    37: ("rocket", ("🚀",)),
+}
+
 
 def _glyph(value: str) -> str:
     return value.replace("\ufe0f", "").replace("\ufe0e", "")
@@ -183,6 +204,15 @@ def _simple_emoji(value: object) -> bool:
             or char in {_glyph(glyph) for glyph in ALLOWED.values()}))
 
 
+def _sticker_icon(sticker) -> str | None:
+    icon = getattr(sticker, "custom_emoji_id", None)
+    if (getattr(sticker, "type", None) == "custom_emoji"
+            and isinstance(icon, str) and icon.isascii() and icon.isdigit()
+            and 1 <= len(icon) <= 20 and int(icon) != 0):
+        return icon
+    return None
+
+
 def parse_brand_set(sticker_set) -> dict[str, tuple[str, ...]]:
     if (str(getattr(sticker_set, "name", "")).casefold() != BRAND_SET
             or getattr(sticker_set, "sticker_type", None) != "custom_emoji"):
@@ -193,15 +223,77 @@ def parse_brand_set(sticker_set) -> dict[str, tuple[str, ...]]:
     found: dict[str, list[str]] = {}
     for sticker in stickers:
         glyph = getattr(sticker, "emoji", None)
-        icon = getattr(sticker, "custom_emoji_id", None)
-        if (getattr(sticker, "type", None) != "custom_emoji" or not _simple_emoji(glyph)
-                or not isinstance(icon, str) or not icon.isascii() or not icon.isdigit()
-                or not 1 <= len(icon) <= 20 or int(icon) == 0):
+        icon = _sticker_icon(sticker)
+        if not _simple_emoji(glyph) or icon is None:
             continue
         key = _glyph(glyph)
         if icon not in found.setdefault(key, []):
             found[key].append(icon)
     return {key: tuple(ids) for key, ids in found.items()}
+
+
+async def _visual_aliases(bot, sticker_set, direct: dict[str, tuple[str, ...]]) -> dict[str, tuple[str, ...]]:
+    """Use screenshot positions only as candidate hints, not proof of identity.
+
+    A reordering or replacement can have the same generic association labels.
+    Each missing glyph requires a match to the owner's visual silhouette from
+    the actual public Telegram thumbnail. No matching thumbnail: no alias.
+    """
+    stickers = sticker_set.stickers
+    if (str(getattr(sticker_set, "title", "")).strip().casefold() != BRAND_SET
+            or set(direct) != _VISUAL_LAYOUT_GLYPHS
+            or not 40 <= len(stickers) <= 200
+            or not callable(getattr(bot, "download", None))):
+        return {}
+    ids = tuple(_sticker_icon(sticker) for sticker in stickers)
+    if any(icon is None for icon in ids) or len(set(ids)) != len(ids):
+        return {}
+
+    from bot.brand_visuals import confirmed_visual
+
+    semaphore = asyncio.Semaphore(3)
+
+    class BoundedBuffer(BytesIO):
+        def write(self, data):
+            if self.tell() + len(data) > 256 * 1024:
+                raise ValueError("visual thumbnail exceeds size limit")
+            return super().write(data)
+
+    async def confirm(position, shape, glyphs):
+        aliases = [glyph for glyph in glyphs if glyph not in direct]
+        if not aliases:
+            return {}
+        try:
+            sticker = stickers[position]
+            thumb = getattr(sticker, "thumbnail", None)
+            if thumb is None and not getattr(sticker, "is_animated", True) and not getattr(sticker, "is_video", True):
+                thumb = sticker
+            size = getattr(thumb, "file_size", None)
+            if thumb is None or (size is not None and size > 256 * 1024):
+                return {}
+            async with semaphore:
+                buffer = BoundedBuffer()
+                await bot.download(thumb, destination=buffer, timeout=2)
+            if confirmed_visual(buffer.getvalue(), shape):
+                return {glyph: (ids[position],) for glyph in aliases}
+        except Exception:
+            # Public artwork read failed; never log credentials, file ids or
+            # invent a visual correspondence. The exact metadata still works.
+            return {}
+        return {}
+
+    tasks = [asyncio.create_task(confirm(position, shape, glyphs))
+             for position, (shape, glyphs) in _VISUAL_SLOTS.items()]
+    try:
+        done, _ = await asyncio.wait(tasks, timeout=_VISUAL_READ_TIMEOUT)
+        # A slow unrelated icon must not discard an already verified check.
+        return {glyph: icons for task in done for glyph, icons in task.result().items()}
+    finally:
+        pending = [task for task in tasks if not task.done()]
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
 
 
 async def refresh_brand_pack(bot) -> bool:
@@ -230,9 +322,14 @@ async def refresh_brand_pack(bot) -> bool:
             _refresh_after = time.monotonic() + _RETRY_TTL
             logger.warning("Binodex emoji set unavailable; using existing emoji")
             return False
+        # Make exact Telegram associations available immediately; ordinary
+        # concurrent sends never wait behind the optional artwork checks.
         _pack = pack
         _refresh_after = time.monotonic() + _PACK_TTL
-        logger.info("Binodex emoji set verified: %d glyphs (%s)", len(pack), " ".join(pack))
+        aliases = await _visual_aliases(bot, receipt, pack)
+        _pack = pack | aliases
+        logger.info("Binodex emoji set verified: %d glyphs (%s); visual aliases=%d (%s)",
+                    len(pack), " ".join(pack), len(aliases), " ".join(sorted(aliases)))
         return True
 
 

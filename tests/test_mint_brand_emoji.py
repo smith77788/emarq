@@ -643,3 +643,275 @@ async def test_editor_rich_receipt_keeps_original_pack_across_send(request, monk
     bot.send_rich_message.assert_awaited_once()
     assert pe.verified_brand_ids() == {b}
     assert "channel post 65 rich requested=1 retained=1" in caplog.text
+
+
+def visual_fixture(*, title="Binodex", reverse=False, short=False, duplicate=False):
+    """Synthetic API receipt with the four association labels observed in production."""
+    labels = ("⚡", "🔥", "❤️", "💎")
+    pairs = [(labels[i % 4], str(8000000000000000000 + i)) for i in range(42)]
+    if reverse:
+        pairs[16], pairs[32] = pairs[32], pairs[16]
+    if duplicate:
+        pairs[32] = (pairs[32][0], pairs[16][1])
+    from aiogram.types import PhotoSize
+
+    fixture = pack(*(pairs[:8] if short else pairs))
+    stickers = []
+    for sticker in fixture.stickers:
+        original_position = int(sticker.custom_emoji_id) - 8000000000000000000
+        thumb = PhotoSize(file_id=f"thumb-{original_position}", file_unique_id=f"thumb-unique-{original_position}",
+                          width=100, height=100)
+        stickers.append(sticker.model_copy(update={"thumbnail": thumb}))
+    return fixture.model_copy(update={"title": title, "stickers": stickers})
+
+
+def visual_bytes(position):
+    """Synthetic static thumbnail matching the public reference silhouette."""
+    from io import BytesIO
+
+    from PIL import Image
+    from bot import premium_emoji as pe
+    from bot.brand_visuals import REFERENCE
+
+    shape = pe._VISUAL_SLOTS.get(position, ("check_badge", ()))[0]
+    ratio, rows = REFERENCE[shape]
+    mask = Image.new("RGBA", (24, 24))
+    mask.putdata([(77, 223, 172, 255) if int(rows[y*6:y*6+6], 16) & (1 << x)
+                  else (0, 0, 0, 0) for y in range(24) for x in range(24)])
+    resized = mask.resize((max(8, round(96 * ratio / 100)), 96), Image.Resampling.NEAREST)
+    output = BytesIO()
+    resized.save(output, format="PNG")
+    return output.getvalue()
+
+
+async def visual_download(thumb, *, destination, timeout):
+    assert timeout == 2
+    destination.write(visual_bytes(int(thumb.file_id.split("-")[-1])))
+    destination.seek(0)
+    return destination
+
+
+def visual_bot(receipt):
+    return SimpleNamespace(get_sticker_set=AsyncMock(return_value=receipt),
+                           download=AsyncMock(side_effect=visual_download))
+
+
+@pytest.mark.asyncio
+async def test_brand_visual_check_works_when_set_uses_generic_association_labels(request, monkeypatch):
+    request.getfixturevalue("oauth")
+    from bot import premium_emoji as pe
+    from bot.services import channel_copy as copy
+
+    receipt = visual_fixture()
+    bot = visual_bot(receipt)
+    assert await pe.refresh_brand_pack(bot)
+    expected = receipt.stickers[32].custom_emoji_id
+    assert pe.brand_id_for_glyph("✅") == expected
+    assert pe.brand_id_for_glyph("✔️") == expected
+    assert pe.brand_id_for_glyph("☑️") == expected
+    # Other clearly identifiable icons from the owner's visible layout.
+    assert pe.brand_id_for_glyph("📈") == receipt.stickers[6].custom_emoji_id
+    assert pe.brand_id_for_glyph("🚀") == receipt.stickers[37].custom_emoji_id
+    assert pe.brand_id_for_glyph("🔗") == receipt.stickers[29].custom_emoji_id
+    assert pe.brand_id_for_glyph("❌") is None
+    caption = copy.premium("⚡ Заголовок\n✅ Первый пункт\n✅ Второй пункт\n✅ Третий пункт", brand_only=True)
+    assert caption.count(f'<tg-emoji emoji-id="{expected}">✅</tg-emoji>') == 3
+    assert f'emoji-id="{receipt.stickers[0].custom_emoji_id}"' in caption
+    assert copy.split_icon("✅ Готово", brand_only=True) == ("Готово", expected)
+    assert copy.premium("<code>✅</code> <a href=\"https://example.invalid\">✅</a>", brand_only=True) == '<code>✅</code> <a href="https://example.invalid">✅</a>'
+    assert pe.verified_brand_ids() == frozenset(s.custom_emoji_id for s in receipt.stickers)
+    bot.get_sticker_set.assert_awaited_once_with("binodex")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fixture_args", [{"short": True}, {"duplicate": True}, {"title": "Another visual layout"}])
+async def test_visual_aliases_do_not_guess_on_unverified_layout(request, fixture_args):
+    request.getfixturevalue("oauth")
+    from bot import premium_emoji as pe
+
+    bot = visual_bot(visual_fixture(**fixture_args))
+    assert await pe.refresh_brand_pack(bot)
+    assert pe.brand_id_for_glyph("✅") is None
+    assert pe.brand_id_for_glyph("⚡") is not None
+
+
+@pytest.mark.asyncio
+async def test_visual_aliases_retire_when_verified_sticker_order_changes(request, monkeypatch):
+    request.getfixturevalue("oauth")
+    from bot import premium_emoji as pe
+
+    get_set = AsyncMock(side_effect=[visual_fixture(), visual_fixture(), visual_fixture(reverse=True), visual_fixture()])
+    bot = SimpleNamespace(get_sticker_set=get_set, download=AsyncMock(side_effect=visual_download))
+    assert await pe.refresh_brand_pack(bot)
+    first = pe.brand_id_for_glyph("✅")
+    assert first is not None
+    monkeypatch.setattr(pe, "_refresh_after", 0)
+    assert await pe.refresh_brand_pack(bot)
+    assert pe.brand_id_for_glyph("✅") == first
+    monkeypatch.setattr(pe, "_refresh_after", 0)
+    assert await pe.refresh_brand_pack(bot)
+    assert pe.brand_id_for_glyph("✅") is None
+    assert pe.brand_id_for_glyph("🔥") is not None
+    # Restoring the verified artwork restores aliases, not merely its position.
+    monkeypatch.setattr(pe, "_refresh_after", 0)
+    assert await pe.refresh_brand_pack(bot)
+    assert pe.brand_id_for_glyph("✅") == first
+
+
+@pytest.mark.asyncio
+async def test_fresh_process_reordered_set_and_missing_thumbnail_never_guess(request, monkeypatch):
+    request.getfixturevalue("oauth")
+    from bot import premium_emoji as pe
+
+    bot = visual_bot(visual_fixture(reverse=True))
+    assert await pe.refresh_brand_pack(bot)
+    assert pe.brand_id_for_glyph("✅") is None
+    assert pe.brand_id_for_glyph("🔗") is not None
+    monkeypatch.setattr(pe, "_refresh_after", 0)
+    bot.get_sticker_set.return_value = visual_fixture()
+    bot.download.side_effect = RuntimeError("synthetic unavailable thumbnail")
+    assert await pe.refresh_brand_pack(bot)
+    assert pe.brand_id_for_glyph("✅") is None
+    assert pe.brand_id_for_glyph("⚡") is not None
+
+
+@pytest.mark.asyncio
+async def test_visual_alias_is_verified_even_if_sticker_has_no_association(request):
+    request.getfixturevalue("oauth")
+    from bot import premium_emoji as pe
+
+    receipt = visual_fixture()
+    stickers = list(receipt.stickers)
+    expected = stickers[32].custom_emoji_id
+    stickers[32] = stickers[32].model_copy(update={"emoji": None})
+    receipt = receipt.model_copy(update={"stickers": stickers})
+    assert await pe.refresh_brand_pack(visual_bot(receipt))
+    assert pe.brand_id_for_glyph("✅") == expected
+    assert expected in pe.verified_brand_ids()
+
+
+@pytest.mark.asyncio
+async def test_visual_layout_reaches_real_sender_wire_without_publishing(request, monkeypatch):
+    """Real aiogram multipart transport, fake localhost Telegram only."""
+    mint = request.getfixturevalue("oauth")
+    from aiohttp import web
+    from aiohttp.test_utils import TestServer
+    from aiogram import Bot
+    from aiogram.client.telegram import TelegramAPIServer
+    from aiogram.client.default import DefaultBotProperties
+    from aiogram.client.session.aiohttp import AiohttpSession
+    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+    from bot.editor import campaign_posts, service
+    from bot.middleware.brand_emoji import BrandEmojiMiddleware
+
+    monkeypatch.setattr(mint.settings, "bot_public_url", "https://t.me/FixtureMINTBot")
+    monkeypatch.setattr(mint.settings, "channel_premium_emoji", True)
+    fixture = visual_fixture()
+    check_id = fixture.stickers[32].custom_emoji_id
+    calls = []
+
+    async def telegram(req):
+        method = req.match_info["method"].lower()
+        fields = await req.post() if req.content_type != "application/json" else await req.json()
+        calls.append((method, {k: v for k, v in fields.items() if isinstance(v, str)}))
+        if method == "getstickerset":
+            assert fields["name"] == "binodex"
+            return web.json_response({"ok": True, "result": fixture.model_dump(mode="json", exclude_none=True)})
+        if method == "getfile":
+            index = int(fields["file_id"].split("-")[-1])
+            return web.json_response({"ok": True, "result": {"file_id": fields["file_id"],
+                "file_unique_id": fields["file_id"], "file_path": f"visual/{index}.png"}})
+        assert method in ("sendphoto", "sendmessage")
+        result = {"message_id": len(calls), "date": 1, "chat": {"id": 100, "type": "private"}}
+        if method == "sendphoto":
+            result.update({"caption": "⚡ Проверка\n✅ Первый\n✅ Второй\n✅ Третий",
+                           "photo": [{"file_id": "synthetic", "file_unique_id": "synthetic", "width": 1, "height": 1}]})
+        else:
+            result["text"] = "✅ Готово"
+        return web.json_response({"ok": True, "result": result})
+
+    async def artwork(req):
+        index = int(req.match_info["index"])
+        return web.Response(body=visual_bytes(index), content_type="image/png")
+
+    app = web.Application()
+    app.router.add_post("/bot{token}/{method}", telegram)
+    app.router.add_get("/file/bot{token}/visual/{index}.png", artwork)
+    async with TestServer(app) as server:
+        session = AiohttpSession(api=TelegramAPIServer.from_base(str(server.make_url("/")).rstrip("/")))
+        session.middleware(BrandEmojiMiddleware())
+        async with Bot("123456789:fixture-not-real-token", session=session,
+                       default=DefaultBotProperties(parse_mode="HTML")) as bot:
+            campaign = campaign_posts.Campaign("feature", "ru", "⚡ Проверка", "", "",
+                                              "⚡ Проверка\n✅ Первый\n✅ Второй\n✅ Третий", "", None)
+            keyboard = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+                text="✅ Готово", url="https://example.invalid")]])
+            await service.send_campaign(bot, 100, 1, campaign, [b"fixture"], reply_markup=keyboard)
+            await bot.send_message(100, "✅ Готово")
+    assert [method for method, _ in calls if method in ("getstickerset", "sendphoto", "sendmessage")] == ["getstickerset", "sendphoto", "sendmessage"]
+    photo = next(body for method, body in calls if method == "sendphoto")
+    text = next(body for method, body in calls if method == "sendmessage")
+    assert photo["caption"].count(f'<tg-emoji emoji-id="{check_id}">✅</tg-emoji>') == 3
+    assert check_id in photo["reply_markup"]
+    assert text["text"] == f'<tg-emoji emoji-id="{check_id}">✅</tg-emoji> Готово'
+
+
+@pytest.mark.asyncio
+async def test_visual_read_timeout_keeps_only_completed_confirmations(request, monkeypatch):
+    import asyncio
+
+    request.getfixturevalue("oauth")
+    from bot import premium_emoji as pe
+
+    async def limited_download(thumb, *, destination, timeout):
+        if thumb.file_id == "thumb-32":
+            return await visual_download(thumb, destination=destination, timeout=timeout)
+        await asyncio.sleep(60)
+
+    bot = visual_bot(visual_fixture())
+    bot.download.side_effect = limited_download
+    monkeypatch.setattr(pe, "_VISUAL_READ_TIMEOUT", 0.15)
+    assert await pe.refresh_brand_pack(bot)
+    assert pe.brand_id_for_glyph("✅") == visual_fixture().stickers[32].custom_emoji_id
+    assert pe.brand_id_for_glyph("🚀") is None
+    assert pe.brand_id_for_glyph("⚡") is not None
+
+
+def test_visual_shape_distinguishes_the_check_from_a_badge(request):
+    request.getfixturevalue("oauth")
+    from bot.brand_visuals import confirmed_visual
+
+    assert confirmed_visual(visual_bytes(32), "check")
+    assert not confirmed_visual(visual_bytes(16), "check")
+    assert not confirmed_visual(visual_bytes(6), "check")
+    assert not confirmed_visual(b"not a thumbnail", "check")
+    assert not confirmed_visual(b"x" * (256 * 1024 + 1), "check")
+
+
+@pytest.mark.asyncio
+async def test_concurrent_message_can_use_direct_pack_while_visual_reads_pending(request):
+    import asyncio
+
+    request.getfixturevalue("oauth")
+    from bot import premium_emoji as pe
+
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def delayed_download(thumb, *, destination, timeout):
+        entered.set()
+        await release.wait()
+        return await visual_download(thumb, destination=destination, timeout=timeout)
+
+    bot = visual_bot(visual_fixture())
+    bot.download.side_effect = delayed_download
+    first = asyncio.create_task(pe.refresh_brand_pack(bot))
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=1)
+        assert await asyncio.wait_for(pe.refresh_brand_pack(bot), timeout=0.1)
+        assert pe.brand_id_for_glyph("⚡") is not None
+        assert pe.brand_id_for_glyph("✅") is None
+    finally:
+        release.set()
+        assert await first
+    assert pe.brand_id_for_glyph("✅") == visual_fixture().stickers[32].custom_emoji_id
