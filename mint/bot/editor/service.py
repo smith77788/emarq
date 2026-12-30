@@ -346,10 +346,15 @@ def _log_brand_receipt(scope, post_id, kind, requested, retained):
              scope, post_id, kind, requested, retained)
 
 
-def _note_brand_receipt(sent, scope, post_id, *, ids, caption="", story=None, keyboard=None):
+def _note_brand_receipt(sent, post_id, *, ids, caption="", story=None, keyboard=None):
     """Count requested IDs retained in the API receipt, not client rendering or text positions."""
     if not isinstance(sent, Message):
         return
+    # Negative IDs identify both groups/supergroups and channels. Only the
+    # accepted Telegram Message can establish the actual destination type.
+    scope = str(sent.chat.type)
+    if scope not in {"private", "group", "supergroup", "channel"}:
+        scope = "unknown"
     if story is not None:
         requested = _rich_emoji_ids(story)
         rendered = sent.rich_message
@@ -388,7 +393,6 @@ async def send_campaign(bot, chat_id, post_id, campaign, pictures, *, reply_mark
 
     branded = premium_on()
     verified = False
-    scope = "bot" if isinstance(chat_id, int) and chat_id > 0 else "channel"
     if branded:
         from bot.premium_emoji import refresh_brand_pack
 
@@ -402,7 +406,7 @@ async def send_campaign(bot, chat_id, post_id, campaign, pictures, *, reply_mark
         for story in stories:
             try:
                 sent = await bot.send_rich_message(chat_id=chat_id, rich_message=story, **kwargs)
-                _note_brand_receipt(sent, scope, post_id, ids=ids, story=premium_story)
+                _note_brand_receipt(sent, post_id, ids=ids, story=premium_story)
                 return sent
             except TelegramNotFound:
                 break
@@ -435,7 +439,7 @@ async def send_campaign(bot, chat_id, post_id, campaign, pictures, *, reply_mark
                 chat_id=chat_id, photo=photo, caption=caption, parse_mode="HTML", reply_markup=markup,
                 show_caption_above_media=campaign_posts.caption_above_media(campaign) or None,
             )
-            _note_brand_receipt(sent, scope, post_id, ids=ids, caption=variants[0][0], keyboard=variants[0][1])
+            _note_brand_receipt(sent, post_id, ids=ids, caption=variants[0][0], keyboard=variants[0][1])
             return sent
         except TelegramBadRequest as exc:
             if index == len(variants) - 1:
@@ -446,7 +450,8 @@ async def send_campaign(bot, chat_id, post_id, campaign, pictures, *, reply_mark
             button_rejected = any(word in error for word in ("button", "reply markup", "icon_custom_emoji_id"))
             if markup != plain_keyboard and caption != plain_caption and button_rejected:
                 variants.insert(index + 1, (caption, plain_keyboard))
-            log.info("Editorial emoji fallback for %s post %s (button rejected: %s)", scope, post_id, button_rejected)
+            log.info("Editorial emoji fallback for post %s (chat type unverified, button rejected: %s)",
+                     post_id, button_rejected)
     raise RuntimeError("unreachable")
 
 
