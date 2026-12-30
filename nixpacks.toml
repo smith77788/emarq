@@ -1,2 +1,10 @@
 [phases.setup]
 aptPkgs = ["...", "libcairo2", "fonts-noto-core", "fonts-noto-cjk"]
+
+# Result cards, "итоги дня" pushes and channel result posts are rendered by headless Chromium through
+# Playwright (`p.chromium.launch()` → chromium_headless_shell). Without this step the image has the
+# playwright package but no browser, every render raises "Executable doesn't exist" and push_dispatch
+# pauses result pushes for 30 minutes at a time. `--with-deps` installs the shared libraries Chromium
+# needs with apt; the browser revision follows the playwright pin in requirements.txt.
+[phases.build]
+cmds = ["...", "python -m playwright install --with-deps --only-shell chromium"]
