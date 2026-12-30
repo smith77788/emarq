@@ -711,12 +711,18 @@ async def test_brand_visual_check_works_when_set_uses_generic_association_labels
     assert pe.brand_id_for_glyph("☑️") == expected
     # Other clearly identifiable icons from the owner's visible layout.
     assert pe.brand_id_for_glyph("📈") == receipt.stickers[6].custom_emoji_id
+    assert pe.brand_id_for_glyph("📊") == receipt.stickers[6].custom_emoji_id
+    assert pe.brand_id_for_glyph("🌍") == receipt.stickers[13].custom_emoji_id
     assert pe.brand_id_for_glyph("🚀") == receipt.stickers[37].custom_emoji_id
     assert pe.brand_id_for_glyph("🔗") == receipt.stickers[29].custom_emoji_id
+    assert pe.brand_id_for_glyph("🔑") == receipt.stickers[17].custom_emoji_id
+    assert pe.brand_id_for_glyph("🔓") == receipt.stickers[28].custom_emoji_id
+    assert pe.brand_id_for_glyph("🔥") == receipt.stickers[34].custom_emoji_id
     assert pe.brand_id_for_glyph("❌") is None
-    caption = copy.premium("⚡ Заголовок\n✅ Первый пункт\n✅ Второй пункт\n✅ Третий пункт", brand_only=True)
+    caption = copy.premium("⚡ 📈 Опционы в BinoDex App\n✅ Первый пункт\n✅ Второй пункт\n✅ Третий пункт", brand_only=True)
     assert caption.count(f'<tg-emoji emoji-id="{expected}">✅</tg-emoji>') == 3
-    assert f'emoji-id="{receipt.stickers[0].custom_emoji_id}"' in caption
+    assert f'<tg-emoji emoji-id="{receipt.stickers[6].custom_emoji_id}">📈</tg-emoji>' in caption
+    assert f'<tg-emoji emoji-id="{receipt.stickers[25].custom_emoji_id}">⚡</tg-emoji>' in caption
     assert copy.split_icon("✅ Готово", brand_only=True) == ("Готово", expected)
     assert copy.premium("<code>✅</code> <a href=\"https://example.invalid\">✅</a>", brand_only=True) == '<code>✅</code> <a href="https://example.invalid">✅</a>'
     assert pe.verified_brand_ids() == frozenset(s.custom_emoji_id for s in receipt.stickers)

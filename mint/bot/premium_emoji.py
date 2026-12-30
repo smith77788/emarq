@@ -169,20 +169,31 @@ _refresh_lock = asyncio.Lock()
 # The set actually associates only four generic fallback glyphs with its
 # artwork. These are zero-based positions of clearly identifiable symbols
 # in that pictured layout, NOT invented Telegram ids.
-# Keep direct matches first; do not use arbitrary brand marks as semantics.
+# When the generic metadata labels a different drawing, prefer the verified artwork.
 _VISUAL_READ_TIMEOUT = 6.0
 _VISUAL_LAYOUT_GLYPHS = frozenset({"⚡", "🔥", "❤", "💎"})
+_VISUAL_PREFER = frozenset({"⚡", "🔥"})
 _VISUAL_SLOTS = {
     32: ("check", ("✅", "✔", "☑")),             # row 5, user's reported case first
-    6: ("chart", ("📈",)),                      # row 1
+    6: ("chart", ("📈", "📊")),                    # row 1
+    13: ("globe", ("🌍", "🌎", "🌏", "🌐")),
+    37: ("rocket", ("🚀",)),
     24: ("speaker", ("📣", "📢")),              # row 4
+    25: ("bolt", ("⚡",)),
     26: ("star", ("⭐",)),
     27: ("dollar", ("💲",)),
     29: ("link", ("🔗",)),
     30: ("bell", ("🔔",)),
     31: ("exclamation", ("❗",)),
     33: ("question", ("❓",)),
-    37: ("rocket", ("🚀",)),
+    34: ("fire", ("🔥",)),
+    0: ("shield", ("🛡",)),
+    1: ("medal", ("🏅",)),
+    10: ("compass", ("🧭",)),
+    17: ("key", ("🔑", "🗝")),
+    23: ("window", ("🖥",)),
+    28: ("unlocked", ("🔓",)),
+    35: ("flag", ("🚩",)),
 }
 
 
@@ -260,7 +271,7 @@ async def _visual_aliases(bot, sticker_set, direct: dict[str, tuple[str, ...]]) 
             return super().write(data)
 
     async def confirm(position, shape, glyphs):
-        aliases = [glyph for glyph in glyphs if glyph not in direct]
+        aliases = [glyph for glyph in glyphs if glyph not in direct or glyph in _VISUAL_PREFER]
         if not aliases:
             return {}
         try:
@@ -327,7 +338,8 @@ async def refresh_brand_pack(bot) -> bool:
         _pack = pack
         _refresh_after = time.monotonic() + _PACK_TTL
         aliases = await _visual_aliases(bot, receipt, pack)
-        _pack = pack | aliases
+        _pack = pack | {glyph: icons + tuple(icon for icon in pack.get(glyph, ()) if icon not in icons)
+                        for glyph, icons in aliases.items()}
         logger.info("Binodex emoji set verified: %d glyphs (%s); visual aliases=%d (%s)",
                     len(pack), " ".join(pack), len(aliases), " ".join(sorted(aliases)))
         return True
