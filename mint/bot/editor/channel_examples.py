@@ -24,17 +24,16 @@ def _daily_trades(day: date) -> list[Trade]:
     # day must reproduce the same journal when a later report includes it again.
     rng = Random(f"mint:editorial-ledger:v1:{day.isoformat()}")
     asset_id = rng.choice(tuple(PAIRS))
-    count = rng.randint(3, 6)
+    count = rng.choice((3, 4, 5, 6, 10, 11))
     amount = Decimal(rng.choice((60, 100, 120, 150, 200, 250)))
     direction = rng.choice(("up", "down"))
     duration = rng.choice((15, 30))
     payout = rng.choice((82, 88, 90, 92, 95))
     refund_count = rng.choice((0, 0, 0, 1))
     decided = count - refund_count
-    # Require wins * payout > losses * 100 so each closed series grows the
-    # simulated balance. Choose and shuffle outcomes before computing any totals.
-    max_losses = (decided * payout - 1) // (100 + payout)
-    losses = rng.randint(0, max_losses)
+    # Allow at most one loss per ten decided trades, matching the card's
+    # win-rate denominator. Short series cannot contain a loss.
+    losses = rng.randint(0, decided // 10)
     win = dec(amount * payout / 100)
     outcomes = [win] * (decided - losses) + [-amount] * losses + [Decimal(0)] * refund_count
     rng.shuffle(outcomes)

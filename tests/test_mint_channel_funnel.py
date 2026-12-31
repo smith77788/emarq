@@ -50,6 +50,7 @@ def test_generated_reports_reconcile_series_day_and_week(monkeypatch):
     assert week.trades == [trade for day in days for trade in day.trades]
     for metric in ("net", "volume", "wins", "losses", "refunds", "n"):
         assert getattr(week, metric) == sum(getattr(day, metric) for day in days)
+    assert week.losses * 10 <= week.wins + week.losses
     points, _, tip = channel_cards._editorial_buckets(week, "ru", period)
     assert tip == "30 ДЕК"
     assert points[-1][1] == week.net
@@ -71,7 +72,9 @@ def test_generated_ledger_varies_and_grows_at_each_daily_close():
     days = [start + timedelta(days=i) for i in range(366)]
     summaries = [summarize(channel_examples._daily_trades(day), day=day.isoformat()) for day in days]
     assert all(s.net > 0 and s.curve[-1][1] == s.net for s in summaries)
-    assert any(s.losses for s in summaries)
+    assert all(s.losses * 10 <= s.wins + s.losses for s in summaries)
+    assert any(s.losses == 1 and s.wins == 9 for s in summaries)
+    assert any(s.n < 10 for s in summaries)
     assert any(s.refunds for s in summaries)
     assert len({s.net for s in summaries}) > 30
     for day in (date(2026, 3, 29), date(2026, 10, 25)):
