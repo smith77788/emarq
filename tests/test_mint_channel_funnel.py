@@ -10,6 +10,79 @@ from aiogram.methods import SendPhoto
 from test_mint_oauth_admit import oauth  # noqa: F401 - MINT module fixture
 
 
+@pytest.mark.usefixtures("oauth")
+def test_generated_reports_reconcile_series_day_and_week(monkeypatch):
+    from bot.editor import channel_examples
+    from bot.services import channel_cards, channel_copy
+    from bot.services.result_model import KYIV
+
+    reports = []
+
+    def render(summary, path, lang, *, chart_period=None, **kwargs):
+        reports.append((summary, chart_period, lang))
+        path.write_bytes(b"card")
+
+    monkeypatch.setattr(channel_cards, "render_series", render)
+    monkeypatch.setattr(channel_cards, "render_day", render)
+
+    at = datetime(2026, 12, 31, 20, 30, tzinfo=KYIV)
+    image, caption = channel_examples.make("weekstats", at, 1, "ru")
+    assert image == b"card"
+    week, period, _ = reports[-1]
+    assert period == (date(2026, 12, 24), date(2026, 12, 30))
+    assert "24.12–30.12" in caption
+    assert channel_copy.money(week.net, "ru", sign=True) in caption
+
+    days = []
+    for offset in range(7, 0, -1):
+        day = at - timedelta(days=offset)
+        channel_examples.make("series", day, 9, "en")
+        series, _, _ = reports[-1]
+        channel_examples.make("series", day.astimezone(timezone.utc), 17, "ru")
+        assert reports[-1][0].trades == series.trades
+        channel_examples.make("daystats", day + timedelta(days=1), 2, "ru")
+        daily, daily_period, _ = reports[-1]
+        assert series.trades == daily.trades
+        assert daily_period == (day.date(), day.date())
+        assert daily.net == series.net > 0
+        days.append(daily)
+
+    assert week.trades == [trade for day in days for trade in day.trades]
+    for metric in ("net", "volume", "wins", "losses", "refunds", "n"):
+        assert getattr(week, metric) == sum(getattr(day, metric) for day in days)
+    points, _, tip = channel_cards._editorial_buckets(week, "ru", period)
+    assert tip == "30 ДЕК"
+    assert points[-1][1] == week.net
+    assert [pnl for _, pnl in points[1:]] == [sum(day.net for day in days[:n]) for n in range(1, 8)]
+
+    channel_examples.make("series", at.replace(hour=2), 11, "ru")
+    assert reports[-1][0].trades == days[-1].trades
+    channel_examples.make("series", at, 11, "ru")
+    assert all(trade.id not in {t.id for t in week.trades} for trade in reports[-1][0].trades)
+
+
+@pytest.mark.usefixtures("oauth")
+def test_generated_ledger_varies_and_grows_at_each_daily_close():
+    from bot.editor import channel_examples
+    from bot.services import channel_cards
+    from bot.services.result_model import KYIV, summarize
+
+    start = date(2026, 1, 1)
+    days = [start + timedelta(days=i) for i in range(366)]
+    summaries = [summarize(channel_examples._daily_trades(day), day=day.isoformat()) for day in days]
+    assert all(s.net > 0 and s.curve[-1][1] == s.net for s in summaries)
+    assert any(s.losses for s in summaries)
+    assert any(s.refunds for s in summaries)
+    assert len({s.net for s in summaries}) > 30
+    for day in (date(2026, 3, 29), date(2026, 10, 25)):
+        daily = summaries[(day - start).days]
+        points, _, tip = channel_cards._editorial_buckets(daily, "en", (day, day))
+        last = datetime.fromtimestamp(points[-1][0], KYIV)
+        assert (last.date(), last.hour, last.minute, last.second) == (day, 23, 59, 59)
+        assert tip.startswith(str(day.day))
+        assert points[-1][1] == daily.net
+
+
 @pytest.mark.asyncio
 async def test_channel_funnel_claim_rotation_pause_and_attribution(request, monkeypatch, tmp_path):
     mint = request.getfixturevalue("oauth")

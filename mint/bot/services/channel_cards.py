@@ -20,7 +20,7 @@ Public API (paths in, path out; pure, safe to call from ``asyncio.to_thread``):
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
@@ -661,9 +661,32 @@ def _buckets(s: Summary, lang: str) -> tuple[list[tuple[float, Decimal]], list[t
     return pts, labels, tip
 
 
-def _chart(c: Canvas, s: Summary, gx0, gx1, dx0, dx1, gy_top, gy_bot, lang: str) -> None:
+def _editorial_buckets(s: Summary, lang: str, period: tuple[date, date]):
+    """Plot an inclusive Kyiv calendar period ending at its last included second."""
+    first, last = period
+    start = datetime.combine(first, time.min, KYIV).timestamp()
+    end = datetime.combine(last + timedelta(days=1), time.min, KYIV).timestamp()
+    if first == last:
+        edges = list(range(int(start) + 3600, int(end), 3600)) + [end - 1]
+        ticks = [start] + edges[5:-1:6]
+        labels = [(tick, datetime.fromtimestamp(tick, KYIV).strftime("%H:%M")) for tick in ticks]
+    else:
+        days = [first + timedelta(days=i) for i in range((last - first).days + 1)]
+        edges = [datetime.combine(day + timedelta(days=1), time.min, KYIV).timestamp() - 1 for day in days]
+        labels = [(edge, _date(datetime.combine(day, time.min), lang, year=False))
+                  for edge, day in zip(edges[::2], days[::2])]
+    points = [(start, Decimal(0))]
+    for edge in edges:
+        net = sum((trade.profit for trade in s.trades if start <= trade.close_ts <= edge), Decimal(0))
+        points.append((edge, net))
+    month = MONTHS.get(lang, MONTHS["en"])[last.month - 1].upper()
+    return points, labels, f"{last.day:02d} {month}"
+
+
+def _chart(c: Canvas, s: Summary, gx0, gx1, dx0, dx1, gy_top, gy_bot, lang: str,
+           period: tuple[date, date] | None = None) -> None:
     """Profit dynamics: dashed grid, top and $0 labels, smooth area line, end marker, tooltip."""
-    pts, x_labels, tip = _buckets(s, lang)
+    pts, x_labels, tip = _editorial_buckets(s, lang, period) if period else _buckets(s, lang)
     vals = [v for _, v in pts]
     hi = _nice_up(max(max(vals), Decimal(0)) * Decimal("1.25"))
     lo = -_nice_up(-min(vals) * Decimal("1.25")) if min(vals) < 0 else Decimal(0)
@@ -812,7 +835,8 @@ def _period_label(s: Summary, lang: str, now: datetime | None = None) -> str:
 
 def render_day(s: Summary, out: str | Path, lang: str = "en", *,
                pairs: dict[int, dict[str, Any]] | None = None, sample: bool = False,
-               now: datetime | None = None, editorial: bool = False) -> Path:
+               now: datetime | None = None, editorial: bool = False,
+               chart_period: tuple[date, date] | None = None) -> Path:
     """«Statistics»: product, period, account switch, profit dynamics chart and 8 tiles."""
     del pairs
     if not s.trades:
@@ -867,7 +891,8 @@ def render_day(s: Summary, out: str | Path, lang: str = "en", *,
     c.cap(cx0, chart_top + 210, tx["dynamics"], 400, 11.5, SWITCH_OFF)
     ncol = GREEN if s.net > 0 else RED if s.net < 0 else WHITE
     c.cap(cx0, chart_top + 229, usd(s.net, sign=True), 500, 19.5, ncol)
-    _chart(c, s, cx0, cx1 - 9, cx0 + 22.7, cx1 - 16.8, chart_top + 290.5, chart_top + 448.6, lang)
+    _chart(c, s, cx0, cx1 - 9, cx0 + 22.7, cx1 - 16.8, chart_top + 290.5, chart_top + 448.6, lang,
+           period=chart_period)
     # tiles: values exactly as the platform shows them (no sign on a profit, minus on a loss)
     gap = 8.1
     tw_ = (cx1 - cx0 - gap) / 2
