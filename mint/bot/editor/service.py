@@ -547,7 +547,12 @@ async def tick(bot, *, legacy=False, seed_legacy=False, now=None):
     if autopilot and autopilot["enabled"]:
         if not await admin_access.allowed(cfg["owner_id"], "owner"):
             return
-        await channel_funnel.enqueue_due({**cfg, "policy": autopilot}, autopilot["language"], now or datetime.now(timezone.utc))
+        try:
+            await channel_funnel.enqueue_due(
+                {**cfg, "policy": autopilot}, autopilot["language"], now or datetime.now(timezone.utc),
+            )
+        except Exception:
+            log.exception("Editorial slot generation failed")
     elif legacy:
         if seed_legacy:
             await seed()

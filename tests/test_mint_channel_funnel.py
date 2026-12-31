@@ -11,6 +11,46 @@ from test_mint_oauth_admit import oauth  # noqa: F401 - MINT module fixture
 
 
 @pytest.mark.asyncio
+async def test_generation_failure_does_not_block_an_already_queued_post(request, monkeypatch, tmp_path, caplog):
+    request.getfixturevalue("oauth")
+    from bot import admin_access
+    from bot.editor import channel_funnel, service, store
+    from bot.services import runtime_flags
+
+    now = datetime(2026, 12, 31, 13, tzinfo=timezone.utc)
+    due = int(now.timestamp()) - 60
+    monkeypatch.setattr(store, "time", SimpleNamespace(time=lambda: now.timestamp()))
+    monkeypatch.setattr(store, "_db_file", lambda: str(tmp_path / "channel.db"))
+    monkeypatch.setattr(admin_access, "allowed", AsyncMock(return_value=True))
+    monkeypatch.setattr(runtime_flags, "pushes_halted", lambda: False)
+    monkeypatch.setattr(service, "campaign_images", lambda *_: [b"previously queued image"])
+    send = AsyncMock(return_value=SimpleNamespace(message_id=501))
+    monkeypatch.setattr(service, "send_campaign", send)
+    generate = AsyncMock(side_effect=RuntimeError("report render failed"))
+    monkeypatch.setattr(channel_funnel, "resolved_slot", generate)
+
+    await store.init()
+    await store.attach(-10042, 42, "Fixture")
+    await store.schedule("Europe/Kyiv", "09:00,12:00,15:00,18:00,21:00")
+    await store.enable(True)
+    assert await store.configure_funnel(-10042, 42, True, "ru")
+    campaign = channel_funnel.quick_campaign("deposit", "ru", 1)
+    post_id = await store.enqueue_funnel(await store.channel(), due, campaign.caption, channel_funnel.packed(campaign, 1))
+    assert post_id is not None
+
+    bot = object()
+    await service.tick(bot, now=now)
+    await service.tick(bot, now=now + timedelta(seconds=30))
+    assert generate.await_count == 2
+    assert "Editorial slot generation failed" in caplog.text
+    send.assert_awaited_once()
+    assert send.await_args.args[:3] == (bot, -10042, post_id)
+    async with store.connection() as db:
+        row = await (await db.execute("SELECT status, message_id FROM editor_post WHERE id=?", (post_id,))).fetchone()
+    assert tuple(row) == ("sent", 501)
+
+
+@pytest.mark.asyncio
 async def test_channel_funnel_claim_rotation_pause_and_attribution(request, monkeypatch, tmp_path):
     mint = request.getfixturevalue("oauth")
     from bot import admin_access

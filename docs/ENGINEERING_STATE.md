@@ -64,6 +64,10 @@ replace stale lines instead of appending history).
 
 ## Decisions log (latest first)
 
+- Editorial slot generation failures leave the existing delivery queue eligible for the
+  same scheduler tick. Generation errors are logged, and regular slot eligibility still
+  decides whether a later tick retries generation.
+
 - 2026-12-30 (4): channel autoposts (`channel_posts.scheduler_loop`) and Content Studio (`content_automation.scheduler`)
   retry their one-time setup inside the loop; a startup SQLite error used to end them until the next deploy.
   Content Studio still never ticks before `recover()` succeeded.
