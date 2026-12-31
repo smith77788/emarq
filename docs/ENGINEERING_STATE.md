@@ -64,6 +64,11 @@ replace stale lines instead of appending history).
 
 ## Decisions log (latest first)
 
+- Editorial trade reports now share a deterministic synthetic series for each Kyiv date.
+  Losses are capped at 10% of decided trades per series. Day and trailing seven-day totals
+  aggregate those closed rows. New charts use the same calendar dates as the captions.
+  Published and already queued snapshots predate this ledger.
+
 - 2026-12-30 (4): channel autoposts (`channel_posts.scheduler_loop`) and Content Studio (`content_automation.scheduler`)
   retry their one-time setup inside the loop; a startup SQLite error used to end them until the next deploy.
   Content Studio still never ticks before `recover()` succeeded.
