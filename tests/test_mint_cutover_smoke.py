@@ -24,6 +24,8 @@ async def test_new_entrypoint_handles_start_premium_ui_and_web(tmp_path, databas
     queued = []
     menus = []
     requested_emoji_sets = []
+    first_polls = []
+    retry_after = 2
     bot_user = {"id": 123456789, "is_bot": True, "first_name": "BinoDex App Test", "username": "binodex_test_bot"}
     bot_info = {**bot_user, **dict.fromkeys((
         "can_join_groups", "can_read_all_group_messages", "supports_guest_queries", "supports_inline_queries",
@@ -48,6 +50,13 @@ async def test_new_entrypoint_handles_start_premium_ui_and_web(tmp_path, databas
                                     "is_animated": False, "is_video": False, "emoji": "⚠️",
                                     "custom_emoji_id": "12345678901"}]}
         elif method == "getupdates":
+            if len(first_polls) < 2:
+                first_polls.append(time.monotonic())
+                if len(first_polls) == 1:
+                    return web.json_response({
+                        "ok": False, "error_code": 429, "description": "Too Many Requests",
+                        "parameters": {"retry_after": retry_after},
+                    }, status=429)
             await asyncio.sleep(0.05)
             result = list(queued)
             queued.clear()
@@ -125,6 +134,7 @@ async def test_new_entrypoint_handles_start_premium_ui_and_web(tmp_path, databas
             while not any("wu:go:1" in json.dumps(data) for _, data in sent):
                 assert time.monotonic() < deadline, "New bot did not handle /start"
                 await asyncio.sleep(0.1)
+            assert first_polls[1] - first_polls[0] >= retry_after
             payload = json.dumps(sent, ensure_ascii=False)
             assert "icon_custom_emoji_id" in payload
             assert "<tg-emoji" in payload
