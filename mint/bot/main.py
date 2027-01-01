@@ -14,7 +14,9 @@ from zoneinfo import ZoneInfo
 
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
+from aiogram.exceptions import TelegramRetryAfter
 from aiogram.filters import Command, CommandObject
+from aiogram.methods import GetUpdates
 from aiogram.types import MenuButtonDefault, MenuButtonWebApp, Message, WebAppInfo
 
 from bot import channel_join, registration, warmup
@@ -38,6 +40,16 @@ logging.basicConfig(
 logger = logging.getLogger("binodex.bot")
 
 router = Router()
+
+
+async def _respect_polling_retry_after(make_request, bot, method):
+    """Wait out Telegram's polling limit before aiogram applies its general backoff."""
+    try:
+        return await make_request(bot, method)
+    except TelegramRetryAfter as exc:
+        if isinstance(method, GetUpdates):
+            await asyncio.sleep(exc.retry_after)
+        raise
 
 
 def _is_admin(tg_id: int) -> bool:
@@ -212,6 +224,7 @@ async def main(*, ready: asyncio.Event | None = None) -> None:
     bot.session.middleware(antispam.BannedSendGuard())  # исходящее забаненным не уходит
     from bot.middleware.brand_emoji import BrandEmojiMiddleware
     bot.session.middleware(BrandEmojiMiddleware())
+    bot.session.middleware(_respect_polling_retry_after)
     # i18n OUTER: ставит язык лида в ContextVar до фильтрации — чтобы t() по всему
     # коду (включая reply-кнопки и FSM-шаги) уже знал локаль.
     dp.message.outer_middleware(I18nMiddleware())

@@ -64,6 +64,9 @@ replace stale lines instead of appending history).
 
 ## Decisions log (latest first)
 
+- MINT polling waits for Telegram's `retry_after` on GetUpdates before handing the
+  failure to aiogram's normal recovery loop. The startup smoke test exercises a 429 response.
+
 - 2026-12-30 (4): channel autoposts (`channel_posts.scheduler_loop`) and Content Studio (`content_automation.scheduler`)
   retry their one-time setup inside the loop; a startup SQLite error used to end them until the next deploy.
   Content Studio still never ticks before `recover()` succeeded.
